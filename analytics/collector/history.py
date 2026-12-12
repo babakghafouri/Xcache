@@ -81,7 +81,7 @@ class History:
             f.close()
         raise ValueError('history source no longer available as an uncompressed file')
 
-    def step(self, limit, clickhouse_client=None):
+    def step(self, limit, clickhouse_client):
         from collector.parser import anchor_at, parse_line
         row = self.status() or self._init()
         if row is None:
@@ -91,8 +91,9 @@ class History:
             return 0
         if shutil.disk_usage(self.state_dir).free < self.min_free_bytes:
             raise ValueError('history paused: collector volume free-space floor reached')
-        if clickhouse_client is not None:
-            self._check_clickhouse_space(clickhouse_client)
+        if clickhouse_client is None:
+            raise ValueError('history paused: ClickHouse capacity client unavailable')
+        self._check_clickhouse_space(clickhouse_client)
         saved = self.spool.cursor(key)
         if not saved or saved[0] != gen:
             raise ValueError('history source generation changed; manual review required')
