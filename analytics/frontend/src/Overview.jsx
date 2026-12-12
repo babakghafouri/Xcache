@@ -63,6 +63,20 @@ function StorageCapacity({auto,refresh}){
  const cache=useData('cache-capacity',{},refresh,true,auto?5000:0);
  return <DashCard title="Disk capacity" kind="dash-capacity"><CapacityMeter label="LanCache cache filesystem" data={cache.data} loading={cache.loading} error={cache.error}/><CapacityMeter label="ClickHouse filesystem" data={state.data} loading={state.loading} error={state.error}/><p className="dash-note">Filesystem usage includes all files on each mount, not only cache or database files. Do not sum shared filesystems.</p></DashCard>
 }
+function ActiveAlerts({auto,refresh}){
+ const state=useData('alerts',{},refresh,true,auto?10000:0),data=state.data||{},alerts=data.alerts||[];
+ const labels={ok:'No active alerts',warning:'Warnings active',critical:'Critical alerts active'};
+ return <DashCard title="Active alerts" kind="dash-alerts" extra={<span className={'alert-summary '+(data.status||'ok')}>{labels[data.status]||'Checking'}</span>}>
+  {state.loading&&!state.data?<p role="status" className="dash-note">Evaluating configured thresholds…</p>:null}
+  {state.error&&!state.data?<p role="alert" className="dash-note">Alert evaluation unavailable: {state.error}</p>:null}
+  {state.data&&alerts.length===0?<p className="alert-empty" role="status">No active alerts. Monitored values are within configured thresholds.</p>:null}
+  {state.data&&alerts.length>0&&<div className="alert-list">{alerts.map(alert=><article className={'alert-row '+alert.severity} key={alert.id} role={alert.severity==='critical'?'alert':'status'}>
+   <span className="alert-severity">{alert.severity.toUpperCase()}</span>
+   <div><strong>{alert.title}</strong><p>{alert.message}</p></div>
+  </article>)}</div>}
+  <p className="dash-note">Current in-app threshold evaluation · no external notifications are sent.</p>
+ </DashCard>;
+}
 function CollectorPipeline({auto,refresh}){
  const state=useData('collector',{},refresh,true,auto?5000:0),data=state.data||{},replay=data.replay||{};
  const statusLabels={healthy:'Healthy',warning:'Queue pressure',degraded:'Diagnostics degraded',stale:'Heartbeat stale',unknown:'Unknown'};
@@ -149,6 +163,7 @@ export function Dashboard({kpi,services,geo,users,params,live,auto,poll,refresh,
  <StorageIO key="storage"/>
  <StorageCapacity key="capacity" auto={auto} refresh={refresh}/>
  <CollectorPipeline key="collector" auto={auto} refresh={refresh}/>
+ <ActiveAlerts key="alerts" auto={auto} refresh={refresh}/>
  <DashCard key="requests" title="HTTP requests" kind="dash-requests" extra={<button onClick={()=>onNavigate('live')}>Live logs</button>}><Feedback state={kpi}><div className="conn-stats"><div><div className="conn-stat-val">{n(requests)}</div><div className="conn-stat-lbl">total requests</div></div><div><div className="conn-stat-val">{n(k.unique_ips)}</div><div className="conn-stat-lbl">unique IPs</div></div></div><div className="dash-proto"><BarLine label="HIT" value={k.hit_requests} total={requests} color="var(--accent-tx)"/><BarLine label="MISS+" value={k.miss_requests} total={requests} color="var(--accent-rx)"/><BarLine label="Other" value={other} total={requests} color="var(--accent-alt)"/></div></Feedback><h3 className="dash-subtitle">Top clients by bytes</h3><Feedback state={users}>{(users.data?.items||[]).map(r=><div className="dash-list-row" key={r.user_key}><bdi>{r.user_key}</bdi><span>{r.services?.[0]||'—'}</span><strong>{b(r.total_bytes)}</strong></div>)}</Feedback><button className="dash-link" onClick={()=>onNavigate('users')}>View all clients →</button><h3 className="dash-subtitle">Top services by bytes</h3><Feedback state={services}>{(services.data||[]).slice(0,5).map(r=><div className="dash-list-row" key={r.service}><span>{r.service}</span><span>{n(r.requests)} requests</span><strong>{b(r.total_bytes)}</strong></div>)}</Feedback></DashCard>
  <SystemResources key="resources"/>
  <DashCard key="countries" title="Top countries" extra={<button onClick={()=>onNavigate('geo')}>Geography</button>}><CountryRows state={geo}/></DashCard>
