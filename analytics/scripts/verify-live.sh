@@ -29,3 +29,8 @@ docker stats --no-stream $(docker compose ps -q)
 df -h /var/lib/docker
 docker compose logs --tail=15 collector
 echo 'PASS: authenticated dashboard and REST checks. Browser and WebSocket on this host still require verification.'
+
+printf 'History replay and queue state (SQLite read-only):\\n'
+if ! docker compose exec -T collector python - < scripts/replay_status.py; then
+  echo 'WARNING: replay status could not be read; remaining live checks will continue.'
+fi
