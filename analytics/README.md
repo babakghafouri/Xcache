@@ -199,6 +199,19 @@ bash scripts/upgrade-frontend.sh
 
 اسکریپت ابتدا سلامت ClickHouse، Collector و Backend و پاسخ داشبورد را بررسی می‌کند؛ سپس فقط image سرویس `frontend` را build و همان سرویس را با `--no-deps` بازسازی می‌کند. در پایان شناسه کانتینرهای ClickHouse، Collector و Backend را با قبل مقایسه می‌کند و در صورت هر تغییر غیرمنتظره خطا می‌دهد. حالت `--check` فقط بررسی می‌کند و هیچ کانتینری را بازسازی نمی‌کند. این اسکریپت نه کد را pull می‌کند و نه سرویس LanCache را مدیریت می‌کند؛ هیچ volume، تاریخچه، SQLite state یا سیاست cache را حذف یا تغییر نمی‌دهد. برای تغییرات Backend از دستورالعمل جداگانه ارتقا استفاده کنید.
 
+### Collector pipeline health
+
+The overview includes a read-only Collector pipeline card. The backend receives the named
+\`collector-state\` volume mounted read-only at \`/collector-state\`; it reads the
+heartbeat age and the SQLite spool queue depth without opening event payloads or
+changing offsets. \`GET /api/collector\` reports heartbeat freshness, queue utilization
+against \`SPOOL_MAX_ROWS\`, and the optional historical replay byte checkpoint.
+The queue is shared by live tailing and historical replay, so an empty queue is
+not proof of ClickHouse coverage or deduplication. A completed byte replay with
+pending queue rows is reported separately from a drained queue. Missing or
+unreadable spool state is shown as degraded/unavailable, never as a healthy zero.
+No collector state, database file, cache file, or host path is exposed to the browser.
+
 ### Permission denied after a restrictive checkout
 
 If `uvicorn` reports `PermissionError: /app/backend/main.py`, the checkout may have inherited `umask 077`. The backend and collector Dockerfiles normalize read/traverse permissions for root-owned application source before switching to UID 10001; nginx assets are normalized too. CI deliberately builds from restrictive source permissions. Rebuild only backend/frontend to restore the dashboard without interrupting history replay. Do not chmod `.env`, secrets, state volumes or cache logs, and do not run the Python services as root.
