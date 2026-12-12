@@ -12,6 +12,7 @@ from backend.network import NetworkSampler
 from backend.resources import ResourceSampler
 from backend.storage import StorageSampler
 from backend.capacity import cache_capacity
+from backend.collector import collector_status
 from contextlib import asynccontextmanager
 
 LOG=logging.getLogger('analytics')
@@ -111,6 +112,10 @@ def storage_stats(device:str=Query('',max_length=128)):
 @app.get('/api/cache-capacity')
 def cache_capacity_stats():
     return cache_capacity(configured=os.getenv('CACHE_CAPACITY_CONFIGURED','')=='true')
+
+@app.get('/api/collector')
+def collector_stats():
+    return collector_status()
 
 @app.get('/api/storage-capacity')
 def storage_capacity():
