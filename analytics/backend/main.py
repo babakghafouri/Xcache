@@ -13,6 +13,7 @@ from backend.resources import ResourceSampler
 from backend.storage import StorageSampler
 from backend.capacity import cache_capacity
 from backend.collector import collector_status
+from backend.alerts import evaluate_alerts, load_thresholds
 from contextlib import asynccontextmanager
 
 LOG=logging.getLogger('analytics')
@@ -116,6 +117,16 @@ def cache_capacity_stats():
 @app.get('/api/collector')
 def collector_stats():
     return collector_status()
+
+@app.get('/api/alerts')
+def alerts_stats():
+    return evaluate_alerts(
+        collector=collector_status(),
+        cache_capacity=cache_capacity(configured=os.getenv('CACHE_CAPACITY_CONFIGURED','')=='true'),
+        storage_capacity=storage_capacity(),
+        resources=resources.snapshot(),
+        thresholds=load_thresholds(),
+    )
 
 @app.get('/api/storage-capacity')
 def storage_capacity():
