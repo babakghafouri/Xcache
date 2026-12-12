@@ -63,6 +63,31 @@ function StorageCapacity({auto,refresh}){
  const cache=useData('cache-capacity',{},refresh,true,auto?5000:0);
  return <DashCard title="Disk capacity" kind="dash-capacity"><CapacityMeter label="LanCache cache filesystem" data={cache.data} loading={cache.loading} error={cache.error}/><CapacityMeter label="ClickHouse filesystem" data={state.data} loading={state.loading} error={state.error}/><p className="dash-note">Filesystem usage includes all files on each mount, not only cache or database files. Do not sum shared filesystems.</p></DashCard>
 }
+function CollectorPipeline({auto,refresh}){
+ const state=useData('collector',{},refresh,true,auto?5000:0),data=state.data||{},replay=data.replay||{};
+ const statusLabels={healthy:'Healthy',warning:'Queue pressure',degraded:'Diagnostics degraded',stale:'Heartbeat stale',unknown:'Unknown'};
+ const replayLabels={disabled:'Disabled',not_initialized:'Waiting to initialize',in_progress:'Running',bytes_complete_queue_pending:'Waiting for shared queue',bytes_complete_queue_drained:'Bytes and queue drained',invalid:'Invalid checkpoint'};
+ const age=data.heartbeat_age_seconds;
+ const ageLabel=age==null?'Not detected':age<60?Math.round(age)+'s ago':Math.floor(age/60)+'m ago';
+ return <DashCard title="Collector pipeline" kind="dash-collector">
+  {state.loading&&!state.data?<p role="status" className="dash-note">Checking collector heartbeat and spool…</p>:null}
+  {state.error&&!state.data?<p role="alert" className="dash-note">Collector diagnostics unavailable: {state.error}</p>:null}
+  {state.data&&<>
+   <div className="collector-state"><strong className={'collector-indicator '+(data.status||'unknown')}>● {statusLabels[data.status]||'Unknown'}</strong><span className="dash-note">Heartbeat · {ageLabel}</span></div>
+   <div className="collector-stats">
+    <div><small>Queue depth</small><strong>{data.queue_rows==null?'—':n(data.queue_rows)}</strong></div>
+    <div><small>Queue utilization</small><strong>{pc(data.queue_utilization_pct)}</strong></div>
+   </div>
+   <div className="collector-replay">
+    <div className="collector-replay-head"><span>Historical replay</span><strong>{replayLabels[replay.state]||'Unavailable'}</strong></div>
+    {replay.progress_pct!=null&&<div className="collector-progress" role="meter" aria-label="Historical replay progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={clamp(replay.progress_pct)}><span style={{width:clamp(replay.progress_pct)+'%'}}/></div>}
+    {replay.target_bytes!=null&&<p className="dash-note">{b(replay.offset_bytes)} / {b(replay.target_bytes)} · {b(replay.remaining_bytes)} remaining</p>}
+   </div>
+   {(data.warnings||[]).map((warning,index)=><p className="collector-warning" role="status" key={index}>{warning}</p>)}
+   <p className="dash-note">Read-only collector heartbeat and SQLite spool diagnostics. Queue includes live and replay events.</p>
+  </>}
+ </DashCard>;
+}
 const StorageIO=React.memo(function StorageIO(){
  const state=useStorageTelemetry(),data=state.data,devices=data?.devices||[],points=data?.points||[],current=data?.current,selected=state.device||'';
  const valid=points.filter(p=>p.read_bps!=null||p.write_bps!=null||p.read_iops!=null||p.write_iops!=null).length;
@@ -123,6 +148,7 @@ export function Dashboard({kpi,services,geo,users,params,live,auto,poll,refresh,
  <DeliveryRate key="delivery"/>
  <StorageIO key="storage"/>
  <StorageCapacity key="capacity" auto={auto} refresh={refresh}/>
+ <CollectorPipeline key="collector" auto={auto} refresh={refresh}/>
  <DashCard key="requests" title="HTTP requests" kind="dash-requests" extra={<button onClick={()=>onNavigate('live')}>Live logs</button>}><Feedback state={kpi}><div className="conn-stats"><div><div className="conn-stat-val">{n(requests)}</div><div className="conn-stat-lbl">total requests</div></div><div><div className="conn-stat-val">{n(k.unique_ips)}</div><div className="conn-stat-lbl">unique IPs</div></div></div><div className="dash-proto"><BarLine label="HIT" value={k.hit_requests} total={requests} color="var(--accent-tx)"/><BarLine label="MISS+" value={k.miss_requests} total={requests} color="var(--accent-rx)"/><BarLine label="Other" value={other} total={requests} color="var(--accent-alt)"/></div></Feedback><h3 className="dash-subtitle">Top clients by bytes</h3><Feedback state={users}>{(users.data?.items||[]).map(r=><div className="dash-list-row" key={r.user_key}><bdi>{r.user_key}</bdi><span>{r.services?.[0]||'—'}</span><strong>{b(r.total_bytes)}</strong></div>)}</Feedback><button className="dash-link" onClick={()=>onNavigate('users')}>View all clients →</button><h3 className="dash-subtitle">Top services by bytes</h3><Feedback state={services}>{(services.data||[]).slice(0,5).map(r=><div className="dash-list-row" key={r.service}><span>{r.service}</span><span>{n(r.requests)} requests</span><strong>{b(r.total_bytes)}</strong></div>)}</Feedback></DashCard>
  <SystemResources key="resources"/>
  <DashCard key="countries" title="Top countries" extra={<button onClick={()=>onNavigate('geo')}>Geography</button>}><CountryRows state={geo}/></DashCard>
