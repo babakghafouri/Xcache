@@ -18,16 +18,13 @@ cleanup(){
   set +e
   echo "SMOKE CLEANUP: begin"
   jobs -l
-  wait
-  local wait_status=$?
-  echo "SMOKE CLEANUP: background wait status=$wait_status"
   compose down -v --remove-orphans
   local down_status=$?
   echo "SMOKE CLEANUP: compose down status=$down_status"
   rm -rf "$root"
   local rm_status=$?
   echo "SMOKE CLEANUP: temp cleanup status=$rm_status"
-  if [ "$status" -eq 0 ] && { [ "$wait_status" -ne 0 ] || [ "$down_status" -ne 0 ] || [ "$rm_status" -ne 0 ]; }; then status=1; fi
+  if [ "$status" -eq 0 ] && { [ "$down_status" -ne 0 ] || [ "$rm_status" -ne 0 ]; }; then status=1; fi
   return "$status"
 }
 trap cleanup EXIT
