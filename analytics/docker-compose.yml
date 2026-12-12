@@ -73,6 +73,8 @@ services:
     environment:
       <<: *db-env
       CACHE_CAPACITY_CONFIGURED: ${CACHE_CAPACITY_PATH:+true}
+      COLLECTOR_STATE_PATH: /collector-state
+      SPOOL_MAX_ROWS: ${SPOOL_MAX_ROWS:-200000}
     volumes:
       - type: bind
         source: ${CACHE_CAPACITY_PATH:-./capacity-probe}
@@ -81,6 +83,7 @@ services:
         bind: {create_host_path: false}
       # Mount the procfs root once: individual procfs pseudo-files are not reliable bind-mount sources.
       # Read-only access is sufficient for the host resource samplers.
+      - collector-state:/collector-state:ro
       - type: bind
         source: /proc
         target: /host/proc
