@@ -242,3 +242,12 @@ unavailable. The endpoint does not expose host paths.
 ### Disk capacity and dashboard customization
 
 Create an empty dedicated directory on the actual cache data filesystem (verify with `findmnt -T /mnt/lancache`), e.g. `mkdir -p /mnt/lancache/.xcache-metrics`, set `CACHE_CAPACITY_PATH=/mnt/lancache/.xcache-metrics` in `.env`, then rebuild/recreate backend and frontend only. The backend mounts only that directory read-only and uses statvfs; no cache content or host root mount is needed. The cache and ClickHouse filesystems are reported separately, including filesystem-wide usage, not directory sizes. Unconfigured cache capacity is explicitly unavailable. Dashboard Customize mode supports drag handles, keyboard-accessible move buttons, widths, hide/show, reset and browser-local persistence.
+
+
+### Active alerts: interpretation and limits
+
+`GET /api/alerts` reports a current snapshot, not an incident history. The disk thresholds apply separately to the cache and ClickHouse filesystems; queue thresholds apply to SQLite spool utilization. CPU, RAM and swap thresholds currently evaluate the latest available sample, so a short spike can trigger an alert. Sustained-load evaluation, hysteresis, acknowledgement and persistent incident history are not implemented yet. Do not use this endpoint alone for automated remediation or as proof of end-to-end health.
+
+Configure warning/critical percentages with `ALERT_DISK_WARN_PCT`, `ALERT_DISK_CRITICAL_PCT` and the corresponding `ALERT_QUEUE_*`, `ALERT_CPU_*`, `ALERT_RAM_*`, `ALERT_SWAP_*` variables in `.env.example`. Defaults are 85/95 percent except queue (80/95). Values must be finite and between 0 and 100; warning must be lower than critical. Invalid pairs revert to defaults. A stale Collector heartbeat is critical; an unknown heartbeat or unreadable spool is a warning. Missing resource samples cannot establish healthy utilization; an unconfigured optional cache capacity path is not itself an alert. An empty alert list therefore does not prove that all sources are available. Review the individual telemetry cards as well.
+
+Alerts do not restart services, delete cache, change retention or send external notifications. During an active replay, do not restart the Collector or change its rate in response to an alert without operator approval. Threshold changes require a separately planned backend configuration update; do not recreate unrelated services.
