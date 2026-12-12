@@ -31,7 +31,7 @@ trap cleanup EXIT
 append(){ printf '[steam] 192.0.2.10 / - - - [%s] "GET /depot/%s HTTP/1.1" 206 %s "-" "test" "%s" "cache.steamcontent.com" "-"\n' "$(LC_ALL=C date -u '+%d/%b/%Y:%H:%M:%S +0000')" "$2" "$2" "$1" >> "$LANCACHE_LOG_DIR/access.log"; }
 base="http://127.0.0.1:$DASHBOARD_PORT"
 api(){ curl -fsS --max-time 30 -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" "$base/api/$1"; }
-wait_count(){ for _ in $(seq 1 60); do if api 'kpi?period=15m' 2>/dev/null | python -c "import json,sys; assert json.load(sys.stdin)['requests']==$1" 2>/dev/null; then return; fi; sleep 2; done; compose logs --tail 60; return 1; }
+wait_count(){ for _ in $(seq 1 60); do if api 'kpi?period=15m' 2>/dev/null | python -c "import json,sys; sys.exit(0 if json.load(sys.stdin)['requests']==$1 else 1)" 2>/dev/null; then return; fi; sleep 2; done; compose logs --tail 60; return 1; }
 append HIT 1000; append MISS 500
 compose up -d --build --wait --wait-timeout 240
 wait_count 2
