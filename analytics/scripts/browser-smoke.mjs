@@ -25,8 +25,11 @@ try {
   used_bytes:250000000,used_pct:25,
  }}));
  await page.route(/\/api\/cache-capacity(?:\?|$)/,route=>route.fulfill({json:{available:true,scope:'cache_filesystem',total_bytes:1000000000000,free_bytes:200000000000,used_bytes:800000000000,reserved_bytes:0,used_pct:80,device:'8:16'}}));
+ await page.route(/\/api\/collector(?:\?|$)/,route=>route.fulfill({json:{available:true,status:'healthy',heartbeat_age_seconds:1,heartbeat_max_age_seconds:90,state_db_available:true,queue_rows:12,queue_limit_rows:200000,queue_utilization_pct:0.006,replay:{enabled:false,state:'disabled',target_bytes:null,offset_bytes:null,remaining_bytes:null,progress_pct:null,queue_drained:null},warnings:[]}}));
  await page.goto(base);
  await page.locator('.dash-network canvas').waitFor();
+ await page.getByRole('heading',{name:'Collector pipeline',exact:true}).waitFor();
+ await page.getByText('Queue depth',{exact:true}).waitFor();
  await page.locator('.dash-traffic canvas').waitFor();
  assert.ok(timeseriesPeriods.includes('1h'),'default selected range should be requested for cache traffic');
  await page.getByRole('button',{name:'15 minutes',exact:true}).click();
