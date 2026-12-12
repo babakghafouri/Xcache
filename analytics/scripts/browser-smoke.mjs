@@ -26,10 +26,13 @@ try {
  }}));
  await page.route(/\/api\/cache-capacity(?:\?|$)/,route=>route.fulfill({json:{available:true,scope:'cache_filesystem',total_bytes:1000000000000,free_bytes:200000000000,used_bytes:800000000000,reserved_bytes:0,used_pct:80,device:'8:16'}}));
  await page.route(/\/api\/collector(?:\?|$)/,route=>route.fulfill({json:{available:true,status:'healthy',heartbeat_age_seconds:1,heartbeat_max_age_seconds:90,state_db_available:true,queue_rows:12,queue_limit_rows:200000,queue_utilization_pct:0.006,replay:{enabled:false,state:'disabled',target_bytes:null,offset_bytes:null,remaining_bytes:null,progress_pct:null,queue_drained:null},warnings:[]}}));
+ await page.route(/\/api\/alerts(?:\?|$)/,route=>route.fulfill({json:{generated_at:'2026-12-12T00:00:00Z',status:'ok',active_count:0,critical_count:0,warning_count:0,thresholds:{disk_warning_pct:85,disk_critical_pct:95,queue_warning_pct:80,queue_critical_pct:95},alerts:[]}}));
  await page.goto(base);
  await page.locator('.dash-network canvas').waitFor();
  await page.getByRole('heading',{name:'Collector pipeline',exact:true}).waitFor();
  await page.getByText('Queue depth',{exact:true}).waitFor();
+ await page.getByRole('heading',{name:'Active alerts',exact:true}).waitFor();
+ await page.getByText('No active alerts. Monitored values are within configured thresholds.',{exact:true}).waitFor();
  await page.locator('.dash-traffic canvas').waitFor();
  assert.ok(timeseriesPeriods.includes('1h'),'default selected range should be requested for cache traffic');
  await page.getByRole('button',{name:'15 minutes',exact:true}).click();
