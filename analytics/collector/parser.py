@@ -228,13 +228,17 @@ def main():
             if history and n<batch and pending<cap-batch and now>=retry and now>=next_history:
                 next_history=now+1
                 try:
-                    history.step(min(history_rate,cap-pending-batch))
+                    if client is None: client=connect()
+                    history.step(min(history_rate,cap-pending-batch),client)
                     if now-history_report>=60:
                         row=history.status()
                         if row: LOG.info('history progress bytes=%s/%s',row[4],row[2])
                         history_report=now
                 except (OSError,ValueError) as exc:
                     LOG.warning('History replay paused: %s',type(exc).__name__ if isinstance(exc,OSError) else str(exc))
+                    next_history=now+30
+                except Exception as exc:
+                    LOG.warning('History replay paused: ClickHouse capacity check unavailable (%s)',type(exc).__name__)
                     next_history=now+30
             if path.exists() and pending<cap and (not pending or now>=retry): (state/'heartbeat').touch()
             if now-last_report>60:
