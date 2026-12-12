@@ -32,6 +32,26 @@ class History:
     def status(self):
         return self.db.execute('SELECT file_key,generation,target,target_anchor,offset,anchor FROM history_replay WHERE id=1').fetchone()
 
+    def _check_clickhouse_space(self, client):
+        result = client.query(
+            "SELECT total_space, free_space FROM system.disks WHERE name='default' LIMIT 1",
+            settings={'readonly': 1, 'max_execution_time': 5, 'max_threads': 1},
+        )
+        rows = getattr(result, 'result_rows', None)
+        if not rows:
+            raise ValueError('history paused: ClickHouse default disk capacity unavailable')
+        try:
+            total, free = (int(value) for value in rows[0])
+        except (TypeError, ValueError, IndexError):
+            raise ValueError('history paused: ClickHouse default disk capacity invalid') from None
+        if total <= 0 or free < 0 or free > total:
+            raise ValueError('history paused: ClickHouse default disk capacity invalid')
+        if free < self.min_free_bytes:
+            raise ValueError(
+                f'history paused: ClickHouse volume free-space floor reached '
+                f'({free} bytes free; {self.min_free_bytes} required)'
+            )
+
     def _init(self):
         s = self.path.stat()
         key = f'{s.st_dev}:{s.st_ino}'
@@ -61,7 +81,7 @@ class History:
             f.close()
         raise ValueError('history source no longer available as an uncompressed file')
 
-    def step(self, limit):
+    def step(self, limit, clickhouse_client=None):
         from collector.parser import anchor_at, parse_line
         row = self.status() or self._init()
         if row is None:
@@ -71,6 +91,8 @@ class History:
             return 0
         if shutil.disk_usage(self.state_dir).free < self.min_free_bytes:
             raise ValueError('history paused: collector volume free-space floor reached')
+        if clickhouse_client is not None:
+            self._check_clickhouse_space(clickhouse_client)
         saved = self.spool.cursor(key)
         if not saved or saved[0] != gen:
             raise ValueError('history source generation changed; manual review required')
