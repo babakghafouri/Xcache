@@ -3,6 +3,7 @@ const KEY='xcache-dashboard-layout-v1';
 const specs=[
  ['network','Network traffic',12],['traffic','Cache traffic',10],['delivery','Delivery rate',2],
  ['storage','Storage I/O',8],['capacity','Disk capacity',4],['collector','Collector pipeline',4],
+ ['alerts','Active alerts',4],
  ['requests','HTTP requests',4],['resources','System resources',4],['countries','Top countries',4],
  ['efficiency','Cache efficiency',4],['totals','Delivery totals',4],['apps','Apps Usage',4],
  ['flow','Cache flow',12],['details','Detailed statistics',12]
