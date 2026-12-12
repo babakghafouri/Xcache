@@ -27,6 +27,8 @@ x=json.load(sys.stdin)
 if isinstance(x,dict):
     parts=[]
     if "available" in x: parts.append("available="+str(bool(x["available"])))
+    if "status" in x: parts.append("status="+str(x["status"]))
+    if "queue_rows" in x: parts.append("queue="+str(x["queue_rows"]))
     if "points" in x: parts.append("samples="+str(len(x["points"])))
     if "items" in x: parts.append("items="+str(len(x["items"])))
     if "series" in x: parts.append("series="+str(len(x["series"])))
@@ -41,7 +43,7 @@ else:
 for path in \
   'kpi?period=15m' 'timeseries?period=15m' 'service-series?period=15m' \
   'services?period=15m' 'geography?period=15m' 'users?period=15m&limit=1' \
-  'network' 'resources' 'storage-io' 'storage-capacity' 'cache-capacity'; do
+  'network' 'resources' 'storage-io' 'storage-capacity' 'cache-capacity' 'collector'; do
   api_check "$path"
 done
 
