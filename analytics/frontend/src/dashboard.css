@@ -59,3 +59,19 @@
 .collector-progress>span{display:block;height:100%;background:var(--accent-rx);border-radius:4px}
 .collector-warning{margin:.45rem 0 0;padding:.4rem .5rem;border-left:2px solid #d97706;background:color-mix(in srgb,#d97706 8%,transparent);font-size:.67rem;color:var(--text-main);overflow-wrap:anywhere}
 @media(max-width:600px){.collector-replay-head{align-items:flex-start;flex-direction:column}.collector-replay-head strong{text-align:left}}
+
+
+/* Current threshold alerts; severity remains textual as well as color-coded. */
+.dash-alerts .alert-summary{font:.68rem var(--font-mono);white-space:nowrap}
+.alert-summary.ok{color:#16a34a}.alert-summary.warning{color:#d97706}.alert-summary.critical{color:#dc2626}
+.alert-empty{padding:.75rem .6rem;border:1px dashed var(--border);border-radius:5px;color:var(--text-muted);font-size:.72rem}
+.alert-list{display:grid;gap:.45rem}
+.alert-row{display:grid;grid-template-columns:72px minmax(0,1fr);align-items:start;gap:.55rem;padding:.55rem;border:1px solid var(--border);border-left:3px solid var(--text-muted);border-radius:5px;min-width:0}
+.alert-row.warning{border-left-color:#d97706}
+.alert-row.critical{border-left-color:#dc2626;background:color-mix(in srgb,#dc2626 5%,transparent)}
+.alert-severity{font:.62rem var(--font-mono);color:var(--text-muted)}
+.alert-row.warning .alert-severity{color:#d97706}
+.alert-row.critical .alert-severity{color:#dc2626}
+.alert-row>div{min-width:0}
+.alert-row strong{font-size:.72rem;color:var(--text-main)}
+.alert-row p{margin:.2rem 0 0;font-size:.67rem;color:var(--text-muted);overflow-wrap:anywhere}
