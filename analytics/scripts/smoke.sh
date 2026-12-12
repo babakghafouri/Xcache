@@ -13,7 +13,23 @@ chmod 755 "$CACHE_CAPACITY_PATH"
 chmod 755 "$root" "$LANCACHE_LOG_DIR" "$GEOIP_DIR"
 touch "$LANCACHE_LOG_DIR/access.log"; chmod 644 "$LANCACHE_LOG_DIR/access.log"
 compose(){ docker compose --env-file /dev/null -p "$project" "$@"; }
-cleanup(){ compose down -v --remove-orphans >/dev/null 2>&1 || true; rm -rf "$root"; }
+cleanup(){
+  local status=$?
+  set +e
+  echo "SMOKE CLEANUP: begin"
+  jobs -l
+  wait
+  local wait_status=$?
+  echo "SMOKE CLEANUP: background wait status=$wait_status"
+  compose down -v --remove-orphans
+  local down_status=$?
+  echo "SMOKE CLEANUP: compose down status=$down_status"
+  rm -rf "$root"
+  local rm_status=$?
+  echo "SMOKE CLEANUP: temp cleanup status=$rm_status"
+  if [ "$status" -eq 0 ] && { [ "$wait_status" -ne 0 ] || [ "$down_status" -ne 0 ] || [ "$rm_status" -ne 0 ]; }; then status=1; fi
+  return "$status"
+}
 trap cleanup EXIT
 append(){ printf '[steam] 192.0.2.10 / - - - [%s] "GET /depot/%s HTTP/1.1" 206 %s "-" "test" "%s" "cache.steamcontent.com" "-"\n' "$(LC_ALL=C date -u '+%d/%b/%Y:%H:%M:%S +0000')" "$2" "$2" "$1" >> "$LANCACHE_LOG_DIR/access.log"; }
 base="http://127.0.0.1:$DASHBOARD_PORT"
@@ -81,6 +97,7 @@ asyncio.run(test())
 PY
 telemetry_pid=$!
 wait "$telemetry_pid" || { cat "$root/telemetry.out"; exit 1; }
+bash -n scripts/verify-live.sh
 bash -n scripts/verify-live.sh
 bash -n scripts/upgrade-frontend.sh
 COMPOSE_PROJECT_NAME="$project" bash scripts/upgrade-frontend.sh
