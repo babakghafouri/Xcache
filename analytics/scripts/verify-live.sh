@@ -29,6 +29,7 @@ if isinstance(x,dict):
     if "available" in x: parts.append("available="+str(bool(x["available"])))
     if "status" in x: parts.append("status="+str(x["status"]))
     if "queue_rows" in x: parts.append("queue="+str(x["queue_rows"]))
+    if "active_count" in x: parts.append("active_alerts="+str(x["active_count"]))
     if "points" in x: parts.append("samples="+str(len(x["points"])))
     if "items" in x: parts.append("items="+str(len(x["items"])))
     if "series" in x: parts.append("series="+str(len(x["series"])))
@@ -43,7 +44,7 @@ else:
 for path in \
   'kpi?period=15m' 'timeseries?period=15m' 'service-series?period=15m' \
   'services?period=15m' 'geography?period=15m' 'users?period=15m&limit=1' \
-  'network' 'resources' 'storage-io' 'storage-capacity' 'cache-capacity' 'collector'; do
+  'network' 'resources' 'storage-io' 'storage-capacity' 'cache-capacity' 'collector' 'alerts'; do
   api_check "$path"
 done
 
