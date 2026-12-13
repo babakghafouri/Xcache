@@ -11,7 +11,7 @@
   "dependencies": {
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "recharts": "2.15.3",
+    "recharts": "3.11.3",
     "@fontsource/vazirmatn": "^5.2.0",
     "@fontsource/jetbrains-mono": "^5.2.0",
     "@fontsource/oxanium": "^5.2.0",
