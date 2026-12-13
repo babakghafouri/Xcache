@@ -7,10 +7,9 @@ export default defineConfig({
   rollupOptions:{
    output:{
     manualChunks(id){
-     if(id.includes('/node_modules/recharts/')||id.includes('/node_modules/d3-'))return 'charts';
+     if(id.includes('/node_modules/react/')||id.includes('/node_modules/react-dom/')||id.includes('/node_modules/react-is/')||id.includes('/node_modules/scheduler/'))return 'react-vendor';
      if(id.includes('/node_modules/chart.js/')||id.includes('/node_modules/@kurkle/color/'))return 'realtime-chart';
-     if(id.includes('/node_modules/react/')||id.includes('/node_modules/react-dom/')||id.includes('/node_modules/scheduler/'))return 'react-vendor';
-     if(id.includes('/node_modules/'))return 'vendor';
+     if(id.includes('/node_modules/recharts/')||id.includes('/node_modules/victory-vendor/')||id.includes('/node_modules/d3-'))return 'charts';
     }
    }
   }
