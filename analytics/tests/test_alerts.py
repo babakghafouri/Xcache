@@ -193,6 +193,7 @@ def test_resource_duration_configuration_is_bounded():
     assert load_resource_sustained_seconds({"ALERT_RESOURCE_SUSTAINED_SECONDS": "25"}) == 25
     assert load_resource_sustained_seconds({"ALERT_RESOURCE_SUSTAINED_SECONDS": "0"}) == DEFAULT_RESOURCE_SUSTAINED_SECONDS
     assert load_resource_sustained_seconds({"ALERT_RESOURCE_SUSTAINED_SECONDS": "999"}) == DEFAULT_RESOURCE_SUSTAINED_SECONDS
+    assert load_resource_sustained_seconds({"ALERT_RESOURCE_SUSTAINED_SECONDS": "120"}) == DEFAULT_RESOURCE_SUSTAINED_SECONDS
     assert load_resource_sustained_seconds({"ALERT_RESOURCE_SUSTAINED_SECONDS": "bad"}) == DEFAULT_RESOURCE_SUSTAINED_SECONDS
 
 
