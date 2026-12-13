@@ -306,7 +306,19 @@ def evaluate_alerts(
             data.get("used_pct"), thresholds["disk_warning_pct"], thresholds["disk_critical_pct"],
         )
 
-    if resources.get("available"):
+    if not resources.get("available"):
+        resource_error = resources.get("error")
+        if resource_error and resource_error != "Waiting for host resource samples":
+            alerts.append({
+                "id": "host_resources_unavailable",
+                "severity": "warning",
+                "title": "Host resource telemetry is unavailable",
+                "message": "Host CPU, RAM and swap counters could not be read; utilization thresholds cannot be evaluated.",
+                "metric": "available",
+                "value": False,
+                "threshold": True,
+            })
+    else:
         current = resources.get("current") or {}
         points = resources.get("points") or []
         fresh, age, sample_seconds = _resource_samples_fresh(resources, clock)
