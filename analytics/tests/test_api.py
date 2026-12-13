@@ -1,4 +1,5 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from collections import OrderedDict
 import pytest
 from fastapi import HTTPException
 from backend.main import window, conditions, timeseries
@@ -104,3 +105,41 @@ def test_alerts_endpoint_uses_backend_environment_configuration(monkeypatch):
     assert result["thresholds"]["cpu_warning_pct"] == 70
     assert result["thresholds"]["cpu_critical_pct"] == 90
     assert result["resource_sustained_seconds"] == 25
+
+
+def test_live_query_is_bounded_to_recent_primary_key_window():
+    import backend.main as api
+
+    cursor_sql = api.live_cursor_query_sql()
+    event_sql = api.live_event_query_sql()
+    assert "FINAL" in cursor_sql and "ts >=" in cursor_sql and "ts <" in cursor_sql
+    assert "FINAL" in event_sql and "ingest_seq>" in event_sql
+    assert "ts >=" in event_sql and "ts <" in event_sql
+    assert "ORDER BY ingest_seq LIMIT 500" in event_sql
+
+
+def test_live_filter_discards_old_replay_rows_and_deduplicates_event_ids():
+    import backend.main as api
+
+    now = datetime.now(timezone.utc)
+    params = {"ip": "192.168.1.0/24", "service": "Steam", "status": "HIT"}
+    rows = [
+        {"ts": now - timedelta(minutes=20), "event_id": "old", "client_ip": "192.168.1.10",
+         "subnet": "192.168.1.0/24", "service": "Steam", "cache_status": "HIT"},
+        {"ts": now - timedelta(minutes=1), "event_id": "recent", "client_ip": "192.168.1.10",
+         "subnet": "192.168.1.0/24", "service": "Steam", "cache_status": "HIT"},
+        {"ts": now - timedelta(minutes=1), "event_id": "wrong-service", "client_ip": "192.168.1.10",
+         "subnet": "192.168.1.0/24", "service": "Origin", "cache_status": "HIT"},
+        {"ts": now - timedelta(minutes=1), "event_id": "wrong-ip", "client_ip": "192.168.2.10",
+         "subnet": "192.168.2.0/24", "service": "Steam", "cache_status": "HIT"},
+        {"ts": now - timedelta(minutes=1), "event_id": "wrong-status", "client_ip": "192.168.1.10",
+         "subnet": "192.168.1.0/24", "service": "Steam", "cache_status": "MISS"},
+    ]
+    seen = OrderedDict()
+    matched = api._live_matches(rows, params, now - timedelta(minutes=15), now, seen)
+    assert [row["event_id"] for row in matched] == ["recent"]
+
+    duplicate = dict(rows[1], ingest_seq=999)
+    assert api._live_matches(
+        [duplicate], params, now - timedelta(minutes=15), now, seen,
+    ) == []
