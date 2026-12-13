@@ -104,7 +104,10 @@ def collector_status(
     if max_queue_rows is not None:
         queue_limit = _positive_int(max_queue_rows, 200000)
     else:
-        batch_limit = _positive_int(os.getenv("BATCH_SIZE", "2000"), 2000)
+        try:
+            batch_limit = max(1, int(os.getenv("BATCH_SIZE", "2000")))
+        except (TypeError, ValueError, OverflowError):
+            batch_limit = 2000
         try:
             configured_limit = int(os.getenv("SPOOL_MAX_ROWS", "200000"))
         except (TypeError, ValueError, OverflowError):
