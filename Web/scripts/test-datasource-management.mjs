@@ -639,7 +639,6 @@ test('new datasource strings exist with matching placeholders in both locales', 
   }
 });
 
-
 test('datasource management shows filesystem capacity separately from the cache-size limit', () => {
   const source = parseSource(DATASOURCES).text;
   assert.ok(source.includes('ds.storageTotalBytes'));
