@@ -137,3 +137,12 @@ def test_queue_limit_matches_effective_collector_cap(tmp_path, monkeypatch):
     result = collector_status(tmp_path, now=1000)
     assert result["queue_limit_rows"] == 500
     assert result["queue_utilization_pct"] == 50
+
+
+def test_zero_batch_size_uses_collectors_minimum_one_row(tmp_path, monkeypatch):
+    make_state(tmp_path, queue_rows=50)
+    monkeypatch.setenv("BATCH_SIZE", "0")
+    monkeypatch.setenv("SPOOL_MAX_ROWS", "100")
+    result = collector_status(tmp_path, now=1000)
+    assert result["queue_limit_rows"] == 100
+    assert result["queue_utilization_pct"] == 50
