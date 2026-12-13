@@ -83,3 +83,24 @@ def test_telemetry_payload_sends_history_then_one_point(monkeypatch):
     assert delta['resources']['point'] == sample
     assert delta['storage']['point'] == sample
     assert 'points' not in delta['network']
+
+
+def test_alerts_endpoint_uses_backend_environment_configuration(monkeypatch):
+    import backend.main as api
+
+    monkeypatch.setenv("ALERT_CPU_WARN_PCT", "70")
+    monkeypatch.setenv("ALERT_CPU_CRITICAL_PCT", "90")
+    monkeypatch.setenv("ALERT_RESOURCE_SUSTAINED_SECONDS", "25")
+    monkeypatch.setattr(api, "collector_status", lambda: {
+        "status": "healthy", "queue_utilization_pct": 0, "replay": {"state": "disabled"},
+    })
+    monkeypatch.setattr(api, "cache_capacity", lambda **kwargs: {
+        "available": False, "error": "Cache capacity path not configured",
+    })
+    monkeypatch.setattr(api, "storage_capacity", lambda: {"available": True, "used_pct": 0})
+    monkeypatch.setattr(api.resources, "snapshot", lambda: {"available": False})
+
+    result = api.alerts_stats()
+    assert result["thresholds"]["cpu_warning_pct"] == 70
+    assert result["thresholds"]["cpu_critical_pct"] == 90
+    assert result["resource_sustained_seconds"] == 25
