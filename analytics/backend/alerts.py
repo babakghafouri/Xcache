@@ -133,7 +133,7 @@ def _resource_samples_fresh(resources, now):
     current_ts = _parse_timestamp(current.get("ts"))
     if latest is None or current_ts is None:
         return False, None, sample_seconds
-    max_gap = max(2.5 * sample_seconds, 2.0)
+    max_gap = max(1.5 * sample_seconds, 1.0)
     if abs((latest - current_ts).total_seconds()) > max_gap:
         return False, None, sample_seconds
     age = (now - latest).total_seconds()
@@ -146,7 +146,7 @@ def _sustained_seconds(points, metric, threshold, required_seconds, sample_secon
     """Return observed continuous duration above threshold, or None if insufficient."""
     if not isinstance(points, list) or not points:
         return None
-    max_gap = max(2.5 * sample_seconds, 2.0)
+    max_gap = max(1.5 * sample_seconds, 1.0)
     newest = None
     previous = None
     oldest = None
@@ -180,7 +180,10 @@ def _resource_percentage_alert(
     warning, critical, required_seconds, sample_seconds, now,
 ):
     value = _finite_number(current_value)
-    if value is None:
+    if value is None or not isinstance(points, list) or not points or not isinstance(points[-1], dict):
+        return
+    latest_value = _finite_number(points[-1].get(metric))
+    if latest_value is None or abs(latest_value - value) > 0.01:
         return
     for severity, threshold in (("critical", critical), ("warning", warning)):
         if value < threshold:
