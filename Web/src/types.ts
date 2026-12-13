@@ -382,6 +382,11 @@ export interface DatasourceInfo {
   resolvedCacheSizeBytes?: number;
   /** Where the resolved size came from: manual, docker, env, or fullDisk. */
   cacheSizeSource?: 'manual' | 'docker' | 'env' | 'fullDisk';
+  /** Capacity of the filesystem currently containing this datasource's cache root. */
+  storageTotalBytes?: number | null;
+  storageAvailableBytes?: number | null;
+  storageUsedBytes?: number | null;
+  storageUsagePercent?: number | null;
   /** Object-scoped disk features (game/service removal, corruption mapping, eviction) available. */
   canMapLogicalObjects?: boolean;
   /** Whole-root cache clear stays available everywhere. */
