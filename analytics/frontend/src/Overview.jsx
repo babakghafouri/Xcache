@@ -74,7 +74,7 @@ function ActiveAlerts({auto,refresh}){
    <span className="alert-severity">{alert.severity.toUpperCase()}</span>
    <div><strong>{alert.title}</strong><p>{alert.message}</p></div>
   </article>)}</div>}
-  <p className="dash-note">Current in-app threshold evaluation · no external notifications are sent.</p>
+  <p className="dash-note">CPU/RAM/swap require {data.resource_sustained_seconds||10}s continuously above threshold · disk and queue use current values · no external notifications.</p>
  </DashCard>;
 }
 function CollectorPipeline({auto,refresh}){
