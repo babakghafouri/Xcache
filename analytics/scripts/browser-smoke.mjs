@@ -151,7 +151,7 @@ try {
  await page.setViewportSize({width:390,height:844});await fits();await shot('live-mobile');
  await go('Collector health');
  await page.getByRole('heading',{name:'سلامت Collector',exact:true}).waitFor();
- await page.getByText('12',{exact:true}).waitFor();
+ await page.locator('.collector-metrics').getByText('۱۲',{exact:true}).waitFor();
  await page.getByText('بازپخش تاریخچه',{exact:true}).waitFor();
  await page.getByText('هشداری از Collector دریافت نشده است.',{exact:true}).waitFor();
  await fits();await shot('collector-health');
