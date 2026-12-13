@@ -13,24 +13,39 @@ concurrency:
 jobs:
   unit:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: analytics
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7.1.0
         with: {python-version: '3.12'}
       - run: pip install -r backend/requirements.txt -r collector/requirements.txt pytest==8.3.5
       - run: python -m pytest -q
       - uses: actions/setup-node@v7.2.0
         with: {node-version: '22'}
-      - run: npm install --no-audit --no-fund && npm run build
+      - run: |
+          if [ ! -f package-lock.json ]; then npm install --package-lock-only --no-audit --no-fund; fi
+          npm ci --no-audit --no-fund
+          npm run build
         working-directory: analytics/frontend
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: xcache-frontend-package-lock
-          path: analytics/frontend/package-lock.json
-          if-no-files-found: error
+      - name: Commit generated frontend lockfile
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          TARGET_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          git add analytics/frontend/package-lock.json
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Add deterministic frontend npm lockfile"
+            git push origin "HEAD:${TARGET_BRANCH}"
+          fi
+        working-directory: .
   integration:
     # Playwright 1.51 supports Ubuntu 24.04, not the ubuntu-latest 26.04 image.
     runs-on: ubuntu-24.04
