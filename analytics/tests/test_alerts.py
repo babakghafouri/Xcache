@@ -202,3 +202,26 @@ def test_alerts_are_sorted_by_severity_then_identifier():
     storage["used_pct"] = 99
     result = evaluate_alerts(collector, cache, storage, resources)
     assert [item["id"] for item in result["alerts"]] == ["clickhouse_disk_usage", "collector_heartbeat"]
+
+
+def test_single_missing_sample_breaks_resource_sustained_window():
+    now = datetime.now(timezone.utc)
+    resources = resource_history(now=now, cpu=99)
+    seconds = [11, 10, 9, 7, 6, 5, 4, 3, 2, 1, 0]
+    resources["points"] = [
+        {"ts": (now - timedelta(seconds=age)).isoformat(), "cpu_pct": 99}
+        for age in seconds
+    ]
+    resources["current"] = dict(resources["points"][-1])
+    collector, cache, storage, _ = healthy_inputs()
+    result = evaluate_alerts(collector, cache, storage, resources, now=now)
+    assert not any(item["id"] == "cpu_utilization" for item in result["alerts"])
+
+
+def test_current_resource_value_must_match_latest_sample():
+    now = datetime.now(timezone.utc)
+    resources = resource_history(now=now, cpu=20)
+    resources["current"]["cpu_pct"] = 99
+    collector, cache, storage, _ = healthy_inputs()
+    result = evaluate_alerts(collector, cache, storage, resources, now=now)
+    assert not any(item["id"] == "cpu_utilization" for item in result["alerts"])
