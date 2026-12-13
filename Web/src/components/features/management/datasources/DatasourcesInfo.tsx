@@ -680,14 +680,13 @@ const DatasourcesManager: React.FC<DatasourcesManagerProps> = ({
                 ds.storageUsedBytes != null &&
                 ds.storageUsagePercent != null;
               const storageUsagePercent = Math.min(100, Math.max(0, ds.storageUsagePercent ?? 0));
-              const storageStatusVariant =
-                !hasStorageCapacity
-                  ? 'neutral'
-                  : storageUsagePercent >= 90
-                    ? 'error'
-                    : storageUsagePercent >= 80
-                      ? 'warning'
-                      : 'success';
+              const storageStatusVariant = !hasStorageCapacity
+                ? 'neutral'
+                : storageUsagePercent >= 90
+                  ? 'error'
+                  : storageUsagePercent >= 80
+                    ? 'warning'
+                    : 'success';
 
               return (
                 <DatasourceListItem
