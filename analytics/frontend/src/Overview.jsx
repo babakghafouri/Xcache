@@ -4,7 +4,7 @@ import { num, size, rate, pct } from './format';
 import { Panel, Feedback, Table, useData } from './ui';
 import {RealtimeChart} from './RealtimeChart';
 import {useNetworkTelemetry,useResourcesTelemetry,useStorageTelemetry} from './Telemetry';
-import {Badge as AppBadge,decorate,Ring,Share} from './AppsUsage';
+import {Badge as AppBadge,decorate,Ring,Share} from './AppVisuals';
 import {Metric} from './Shell';
 import {DashboardLayout} from './DashboardLayout';
 const colors = { hit: 'var(--accent-tx)', miss: 'var(--accent-rx)', other: 'var(--accent-alt)' };
