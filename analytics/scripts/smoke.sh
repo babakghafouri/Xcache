@@ -8,6 +8,7 @@ export LANCACHE_LOG_DIR="$root/logs" GEOIP_DIR="$root/geoip" LOG_GID=10001
 export DASHBOARD_BIND=127.0.0.1 DASHBOARD_PORT="${SMOKE_PORT:-18088}" BACKFILL_ROTATED=false START_AT_END=false REPLAY_CURRENT_LOG=false
 export LOG_FILENAME=access.log BATCH_SIZE=100 FLUSH_SECONDS=0.2
 export CACHE_CAPACITY_PATH="$root/cache-probe"
+export ALERT_CPU_WARN_PCT=70 ALERT_CPU_CRITICAL_PCT=90 ALERT_RESOURCE_SUSTAINED_SECONDS=13
 mkdir -p "$LANCACHE_LOG_DIR" "$GEOIP_DIR" "$CACHE_CAPACITY_PATH"
 chmod 755 "$CACHE_CAPACITY_PATH"
 chmod 755 "$root" "$LANCACHE_LOG_DIR" "$GEOIP_DIR"
@@ -24,7 +25,7 @@ compose up -d --build --wait --wait-timeout 240
 wait_count 2
 compose exec -T collector python - < scripts/replay_status.py | grep -q "History replay: not_initialized"
 api 'collector' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["available"] and x["state_db_available"] and x["queue_rows"] >= 0 and x["status"] in ("healthy","warning")'
-api 'alerts' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["status"] in ("ok","warning","critical") and x["active_count"] == len(x["alerts"]) and x["critical_count"]+x["warning_count"]==x["active_count"]'
+api 'alerts' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["status"] in ("ok","warning","critical") and x["active_count"] == len(x["alerts"]) and x["critical_count"]+x["warning_count"]==x["active_count"]; assert x["thresholds"]["cpu_warning_pct"]==70 and x["thresholds"]["cpu_critical_pct"]==90 and x["resource_sustained_seconds"]==13'
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/kpi")" = 401 ]
 curl -fsS -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" "$base/" | grep -q 'id="root"'
 api 'kpi?period=15m' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["total_bytes"]==1500 and x["hit_bytes"]==1000 and x["miss_bytes"]==500'
