@@ -26,6 +26,11 @@ jobs:
         with: {node-version: '22'}
       - run: npm install --no-audit --no-fund && npm run build
         working-directory: analytics/frontend
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: xcache-frontend-package-lock
+          path: analytics/frontend/package-lock.json
+          if-no-files-found: error
   integration:
     # Playwright 1.51 supports Ubuntu 24.04, not the ubuntu-latest 26.04 image.
     runs-on: ubuntu-24.04
