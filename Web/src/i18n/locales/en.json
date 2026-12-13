@@ -3314,6 +3314,12 @@
           "fullDisk": "Full disk"
         }
       },
+      "filesystem": {
+        "title": "Filesystem capacity",
+        "capacity": "{{used}} used of {{total}} · {{available}} available",
+        "unavailable": "Filesystem capacity unavailable",
+        "usedPercent": "{{percent}}% used"
+      },
       "sourceSet": "{{count}} log source",
       "sourceSet_other": "{{count}} log sources",
       "diagnostics": {
