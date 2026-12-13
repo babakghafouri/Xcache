@@ -3310,6 +3310,12 @@
           "fullDisk": "整个磁盘"
         }
       },
+      "filesystem": {
+        "title": "文件系统容量",
+        "capacity": "已用 {{used}} / {{total}} · 可用 {{available}}",
+        "unavailable": "文件系统容量不可用",
+        "usedPercent": "已用 {{percent}}%"
+      },
       "sourceSet": "{{count}} 个日志源",
       "sourceSet_other": "{{count}} 个日志源",
       "diagnostics": {
