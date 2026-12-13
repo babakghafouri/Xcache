@@ -106,6 +106,12 @@ public class DatasourceInfoDto
     /// </summary>
     public string CacheSizeSource { get; set; } = CacheSizeSourceValues.FullDisk;
 
+    /// <summary>Filesystem capacity observed at the cache root's current mount.</summary>
+    public long? StorageTotalBytes { get; set; }
+    public long? StorageAvailableBytes { get; set; }
+    public long? StorageUsedBytes { get; set; }
+    public double? StorageUsagePercent { get; set; }
+
     /// <summary>
     /// Configured scheme override: auto, monolithic, or bare_metal.
     /// </summary>
