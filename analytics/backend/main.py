@@ -2,6 +2,7 @@ import asyncio
 import os
 import ipaddress
 import logging
+from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
@@ -65,6 +66,54 @@ def conditions(period,start,end,ip='',service='',status='',search=''):
         p['search']=search[:200]
         w.append('('+' OR '.join(f'positionCaseInsensitiveUTF8({col},{{search:String}})>0' for col in ('client_ip','subnet','host','service','cache_id','country','region','city','isp'))+' OR position(toString(asn),{search:String})>0)')
     return ' AND '.join(w),p,a,b,seconds
+
+def live_cursor_query_sql():
+    """Bound the initial cursor scan to the rolling 15-minute event window."""
+    return """SELECT max(ingest_seq) AS seq FROM analytics.traffic FINAL
+      WHERE ts >= toDateTime64({start:String},3,'UTC')
+        AND ts < toDateTime64({end:String},3,'UTC')"""
+
+
+def live_event_query_sql():
+    """Read only new rows in the rolling 15-minute window using the ts primary key."""
+    return f"""SELECT {EVENTS} FROM analytics.traffic FINAL
+      WHERE ingest_seq>{{cursor:UInt64}}
+        AND ts >= toDateTime64({{start:String}},3,'UTC')
+        AND ts < toDateTime64({{end:String}},3,'UTC')
+      ORDER BY ingest_seq LIMIT 500"""
+
+
+def _live_matches(rows, params, start, end, seen):
+    """Apply validated subscriber filters and suppress duplicate event IDs per socket."""
+    matched = []
+    for row in rows:
+        stamp = row.get("ts")
+        if isinstance(stamp, str):
+            try:
+                stamp = datetime.fromisoformat(stamp.strip().replace("Z", "+00:00"))
+            except (TypeError, ValueError, OverflowError):
+                continue
+        if not isinstance(stamp, datetime):
+            continue
+        stamp = stamp.replace(tzinfo=UTC) if stamp.tzinfo is None else stamp.astimezone(UTC)
+        if not start <= stamp < end:
+            continue
+        if params.get("ip") and params["ip"] not in (row.get("client_ip"), row.get("subnet")):
+            continue
+        if params.get("service") and row.get("service") != params["service"]:
+            continue
+        if params.get("status") and row.get("cache_status") != params["status"]:
+            continue
+        event_id = row.get("event_id")
+        if event_id is not None:
+            if event_id in seen:
+                continue
+            seen[event_id] = None
+            if len(seen) > 10000:
+                seen.popitem(last=False)
+        matched.append(row)
+    return matched
+
 
 def bucket(seconds,peak=False):
     target=seconds/(3600 if peak else 500)
@@ -241,19 +290,24 @@ async def live(ws:WebSocket):
         # Reuse validated filter construction, without its event-time range for live ingestion.
         _,p,*_=conditions('15m',None,None,ip,service,status)
         p.pop('start'); p.pop('end')
-        # Advance across all events, even when no events match the subscriber filter.
+        # Refresh the rolling time window on each poll; keep validated filters.
     except HTTPException:
         await ws.close(code=1008); return
     await ws.accept()
     from fastapi.encoders import jsonable_encoder
     try:
-        cursor=(await run_in_threadpool(query,'SELECT max(ingest_seq) AS seq FROM analytics.traffic'))[0]['seq'] or 0
+        live_start,live_end,_=window('15m')
+        range_params={'start':fmt(live_start),'end':fmt(live_end)}
+        cursor=(await run_in_threadpool(query,live_cursor_query_sql(),range_params))[0]['seq'] or 0
+        seen=OrderedDict()
         await ws.send_json({'type':'ready'})
         while True:
-            rows=await run_in_threadpool(query,f'SELECT {EVENTS} FROM analytics.traffic WHERE ingest_seq>{{cursor:UInt64}} ORDER BY ingest_seq LIMIT 1 BY ingest_seq LIMIT 500',{'cursor':cursor})
+            live_start,live_end,_=window('15m')
+            range_params={'start':fmt(live_start),'end':fmt(live_end)}
+            rows=await run_in_threadpool(query,live_event_query_sql(),{**range_params,'cursor':cursor})
             if rows:
-                cursor=rows[-1]['ingest_seq']
-                matched=[r for r in rows if (not ip or p['ip'] in (r['client_ip'],r['subnet'])) and (not service or r['service']==p['service']) and (not status or r['cache_status']==p['status'])]
+                cursor=max(r['ingest_seq'] for r in rows)
+                matched=_live_matches(rows,p,live_start,live_end,seen)
                 if matched: await ws.send_json(jsonable_encoder({'type':'events','items':matched}))
             try:
                 message=await asyncio.wait_for(ws.receive(),timeout=.05 if len(rows)==500 else 1)
