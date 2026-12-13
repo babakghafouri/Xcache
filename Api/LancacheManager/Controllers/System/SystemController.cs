@@ -113,6 +113,11 @@ public class SystemController : ControllerBase
         }
 
         var datasources = _datasourceService.GetDatasources();
+        // Read mount capacity once per config response. This reports the filesystem currently
+        // containing each cache root; it does not infer a remote host's health or configured quota.
+        var storageDrives = isAccountHolder
+            ? DatasourceStorageProbe.ReadAvailableDrives()
+            : Array.Empty<DatasourceStorageDriveSnapshot>();
         var defaultDatasource = _datasourceService.GetDefaultDatasource();
         var cacheSizeResolutions = (await _cacheManagementService.GetDatasourceCacheSizeResolutionsAsync())
             .ToDictionary(resolution => resolution.DatasourceName, StringComparer.OrdinalIgnoreCase);
@@ -133,6 +138,9 @@ public class SystemController : ControllerBase
                 ?? (cacheSizeOverrides.TryGetValue(ds.Name, out var storedOverride) && storedOverride > 0
                     ? new DatasourceCacheSizeResolution(ds.Name, storedOverride, storedOverride, CacheSizeSource.Manual)
                     : new DatasourceCacheSizeResolution(ds.Name, null, 0, CacheSizeSource.FullDisk));
+            var storage = isAccountHolder
+                ? DatasourceStorageProbe.Resolve(ds.CachePath, storageDrives)
+                : null;
             return new DatasourceInfoDto
             {
                 Name = ds.Name,
@@ -144,6 +152,10 @@ public class SystemController : ControllerBase
                 CacheSizeOverrideBytes = cacheSize.OverrideBytes,
                 ResolvedCacheSizeBytes = cacheSize.ResolvedBytes,
                 CacheSizeSource = cacheSize.Source.ToWireValue(),
+                StorageTotalBytes = storage?.TotalBytes,
+                StorageAvailableBytes = storage?.AvailableBytes,
+                StorageUsedBytes = storage?.UsedBytes,
+                StorageUsagePercent = storage?.UsagePercent,
                 SchemeOverride = ds.SchemeOverride.ToWireValue(),
                 CacheKeyScheme = DatasourceCapabilityService.GetSchemeWireValue(capabilities),
                 CapabilityDenialReason = capabilities.DenialReason,
