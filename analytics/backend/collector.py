@@ -101,10 +101,16 @@ def collector_status(
     state_dir = Path(state_dir or os.getenv("COLLECTOR_STATE_PATH", "/collector-state"))
     now = time.time() if now is None else float(now)
     max_age_seconds = _positive_int(max_age_seconds, 90)
-    queue_limit = _positive_int(
-        max_queue_rows if max_queue_rows is not None else os.getenv("SPOOL_MAX_ROWS", "200000"),
-        200000,
-    )
+    if max_queue_rows is not None:
+        queue_limit = _positive_int(max_queue_rows, 200000)
+    else:
+        batch_limit = _positive_int(os.getenv("BATCH_SIZE", "2000"), 2000)
+        try:
+            configured_limit = int(os.getenv("SPOOL_MAX_ROWS", "200000"))
+        except (TypeError, ValueError, OverflowError):
+            configured_limit = 200000
+        # The Collector's effective cap is max(BATCH_SIZE, SPOOL_MAX_ROWS).
+        queue_limit = max(batch_limit, configured_limit)
 
     heartbeat_age = None
     try:
