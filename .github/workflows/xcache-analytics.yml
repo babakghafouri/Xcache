@@ -1,7 +1,7 @@
 name: XCache analytics validation
 on:
   push:
-    branches: [main]
+    branches: [main, feature/xcache-analytics-mikrodash]
     paths: ['analytics/**', '.github/workflows/xcache-analytics.yml']
   pull_request:
     paths: ['analytics/**', '.github/workflows/xcache-analytics.yml']
