@@ -25,7 +25,8 @@ try {
   used_bytes:250000000,used_pct:25,
  }}));
  await page.route(/\/api\/cache-capacity(?:\?|$)/,route=>route.fulfill({json:{available:true,scope:'cache_filesystem',total_bytes:1000000000000,free_bytes:200000000000,used_bytes:800000000000,reserved_bytes:0,used_pct:80,device:'8:16'}}));
- await page.route(/\/api\/collector(?:\?|$)/,route=>route.fulfill({json:{available:true,status:'healthy',heartbeat_age_seconds:1,heartbeat_max_age_seconds:90,state_db_available:true,queue_rows:12,queue_limit_rows:200000,queue_utilization_pct:0.006,replay:{enabled:false,state:'disabled',target_bytes:null,offset_bytes:null,remaining_bytes:null,progress_pct:null,queue_drained:null},warnings:[]}}));
+ let collectorPayload={available:true,status:'healthy',heartbeat_age_seconds:1,heartbeat_max_age_seconds:90,state_db_available:true,queue_rows:12,queue_limit_rows:200000,queue_utilization_pct:0.006,replay:{enabled:false,state:'disabled',target_bytes:null,offset_bytes:null,remaining_bytes:null,progress_pct:null,queue_drained:null},warnings:[]};
+ await page.route(/\/api\/collector(?:\?|$)/,route=>route.fulfill({json:collectorPayload}));
  await page.route(/\/api\/alerts(?:\?|$)/,route=>route.fulfill({json:{generated_at:'2026-12-13T04:00:00Z',status:'warning',active_count:1,critical_count:0,warning_count:1,thresholds:{disk_warning_pct:85,disk_critical_pct:95,queue_warning_pct:80,queue_critical_pct:95,cpu_warning_pct:85,cpu_critical_pct:95,ram_warning_pct:85,ram_critical_pct:95,swap_warning_pct:85,swap_critical_pct:95},resource_sustained_seconds:13,alerts:[{id:'cpu_utilization',severity:'warning',title:'Host CPU utilization is high',message:'Host CPU utilization is 87.0% and remained at or above 85% for at least 13s.',metric:'percent',value:87,threshold:85,observed_for_seconds:14,required_seconds:13}]}}));
  await page.goto(base);
  await page.locator('.dash-network canvas').waitFor();
@@ -157,6 +158,25 @@ try {
  await fits();await shot('collector-health');
  await page.setViewportSize({width:390,height:844});await fits();await shot('collector-health-mobile');
  await page.setViewportSize({width:2048,height:900});
+
+ // Stale and unavailable collectors must remain visibly distinct from healthy.
+ collectorPayload={...collectorPayload,status:'stale',heartbeat_age_seconds:120,warnings:['Collector heartbeat is stale']};
+ await page.reload();
+ await page.locator('.collector-metrics').getByText('Heartbeat قدیمی',{exact:true}).waitFor();
+ assert.equal(await page.locator('.collector-metrics .tag.hit').count(),0,'stale collector must not render a healthy status');
+ await page.getByText('Collector heartbeat is stale',{exact:true}).waitFor();
+
+ collectorPayload={...collectorPayload,status:'degraded',state_db_available:false,queue_rows:null,queue_utilization_pct:null,warnings:['Collector spool database is unavailable']};
+ await page.reload();
+ await page.locator('.collector-metrics').getByText('عملکرد تنزل‌یافته',{exact:true}).waitFor();
+ assert.equal(await page.locator('.collector-metrics .tag.hit').count(),0,'degraded collector must not render a healthy status');
+ await page.getByText('Collector spool database is unavailable',{exact:true}).waitFor();
+
+ collectorPayload={...collectorPayload,status:'unknown',heartbeat_age_seconds:null,warnings:['Collector heartbeat has not been observed']};
+ await page.reload();
+ await page.locator('.collector-metrics').getByText('نامشخص',{exact:true}).waitFor();
+ assert.equal(await page.locator('.collector-metrics .tag.hit').count(),0,'unknown collector must not render a healthy status');
+ await page.getByText('Collector heartbeat has not been observed',{exact:true}).waitFor();
  await go('Apps Usage');
  const idleRafStart=await page.evaluate(()=>window.__xcacheRafCount);
  await page.waitForTimeout(500);
