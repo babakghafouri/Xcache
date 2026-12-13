@@ -148,6 +148,7 @@ def _sustained_seconds(points, metric, threshold, required_seconds, sample_secon
         return None
     max_gap = max(2.5 * sample_seconds, 2.0)
     newest = None
+    previous = None
     oldest = None
     for point in reversed(points):
         if not isinstance(point, dict):
@@ -163,9 +164,10 @@ def _sustained_seconds(points, metric, threshold, required_seconds, sample_secon
             if (now - newest).total_seconds() < -max_gap:
                 return None
         else:
-            gap = (newest - stamp).total_seconds()
+            gap = (previous - stamp).total_seconds()
             if gap <= 0 or gap > max_gap:
                 break
+        previous = stamp
         oldest = stamp
         span = (newest - oldest).total_seconds()
         if span >= required_seconds:
