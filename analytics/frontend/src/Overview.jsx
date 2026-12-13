@@ -68,7 +68,7 @@ function ActiveAlerts({auto,refresh}){
  const labels={ok:'No active alerts',warning:'Warnings active',critical:'Critical alerts active'};
  return <DashCard title="Active alerts" kind="dash-alerts" extra={<span className={'alert-summary '+(data.status||'ok')}>{labels[data.status]||'Checking'}</span>}>
   {state.loading&&!state.data?<p role="status" className="dash-note">Evaluating configured thresholds…</p>:null}
-  {state.error&&!state.data?<p role="alert" className="dash-note">Alert evaluation unavailable: {state.error}</p>:null}
+  {state.error?<p role="alert" className="dash-note">{state.data?'Alert refresh failed; showing the last successful snapshot. ':'Alert evaluation unavailable: '}{state.error}</p>:null}
   {state.data&&alerts.length===0?<p className="alert-empty" role="status">No active alerts. Monitored values are within configured thresholds.</p>:null}
   {state.data&&alerts.length>0&&<div className="alert-list">{alerts.map(alert=><article className={'alert-row '+alert.severity} key={alert.id} role={alert.severity==='critical'?'alert':'status'}>
    <span className="alert-severity">{alert.severity.toUpperCase()}</span>
@@ -85,7 +85,7 @@ function CollectorPipeline({auto,refresh}){
  const ageLabel=age==null?'Not detected':age<60?Math.round(age)+'s ago':Math.floor(age/60)+'m ago';
  return <DashCard title="Collector pipeline" kind="dash-collector">
   {state.loading&&!state.data?<p role="status" className="dash-note">Checking collector heartbeat and spool…</p>:null}
-  {state.error&&!state.data?<p role="alert" className="dash-note">Collector diagnostics unavailable: {state.error}</p>:null}
+  {state.error?<p role="alert" className="dash-note">{state.data?'Collector refresh failed; showing the last successful snapshot. ':'Collector diagnostics unavailable: '}{state.error}</p>:null}
   {state.data&&<>
    <div className="collector-state"><strong className={'collector-indicator '+(data.status||'unknown')}>● {statusLabels[data.status]||'Unknown'}</strong><span className="dash-note">Heartbeat · {ageLabel}</span></div>
    <div className="collector-stats">
