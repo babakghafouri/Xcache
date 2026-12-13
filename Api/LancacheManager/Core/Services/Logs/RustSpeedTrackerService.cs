@@ -197,7 +197,7 @@ public class RustSpeedTrackerService : ScheduledBackgroundService
         bool changed;
         lock (_snapshotLock)
         {
-            changed = AgeLocked(UtcNow(), CurrentSources());
+            changed = AgeLocked(UtcNow(), CachedSourcesForRead());
             var visibilityMark = string.Join('\u001f', hiddenClientIps.OrderBy(ip => ip, StringComparer.Ordinal)) +
                 "\u001e" + evictedMode + "\u001e" + string.Join(';', hiddenPrefillRules.Select(rule => rule.RuleKey));
             if (_visibilityMark.Length == 0)
@@ -344,7 +344,7 @@ public class RustSpeedTrackerService : ScheduledBackgroundService
         DateTime? unreportedSinceUtc;
         lock (_snapshotLock)
         {
-            changed = AgeLocked(UtcNow(), CurrentSources());
+            changed = AgeLocked(UtcNow(), CachedSourcesForRead());
             snapshot = CloneSnapshot(_currentSnapshot);
             unreportedSinceUtc = _unreportedSinceUtc;
         }
@@ -673,6 +673,12 @@ public class RustSpeedTrackerService : ScheduledBackgroundService
 
         return true;
     }
+
+    // Snapshot reads must never discover datasource capabilities: that discovery touches log mounts and
+    // can block a dashboard/API request when a mount is stalled. Native ingest owns refresh; readers use
+    // the last complete map (or an empty map before the first native snapshot).
+    private Dictionary<string, string> CachedSourcesForRead() =>
+        _currentSources ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     private Dictionary<string, string> CurrentSources()
     {
@@ -1370,7 +1376,7 @@ public class RustSpeedTrackerService : ScheduledBackgroundService
         DownloadSpeedSnapshot? changed = null;
         lock (_snapshotLock)
         {
-            if (AgeLocked(UtcNow(), CurrentSources()))
+            if (AgeLocked(UtcNow(), CachedSourcesForRead()))
             {
                 changed = CloneSnapshot(_currentSnapshot);
             }
