@@ -673,6 +673,21 @@ const DatasourcesManager: React.FC<DatasourcesManagerProps> = ({
                 mockMode ||
                 !isAdmin ||
                 position?.totalLines === 0;
+              const hasStorageCapacity =
+                ds.storageTotalBytes != null &&
+                ds.storageTotalBytes > 0 &&
+                ds.storageAvailableBytes != null &&
+                ds.storageUsedBytes != null &&
+                ds.storageUsagePercent != null;
+              const storageUsagePercent = Math.min(100, Math.max(0, ds.storageUsagePercent ?? 0));
+              const storageStatusVariant =
+                !hasStorageCapacity
+                  ? 'neutral'
+                  : storageUsagePercent >= 90
+                    ? 'error'
+                    : storageUsagePercent >= 80
+                      ? 'warning'
+                      : 'success';
 
               return (
                 <DatasourceListItem
@@ -799,6 +814,51 @@ const DatasourcesManager: React.FC<DatasourcesManagerProps> = ({
                           )}
                         </div>
                       )}
+                    </div>
+
+                    {/* Actual filesystem capacity is distinct from the configured cache-size limit above. */}
+                    <div className="mgmt-row flex-wrap">
+                      <div className="mgmt-row__body">
+                        <p className="mgmt-row__title">
+                          {t('management.datasources.filesystem.title')}
+                        </p>
+                        <p className="mgmt-row__meta">
+                          {hasStorageCapacity
+                            ? t('management.datasources.filesystem.capacity', {
+                                used: formatBytes(ds.storageUsedBytes ?? 0),
+                                total: formatBytes(ds.storageTotalBytes ?? 0),
+                                available: formatBytes(ds.storageAvailableBytes ?? 0)
+                              })
+                            : t('management.datasources.filesystem.unavailable')}
+                        </p>
+                        {hasStorageCapacity && (
+                          <div
+                            className="mt-2 h-2 max-w-md overflow-hidden rounded-full bg-themed-tertiary"
+                            role="progressbar"
+                            aria-label={t('management.datasources.filesystem.title')}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={Math.round(storageUsagePercent)}
+                            aria-valuetext={t('management.datasources.filesystem.usedPercent', {
+                              percent: Math.round(storageUsagePercent)
+                            })}
+                          >
+                            <div
+                              className="h-full rounded-full bg-[var(--theme-accent-subtle)]"
+                              style={{ width: String(storageUsagePercent) + '%' }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                      <div className="mgmt-row__actions">
+                        {hasStorageCapacity && (
+                          <Badge variant={storageStatusVariant}>
+                            {t('management.datasources.filesystem.usedPercent', {
+                              percent: Math.round(storageUsagePercent)
+                            })}
+                          </Badge>
+                        )}
+                      </div>
                     </div>
 
                     {/* Access Log row */}
