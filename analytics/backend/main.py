@@ -13,7 +13,7 @@ from backend.resources import ResourceSampler
 from backend.storage import StorageSampler
 from backend.capacity import cache_capacity
 from backend.collector import collector_status
-from backend.alerts import evaluate_alerts, load_thresholds
+from backend.alerts import evaluate_alerts, load_thresholds, load_resource_sustained_seconds
 from contextlib import asynccontextmanager
 
 LOG=logging.getLogger('analytics')
@@ -126,6 +126,7 @@ def alerts_stats():
         storage_capacity=storage_capacity(),
         resources=resources.snapshot(),
         thresholds=load_thresholds(),
+        resource_sustained_seconds=load_resource_sustained_seconds(),
     )
 
 @app.get('/api/storage-capacity')
