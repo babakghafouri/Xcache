@@ -113,12 +113,25 @@ public class SystemController : ControllerBase
         }
 
         var datasources = _datasourceService.GetDatasources();
-        // Read mount capacity once per config response. This reports the filesystem currently
-        // containing each cache root; it does not infer a remote host's health or configured quota.
-        var storageDrives = isAccountHolder
-            ? DatasourceStorageProbe.ReadAvailableDrives()
-            : Array.Empty<DatasourceStorageDriveSnapshot>();
         var defaultDatasource = _datasourceService.GetDefaultDatasource();
+        // Capacity is optional telemetry. Bound filesystem probing so an unresponsive network mount
+        // cannot hold the public config read indefinitely; a timed-out probe simply omits the metrics.
+        IReadOnlyList<DatasourceStorageDriveSnapshot> storageDrives = Array.Empty<DatasourceStorageDriveSnapshot>();
+        if (isAccountHolder)
+        {
+            var storageProbePath = defaultDatasource?.CachePath ?? _pathResolver.GetCacheDirectory();
+            try
+            {
+                storageDrives = await LogMount.AskAsync(
+                    DatasourceStorageProbe.ReadAvailableDrives,
+                    storageProbePath,
+                    cancellationToken);
+            }
+            catch (ServiceUnavailableException ex)
+            {
+                _logger.LogWarning(ex, "Filesystem capacity probe did not answer for {CachePath}", storageProbePath);
+            }
+        }
         var cacheSizeResolutions = (await _cacheManagementService.GetDatasourceCacheSizeResolutionsAsync())
             .ToDictionary(resolution => resolution.DatasourceName, StringComparer.OrdinalIgnoreCase);
         // Enabled-only resolutions exclude disabled datasources; surface their persisted manual
