@@ -20,6 +20,7 @@ from contextlib import asynccontextmanager
 LOG=logging.getLogger('analytics')
 UTC=timezone.utc
 BASE='analytics.traffic FINAL'
+EVENTS='ts,event_id,client_ip,subnet,method,path,http_status,bytes,cache_status,host,service,cache_id,country,region,city,asn,isp,request_time,ingest_seq'
 UP="cache_status IN ('MISS','BYPASS','EXPIRED')"
 HIT="cache_status = 'HIT'"
 METRICS=f'''sum(bytes) AS total_bytes, sumIf(bytes,{HIT}) AS hit_bytes,
@@ -261,7 +262,6 @@ def users(period:str='24h',start:datetime|None=None,end:datetime|None=None,group
         FROM {BASE} WHERE {w} GROUP BY user_key ORDER BY total_bytes DESC,user_key LIMIT {{limit:UInt32}} OFFSET {{offset:UInt32}}''',p)
     return {'items':rows[:limit],'has_more':len(rows)>limit}
 
-EVENTS='ts,event_id,client_ip,subnet,method,path,http_status,bytes,cache_status,host,service,cache_id,country,region,city,asn,isp,request_time,ingest_seq'
 
 @app.get('/api/users/detail')
 def detail(ip:str,period:str='24h',start:datetime|None=None,end:datetime|None=None,limit:int=Query(100,ge=1,le=500),offset:int=Query(0,ge=0,le=100000)):
@@ -287,7 +287,7 @@ async def live(ws:WebSocket):
         await ws.close(code=1008); return
     ip=ws.query_params.get('ip',''); service=ws.query_params.get('service',''); status=ws.query_params.get('status','')
     try:
-        # Reuse validated filter construction, without its event-time range for live ingestion.
+        # Reuse validated subscriber filters; the rolling event-time window is refreshed below.
         _,p,*_=conditions('15m',None,None,ip,service,status)
         p.pop('start'); p.pop('end')
         # Refresh the rolling time window on each poll; keep validated filters.
