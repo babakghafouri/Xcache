@@ -226,3 +226,19 @@ def test_current_resource_value_must_match_latest_sample():
     collector, cache, storage, _ = healthy_inputs()
     result = evaluate_alerts(collector, cache, storage, resources, now=now)
     assert not any(item["id"] == "cpu_utilization" for item in result["alerts"])
+
+
+def test_host_resource_read_failure_is_reported_but_startup_wait_is_not():
+    collector, cache, storage, _ = healthy_inputs()
+    waiting = evaluate_alerts(
+        collector, cache, storage,
+        {"available": False, "error": "Waiting for host resource samples"},
+    )
+    assert waiting["status"] == "ok"
+
+    unavailable = evaluate_alerts(
+        collector, cache, storage,
+        {"available": False, "error": "Host resource counters unavailable"},
+    )
+    assert unavailable["status"] == "warning"
+    assert unavailable["alerts"][0]["id"] == "host_resources_unavailable"
