@@ -29,3 +29,36 @@ No destructive cache operations by default. Never include credentials, full quer
 - [ ] Security, load tests, Compose documentation and verified GHCR manifest/digest.
 
 No production deployment or release readiness is implied by targeted CI.
+
+
+## Admin Console roadmap (2026-12-13)
+
+User-requested workstreams A–F. This is a gap checklist, not a claim that the features are complete. Preserve upstream behavior and build on existing APIs/services instead of duplicating them.
+
+### Initial architecture audit
+
+- **A — Cache Servers:** `DatasourceService` manages named cache/log path pairs; the existing multiple-datasource documentation explicitly supports combining several LANCache instances when their paths are mounted and accessible to the manager. `ILancacheServerLocator` resolves the expected cache IP(s) and verifies the heartbeat, but is a discovery/probe contract, not a remote-node registry or multi-node management API. The new panel must distinguish datasource/mount from remote server node. No remote destructive operations in the first version.
+- **B — Disk health:** the Storage section already manages cache objects, datasources and disk actions. Prometheus documentation lists cache capacity, used and free byte metrics. Verify their exact source and per-datasource granularity before reusing them; do not conflate configured/logical cache size, cache object bytes and filesystem free space. Per-mount inode, mount/read-only state and I/O health remain to be audited and implemented where the platform exposes reliable data.
+- **C — Gaming CDN:** the app already has game/service detection lists, service cards, Steam/Epic/Xbox mapping controllers and provider-specific prefill/auth services. Build a unified provider/service view over those contracts; do not recreate provider clients or expose stored credentials.
+- **D — Users/access:** account, access-mode, API-key, session and identity-audit services/controllers already exist. Audit current role/policy coverage and UI workflows before changing them; preserve main-admin recovery, lockout, sign-in mode transitions and secret redaction.
+- **E — Alerts/reporting:** Status Check, SignalR operation notifications and Prometheus metrics already exist. A durable alert-rule/event lifecycle (deduplication, cooldown, acknowledgement, firing/resolved history) and exportable reports still require a focused audit and implementation.
+- **F — Readiness:** the prior integrated run 48912047636 had green Rust/frontend jobs but backend ended with 7,208 passed, 3 failed and 2 skipped. The three failures are recorded in the automation prompt. Commit `44e6f1f0` removes filesystem/Datasource discovery from snapshot-read paths; workflow 49120141574 is the verification run and must be checked before marking the fix complete.
+
+### Acceptance checklist
+
+- [ ] A1: document the distinction between mounted datasource, local cache instance and independently managed remote node; stable IDs, endpoint validation, heartbeat freshness and capability reporting.
+- [ ] A2: authenticated, read-only remote-node protocol design; secure enrollment, mTLS/credential rotation and explicit unknown/stale states. No plaintext secrets or real customer IPs in source control.
+- [ ] B1: per-mount total/free/used bytes, percent, inode availability, mount presence and read-only state; distinguish unsupported/permission-denied/stale from healthy.
+- [ ] B2: measured I/O latency/throughput where supported; configurable thresholds, hysteresis/cooldown and deterministic tests for missing mounts, zero capacity and overflow.
+- [ ] C1: unified provider/service inventory with mapping/domain validation, sync freshness, game/depot counts and supported enable/disable controls.
+- [ ] C2: mock/contract tests for provider APIs, rate limits and credential redaction.
+- [ ] D1: documented least-privilege RBAC matrix; account lifecycle, role/policy changes, session revocation and API-key rotation/revocation.
+- [ ] D2: audit coverage for sensitive changes; tests for authorization boundaries, owner recovery and secret/hash redaction.
+- [ ] E1: persistent alert rules/events with severity, deduplication, cooldown, acknowledgement and firing/resolved lifecycle.
+- [ ] E2: alert history and CSV/JSON reporting with tests for restart persistence, recovery, clock skew and repeated events.
+- [ ] F1: repeatable load/stress/soak and concurrency baselines for ingest, API, UI, DB and queue; record actual environment and measured results.
+- [ ] F2: threat-model and automated tests for authn/authz, CSRF, SSRF, path traversal, injection, rate limits, CORS, security headers and secret handling.
+- [ ] F3: dependency/container scans, backup/restore and migration rollback tests; install/upgrade/rollback, sizing, ports/firewall and incident documentation.
+- [ ] F4: all required CI jobs green, Docker image built and verified by immutable digest before any production-readiness claim. No merge or production deployment without separate explicit authorization.
+
+Implementation order: A → B → C → D → E → F. Each change must be small, tested, committed to `feature/xcache-infrastructure-v1`, and reflected here with its commit and evidence. Do not mark an item complete from a successful build alone.
