@@ -162,18 +162,21 @@ try {
  // Stale and unavailable collectors must remain visibly distinct from healthy.
  collectorPayload={...collectorPayload,status:'stale',heartbeat_age_seconds:120,warnings:['Collector heartbeat is stale']};
  await page.reload();
+ await go('Collector health');
  await page.locator('.collector-metrics').getByText('Heartbeat قدیمی',{exact:true}).waitFor();
  assert.equal(await page.locator('.collector-metrics .tag.hit').count(),0,'stale collector must not render a healthy status');
  await page.getByText('Collector heartbeat is stale',{exact:true}).waitFor();
 
  collectorPayload={...collectorPayload,status:'degraded',state_db_available:false,queue_rows:null,queue_utilization_pct:null,warnings:['Collector spool database is unavailable']};
  await page.reload();
+ await go('Collector health');
  await page.locator('.collector-metrics').getByText('عملکرد تنزل‌یافته',{exact:true}).waitFor();
  assert.equal(await page.locator('.collector-metrics .tag.hit').count(),0,'degraded collector must not render a healthy status');
  await page.getByText('Collector spool database is unavailable',{exact:true}).waitFor();
 
  collectorPayload={...collectorPayload,status:'unknown',heartbeat_age_seconds:null,warnings:['Collector heartbeat has not been observed']};
  await page.reload();
+ await go('Collector health');
  await page.locator('.collector-metrics').getByText('نامشخص',{exact:true}).waitFor();
  assert.equal(await page.locator('.collector-metrics .tag.hit').count(),0,'unknown collector must not render a healthy status');
  await page.getByText('Collector heartbeat has not been observed',{exact:true}).waitFor();
