@@ -1,6 +1,7 @@
 name: XCache analytics validation
 on:
   push:
+    branches: [main]
     paths: ['analytics/**', '.github/workflows/xcache-analytics.yml']
   pull_request:
     paths: ['analytics/**', '.github/workflows/xcache-analytics.yml']
@@ -8,7 +9,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: xcache-analytics-${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  group: xcache-analytics-${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
   unit:
