@@ -152,14 +152,14 @@ IPv4 به صورت /24 یا /32 و IPv6 به صورت /64 یا /128 فیلتر �
 - ClickHouse روی SSD، partition ماهانه، sort key زمانی، batch insert و محدودیت حافظه/زمان query. برای چند میلیون رکورد ابتدا benchmark کنید؛ `FINAL` و `uniqExact` در بازه‌های طولانی هزینه دارند. در بار بالا، materialized aggregate tables با dedup طراحی‌شده، cache گزارش‌ها و broadcaster مشترک WebSocket توصیه می‌شود. این نسخه تک‌گرهی است؛ هر اتصال WebSocket مربوط به Live logs هر ثانیه فقط پارتیشن‌های بازه لغزان ۱۵ دقیقه را poll می‌کند و event_idهای تکراری را در همان اتصال حذف می‌کند. HA و benchmark ظرفیت هنوز انجام نشده‌اند.
 - وضعیت سرویس‌ها: `docker compose ps` و `docker compose logs -f collector`. سلامت Collector از heartbeat و فشار صف مشخص می‌شود؛ سلامت backend با query ساده. برای alert عملیاتی، دیسک، queue، خطاهای parse و lag را با سیستم مانیتورینگ خود پایش کنید.
 - Backup: برای snapshot سازگار، ابتدا Collector را متوقف کنید، از ClickHouse با روش رسمی BACKUP یا snapshot سازگار و از volume collector-state نسخه پشتیبان تهیه کنید؛ سپس Collector را بالا بیاورید. روش restore را در محیط آزمایشی تمرین کنید. `docker compose down` volumeها را حفظ می‌کند؛ **در production از `down -v` استفاده نکنید.**
-- به‌روزرسانی: ابتدا backup، سپس بررسی تغییرات schema، build و اجرای smoke test. نسخه‌های مستقیم وابستگی‌ها در فایل requirements/package.json آمده‌اند؛ lockfile npm به دلیل عدم دسترسی registry در محیط ساخت تولید نشده است. در CI متصل `npm install --package-lock-only` را اجرا و lockfile را commit کنید، سپس از npm ci و digestهای image برای انتشار تکرارپذیر استفاده کنید.
+- به‌روزرسانی: ابتدا backup، سپس بررسی تغییرات schema، build و اجرای smoke test. وابستگی‌های فرانت‌اند در `package-lock.json` قفل شده‌اند و CI از `npm ci` استفاده می‌کند. هنگام تغییر وابستگی‌ها، lockfile را آگاهانه با `npm install --package-lock-only` به‌روزرسانی و همراه `package.json` commit کنید؛ برای انتشار کانتینرها digestهای image را نیز pin کنید.
 
 ## آزمون‌ها
 
 ```bash
 python -m pip install -r backend/requirements.txt -r collector/requirements.txt pytest
 python -m pytest -q
-cd frontend && npm install && npm run build && cd ..
+cd frontend && npm ci && npm run build && cd ..
 bash scripts/smoke.sh
 ```
 
