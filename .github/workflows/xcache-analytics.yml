@@ -7,6 +7,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: xcache-analytics-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   unit:
     runs-on: ubuntu-latest
@@ -14,12 +17,12 @@ jobs:
       run:
         working-directory: analytics
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
         with: {python-version: '3.12'}
       - run: pip install -r backend/requirements.txt -r collector/requirements.txt pytest==8.3.5
       - run: python -m pytest -q
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7.2.0
         with: {node-version: '22'}
       - run: npm install --no-audit --no-fund && npm run build
         working-directory: analytics/frontend
@@ -28,8 +31,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with: {node-version: '22'}
       - run: |
           npm install --prefix "$RUNNER_TEMP/xcache-browser" --no-audit --no-fund playwright@1.51.1
@@ -43,7 +46,7 @@ jobs:
         env:
           XCACHE_BROWSER_MODULE: ${{ runner.temp }}/xcache-browser/node_modules/playwright/index.mjs
           XCACHE_SCREENSHOT_DIR: ${{ runner.temp }}/xcache-screenshots
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: xcache-ui-screenshots
