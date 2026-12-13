@@ -128,3 +128,12 @@ def test_spool_diagnostics_are_read_only(tmp_path):
         pass
     finally:
         readonly.close()
+
+
+def test_queue_limit_matches_effective_collector_cap(tmp_path, monkeypatch):
+    make_state(tmp_path, queue_rows=250)
+    monkeypatch.setenv("BATCH_SIZE", "500")
+    monkeypatch.setenv("SPOOL_MAX_ROWS", "100")
+    result = collector_status(tmp_path, now=1000)
+    assert result["queue_limit_rows"] == 500
+    assert result["queue_utilization_pct"] == 50
