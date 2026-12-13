@@ -16,6 +16,8 @@ DEFAULT_THRESHOLDS = {
     "swap_warning_pct": 85.0,
     "swap_critical_pct": 95.0,
 }
+DEFAULT_RESOURCE_SUSTAINED_SECONDS = 10
+MAX_RESOURCE_SUSTAINED_SECONDS = 120
 
 ENV_KEYS = {
     "disk_warning_pct": "ALERT_DISK_WARN_PCT",
@@ -56,12 +58,46 @@ def load_thresholds(environ=None):
     return values
 
 
+def load_resource_sustained_seconds(environ=None):
+    """Load the minimum continuous host-resource alert duration (1..120 seconds)."""
+    environ = os.environ if environ is None else environ
+    try:
+        value = int(environ.get(
+            "ALERT_RESOURCE_SUSTAINED_SECONDS",
+            DEFAULT_RESOURCE_SUSTAINED_SECONDS,
+        ))
+    except (TypeError, ValueError, OverflowError):
+        return DEFAULT_RESOURCE_SUSTAINED_SECONDS
+    return value if 1 <= value <= MAX_RESOURCE_SUSTAINED_SECONDS else DEFAULT_RESOURCE_SUSTAINED_SECONDS
+
+
 def _finite_number(value):
     try:
         number = float(value)
     except (TypeError, ValueError, OverflowError):
         return None
     return number if math.isfinite(number) else None
+
+
+def _parse_timestamp(value):
+    if isinstance(value, datetime):
+        stamp = value
+    elif isinstance(value, str):
+        try:
+            stamp = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except (TypeError, ValueError, OverflowError):
+            return None
+    else:
+        return None
+    if stamp.tzinfo is None:
+        return None
+    return stamp.astimezone(timezone.utc)
+
+
+def _clock(now):
+    if isinstance(now, datetime):
+        return now.replace(tzinfo=timezone.utc) if now.tzinfo is None else now.astimezone(timezone.utc)
+    return datetime.now(timezone.utc)
 
 
 def _percentage_alert(alerts, alert_id, title, source, value, warning, critical):
@@ -85,6 +121,90 @@ def _percentage_alert(alerts, alert_id, title, source, value, warning, critical)
     })
 
 
+def _resource_samples_fresh(resources, now):
+    points = resources.get("points")
+    current = resources.get("current") or {}
+    if not isinstance(points, list) or not points:
+        return False, None, 1.0
+    sample_seconds = _finite_number(resources.get("sample_seconds")) or 1.0
+    if sample_seconds <= 0 or sample_seconds > 60:
+        sample_seconds = 1.0
+    latest = _parse_timestamp(points[-1].get("ts") if isinstance(points[-1], dict) else None)
+    current_ts = _parse_timestamp(current.get("ts"))
+    if latest is None or current_ts is None:
+        return False, None, sample_seconds
+    max_gap = max(2.5 * sample_seconds, 2.0)
+    if abs((latest - current_ts).total_seconds()) > max_gap:
+        return False, None, sample_seconds
+    age = (now - latest).total_seconds()
+    if age < -max_gap or age > max(5.0, 3.0 * sample_seconds):
+        return False, age, sample_seconds
+    return True, age, sample_seconds
+
+
+def _sustained_seconds(points, metric, threshold, required_seconds, sample_seconds, now):
+    """Return observed continuous duration above threshold, or None if insufficient."""
+    if not isinstance(points, list) or not points:
+        return None
+    max_gap = max(2.5 * sample_seconds, 2.0)
+    newest = None
+    oldest = None
+    for point in reversed(points):
+        if not isinstance(point, dict):
+            break
+        stamp = _parse_timestamp(point.get("ts"))
+        value = _finite_number(point.get(metric))
+        if stamp is None or value is None or value < threshold:
+            break
+        if newest is None:
+            newest = stamp
+            if (now - newest).total_seconds() > max(5.0, 3.0 * sample_seconds):
+                return None
+            if (now - newest).total_seconds() < -max_gap:
+                return None
+        else:
+            gap = (newest - stamp).total_seconds()
+            if gap <= 0 or gap > max_gap:
+                break
+        oldest = stamp
+        span = (newest - oldest).total_seconds()
+        if span >= required_seconds:
+            return span
+    return None
+
+
+def _resource_percentage_alert(
+    alerts, alert_id, title, source, metric, current_value, points,
+    warning, critical, required_seconds, sample_seconds, now,
+):
+    value = _finite_number(current_value)
+    if value is None:
+        return
+    for severity, threshold in (("critical", critical), ("warning", warning)):
+        if value < threshold:
+            continue
+        observed = _sustained_seconds(
+            points, metric, threshold, required_seconds, sample_seconds, now,
+        )
+        if observed is None:
+            continue
+        alerts.append({
+            "id": alert_id,
+            "severity": severity,
+            "title": title,
+            "message": (
+                f"{source} is {value:.1f}% and remained at or above "
+                f"{threshold:.0f}% for at least {required_seconds}s."
+            ),
+            "metric": "percent",
+            "value": round(value, 1),
+            "threshold": threshold,
+            "observed_for_seconds": round(observed, 1),
+            "required_seconds": required_seconds,
+        })
+        return
+
+
 def evaluate_alerts(
     collector=None,
     cache_capacity=None,
@@ -92,13 +212,19 @@ def evaluate_alerts(
     resources=None,
     thresholds=None,
     now=None,
+    resource_sustained_seconds=DEFAULT_RESOURCE_SUSTAINED_SECONDS,
 ):
-    """Evaluate only observed values; missing telemetry never becomes zero."""
+    """Evaluate observed telemetry; host CPU/RAM/swap require a sustained sample window."""
     collector = collector or {}
     cache_capacity = cache_capacity or {}
     storage_capacity = storage_capacity or {}
     resources = resources or {}
     thresholds = thresholds or DEFAULT_THRESHOLDS
+    required_seconds = _finite_number(resource_sustained_seconds)
+    if required_seconds is None or not 1 <= required_seconds <= MAX_RESOURCE_SUSTAINED_SECONDS:
+        required_seconds = DEFAULT_RESOURCE_SUSTAINED_SECONDS
+    required_seconds = int(required_seconds)
+    clock = _clock(now)
     alerts = []
 
     collector_state = collector.get("status", "unknown")
@@ -175,17 +301,40 @@ def evaluate_alerts(
             data.get("used_pct"), thresholds["disk_warning_pct"], thresholds["disk_critical_pct"],
         )
 
-    current = resources.get("current") or {}
     if resources.get("available"):
-        for key, title, warning_key, critical_key in (
-            ("cpu_pct", "Host CPU utilization is high", "cpu_warning_pct", "cpu_critical_pct"),
-            ("ram_pct", "Host memory utilization is high", "ram_warning_pct", "ram_critical_pct"),
-            ("swap_pct", "Host swap utilization is high", "swap_warning_pct", "swap_critical_pct"),
-        ):
-            _percentage_alert(
-                alerts, key.replace("_pct", "_utilization"), title, title.removesuffix(" is high"),
-                current.get(key), thresholds[warning_key], thresholds[critical_key],
-            )
+        current = resources.get("current") or {}
+        points = resources.get("points") or []
+        fresh, age, sample_seconds = _resource_samples_fresh(resources, clock)
+        if not fresh:
+            alerts.append({
+                "id": "host_resources_stale",
+                "severity": "warning",
+                "title": "Host resource telemetry is stale",
+                "message": "Recent CPU, RAM and swap samples are missing or out of date; utilization alerts are paused.",
+                "metric": "sample_age_seconds",
+                "value": None if age is None else round(age, 1),
+                "threshold": max(5.0, 3.0 * sample_seconds),
+            })
+        else:
+            for key, title, warning_key, critical_key in (
+                ("cpu_pct", "Host CPU utilization is high", "cpu_warning_pct", "cpu_critical_pct"),
+                ("ram_pct", "Host memory utilization is high", "ram_warning_pct", "ram_critical_pct"),
+                ("swap_pct", "Host swap utilization is high", "swap_warning_pct", "swap_critical_pct"),
+            ):
+                _resource_percentage_alert(
+                    alerts,
+                    key.replace("_pct", "_utilization"),
+                    title,
+                    title.removesuffix(" is high"),
+                    key,
+                    current.get(key),
+                    points,
+                    thresholds[warning_key],
+                    thresholds[critical_key],
+                    required_seconds,
+                    sample_seconds,
+                    clock,
+                )
 
     severity_rank = {"critical": 2, "warning": 1}
     alerts.sort(key=lambda item: (-severity_rank[item["severity"]], item["id"]))
@@ -194,7 +343,8 @@ def evaluate_alerts(
     status = "critical" if critical_count else "warning" if warning_count else "ok"
     timestamp = now or datetime.now(timezone.utc)
     if isinstance(timestamp, datetime):
-        timestamp = timestamp.astimezone(timezone.utc).isoformat()
+        timestamp = timestamp.replace(tzinfo=timezone.utc) if timestamp.tzinfo is None else timestamp.astimezone(timezone.utc)
+        timestamp = timestamp.isoformat()
     return {
         "generated_at": timestamp,
         "status": status,
@@ -202,5 +352,6 @@ def evaluate_alerts(
         "critical_count": critical_count,
         "warning_count": warning_count,
         "thresholds": dict(thresholds),
+        "resource_sustained_seconds": required_seconds,
         "alerts": alerts,
     }
