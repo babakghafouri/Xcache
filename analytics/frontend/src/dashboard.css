@@ -75,3 +75,19 @@
 .alert-row>div{min-width:0}
 .alert-row strong{font-size:.72rem;color:var(--text-main)}
 .alert-row p{margin:.2rem 0 0;font-size:.67rem;color:var(--text-muted);overflow-wrap:anywhere}
+
+/* Dedicated Collector health page */
+.collector-metrics{margin-bottom:1rem}
+.collector-section{border:1px solid var(--border);border-radius:8px;padding:1rem;margin-top:.85rem;min-width:0}
+.collector-section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem;margin-bottom:.8rem}
+.collector-section-head h3{font-size:.9rem;font-weight:700;color:var(--text-main);margin:0}
+.collector-section-head p{font-size:.7rem;color:var(--text-muted);margin:.2rem 0 0}
+.collector-progress{height:9px;border-radius:20px;overflow:hidden;background:color-mix(in srgb,var(--border) 65%,transparent)}
+.collector-progress span{display:block;height:100%;border-radius:20px;background:var(--accent-tx);transition:width .25s ease}
+.collector-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem;margin-top:1rem}
+.collector-values>div{display:flex;flex-direction:column;gap:.25rem;min-width:0}
+.collector-values small{font-size:.68rem;color:var(--text-muted)}
+.collector-values strong{font:.78rem var(--font-mono);color:var(--text-main);overflow-wrap:anywhere}
+.collector-warnings{margin:0;padding-inline-start:1.2rem;color:var(--text-main);font-size:.76rem;line-height:1.8}
+.collector-ok{font-size:.76rem;color:var(--accent-tx);margin:0}
+@media(max-width:650px){.collector-values{grid-template-columns:repeat(2,minmax(0,1fr))}.collector-section{padding:.75rem}}
