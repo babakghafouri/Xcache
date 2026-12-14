@@ -1,6 +1,6 @@
-# LanCache Analytics | داشبورد تحلیل کش
+# LANCache Analytics | داشبورد تحلیل کش
 
-داشبورد مستقل برای تحلیل access.log سرویس lancachenet/monolithic با Python، ClickHouse، FastAPI و React. لاگ‌ها فقط خوانده می‌شوند؛ هیچ فایل کش، تنظیم DNS یا سرویس LanCache توسط این پروژه تغییر نمی‌کند.
+داشبورد مستقل برای تحلیل access.log سرویس lancachenet/monolithic با Python، ClickHouse، FastAPI و React. لاگ‌ها فقط خوانده می‌شوند؛ هیچ فایل کش، تنظیم DNS یا سرویس LANCache توسط این پروژه تغییر نمی‌کند.
 
 **وضعیت انتشار:** نامزد نسخه 1.0.0 و آماده ارزیابی است، نه تأییدیه Production. گردش‌کار CI آزمون‌های واحد، build فرانت‌اند، اجرای Docker Compose با ClickHouse واقعی، احراز هویت، REST/WebSocket، چرخش و restart لاگ و آزمون مرورگری Chromium را پوشش می‌دهد. استقرار نهایی همچنان به تطبیق مسیر و مجوزهای لاگ، بررسی فضای دیسک، پیکربندی retention و backup، و آزمون بار در محیط واقعی نیاز دارد. این مخزن یک نمونه مستقل تک‌گرهی است و HA/SSO/RBAC چندکاربره ندارد.
 
@@ -8,7 +8,7 @@
 
 ```mermaid
 flowchart TD
-  LC[LanCache Nginx / access.log] -->|Read-only bind mount| C[Python Watchdog Collector]
+  LC[LANCache Nginx / access.log] -->|Read-only bind mount| C[Python Watchdog Collector]
   G[GeoLite2 City + ASN] -->|Offline lookup| C
   C <-->|Atomic cursor + queue| S[(SQLite persistent spool)]
   C -->|Batch inserts| CH[(ClickHouse)]
@@ -21,7 +21,7 @@ flowchart TD
 
 - Linux x86_64 یا arm64، Docker Engine و Docker Compose v2 (با `up --wait`)، Bash و OpenSSL.
 - پیشنهاد اولیه برای پایلوت: 4 vCPU، 8 GB RAM و SSD مستقل؛ ظرفیت واقعی بر اساس نرخ درخواست، retention و آزمون بار تعیین شود. ClickHouse و کش روی دیسک مشترک ممکن است برای I/O رقابت کنند.
-- پوشه لاگ واقعی LanCache روی میزبان، با مجوز خواندن برای UID 10001 یا GID تعیین‌شده در `LOG_GID`. نیازی به دسترسی نوشتن Collector به لاگ نیست.
+- پوشه لاگ واقعی LANCache روی میزبان، با مجوز خواندن برای UID 10001 یا GID تعیین‌شده در `LOG_GID`. نیازی به دسترسی نوشتن Collector به لاگ نیست.
 - دسترسی شبکه برای دانلود تصاویر و وابستگی‌ها در زمان build؛ بعد از build، GeoIP و تحلیل داده بدون API بیرونی کار می‌کنند.
 
 ## نصب
@@ -95,7 +95,7 @@ ssh -L 8088:127.0.0.1:8088 USER@SERVER_IP
 [steam] 192.168.1.10 / - - - [11/Dec/2026:20:00:00 +0330] "GET /depot/file HTTP/1.1" 206 1048576 "-" "agent" "HIT" "cache.steamcontent.com" "bytes=0-1048575"
 ```
 
-در نصب استاندارد نیازی به تغییر Nginx نیست. ابتدا نمونه واقعی لاگ و تنظیمات `nginx -T` را با دسترسی مدیر بررسی کنید. اگر به `request_time` نیاز دارید، `nginx-log-format.conf` را در http context قرار دهید و فرمت `analytics_cachelog` را برای access_log اصلی انتخاب کنید. از تعریف دوباره cachelog یا دو بار نوشتن در همان فایل خودداری کنید. سازگاری hookهای LanCache با `NGINX_LOG_FORMAT` به نسخه تصویر بستگی دارد. قبل از reload، از تنظیمات پشتیبان بگیرید و `docker exec lancache nginx -t` اجرا کنید. در صورت موفقیت، با روش مناسب همان نصب reload کنید. هیچ تغییری در تنظیمات LanCache به صورت خودکار انجام نمی‌شود.
+در نصب استاندارد نیازی به تغییر Nginx نیست. ابتدا نمونه واقعی لاگ و تنظیمات `nginx -T` را با دسترسی مدیر بررسی کنید. اگر به `request_time` نیاز دارید، `nginx-log-format.conf` را در http context قرار دهید و فرمت `analytics_cachelog` را برای access_log اصلی انتخاب کنید. از تعریف دوباره cachelog یا دو بار نوشتن در همان فایل خودداری کنید. سازگاری hookهای LANCache با `NGINX_LOG_FORMAT` به نسخه تصویر بستگی دارد. قبل از reload، از تنظیمات پشتیبان بگیرید و `docker exec lancache nginx -t` اجرا کنید. در صورت موفقیت، با روش مناسب همان نصب reload کنید. هیچ تغییری در تنظیمات LANCache به صورت خودکار انجام نمی‌شود.
 
 ## رفتار Collector و تاریخچه
 
@@ -181,7 +181,7 @@ This optional stack lives in `analytics/` in lancache-manager. Run all setup and
 
 ### Live dashboard / کارت شبکه
 
-Dashboard در حالت Live نمودار HIT/MISS+ آخرین ۶۰ ثانیه را با نمونه‌های یک‌ثانیه‌ای به‌روزرسانی می‌کند؛ با خاموش کردن Live، نمودار بازه انتخابی را نشان می‌دهد. گزارش‌های تجمیعی در بازه‌های کوتاه هر ۵ ثانیه و بلند هر ۱۵ ثانیه پس از پایان درخواست قبلی تازه می‌شوند. کارت Network interface شمارنده‌های واقعی RX/TX میزبان را از `/host/proc/1/net/dev` می‌خواند؛ ریشه `/proc` میزبان یک‌بار به‌صورت read-only در `/host/proc` mount شده است، چون bind جداگانه فایل‌های pseudo در بعضی نسخه‌های Docker/runc قابل اتکا نیست. هیچ host-network یا privileged mode فعال نمی‌شود. ۱۲۰ نمونه اخیر در حافظه backend نگهداری می‌شوند. در صورت عدم دسترسی، خطا نمایش داده می‌شود و داده ساختگی تولید نمی‌شود. متغیر `HOST_NET_DEV_PATH` مسیر فایل شمارنده را تغییر می‌دهد. نمودار NIC شامل تمام ترافیک اینترفیس است، نه فقط LanCache.
+Dashboard در حالت Live نمودار HIT/MISS+ آخرین ۶۰ ثانیه را با نمونه‌های یک‌ثانیه‌ای به‌روزرسانی می‌کند؛ با خاموش کردن Live، نمودار بازه انتخابی را نشان می‌دهد. گزارش‌های تجمیعی در بازه‌های کوتاه هر ۵ ثانیه و بلند هر ۱۵ ثانیه پس از پایان درخواست قبلی تازه می‌شوند. کارت Network interface شمارنده‌های واقعی RX/TX میزبان را از `/host/proc/1/net/dev` می‌خواند؛ ریشه `/proc` میزبان یک‌بار به‌صورت read-only در `/host/proc` mount شده است، چون bind جداگانه فایل‌های pseudo در بعضی نسخه‌های Docker/runc قابل اتکا نیست. هیچ host-network یا privileged mode فعال نمی‌شود. ۱۲۰ نمونه اخیر در حافظه backend نگهداری می‌شوند. در صورت عدم دسترسی، خطا نمایش داده می‌شود و داده ساختگی تولید نمی‌شود. متغیر `HOST_NET_DEV_PATH` مسیر فایل شمارنده را تغییر می‌دهد. نمودار NIC شامل تمام ترافیک اینترفیس است، نه فقط LANCache.
 
 
 ### ارتقای امن رابط کاربری بدون توقف جمع‌آورنده
@@ -197,7 +197,7 @@ bash scripts/upgrade-frontend.sh --check
 bash scripts/upgrade-frontend.sh
 ```
 
-اسکریپت ابتدا سلامت ClickHouse، Collector و Backend و پاسخ داشبورد را بررسی می‌کند؛ سپس فقط image سرویس `frontend` را build و همان سرویس را با `--no-deps` بازسازی می‌کند. در پایان شناسه کانتینرهای ClickHouse، Collector و Backend را با قبل مقایسه می‌کند و در صورت هر تغییر غیرمنتظره خطا می‌دهد. حالت `--check` فقط بررسی می‌کند و هیچ کانتینری را بازسازی نمی‌کند. این اسکریپت نه کد را pull می‌کند و نه سرویس LanCache را مدیریت می‌کند؛ هیچ volume، تاریخچه، SQLite state یا سیاست cache را حذف یا تغییر نمی‌دهد. برای تغییرات Backend از دستورالعمل جداگانه ارتقا استفاده کنید.
+اسکریپت ابتدا سلامت ClickHouse، Collector و Backend و پاسخ داشبورد را بررسی می‌کند؛ سپس فقط image سرویس `frontend` را build و همان سرویس را با `--no-deps` بازسازی می‌کند. در پایان شناسه کانتینرهای ClickHouse، Collector و Backend را با قبل مقایسه می‌کند و در صورت هر تغییر غیرمنتظره خطا می‌دهد. حالت `--check` فقط بررسی می‌کند و هیچ کانتینری را بازسازی نمی‌کند. این اسکریپت نه کد را pull می‌کند و نه سرویس LANCache را مدیریت می‌کند؛ هیچ volume، تاریخچه، SQLite state یا سیاست cache را حذف یا تغییر نمی‌دهد. برای تغییرات Backend از دستورالعمل جداگانه ارتقا استفاده کنید.
 
 ### Collector pipeline health
 
