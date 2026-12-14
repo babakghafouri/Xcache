@@ -169,11 +169,17 @@ def validate_alert_settings(payload):
     for warning_key, critical_key in PAIRS:
         if thresholds[warning_key] >= thresholds[critical_key]:
             raise HTTPException(422, f"{warning_key} must be lower than {critical_key}")
+    raw_seconds = payload.get("resource_sustained_seconds", current_seconds)
+    if isinstance(raw_seconds, bool):
+        raise HTTPException(422, "resource_sustained_seconds must be an integer")
     try:
-        seconds = int(payload.get("resource_sustained_seconds", current_seconds))
+        numeric_seconds = float(raw_seconds)
     except (TypeError, ValueError, OverflowError):
         raise HTTPException(422, "resource_sustained_seconds must be an integer") from None
-    if isinstance(payload.get("resource_sustained_seconds", current_seconds), bool) or not 1 <= seconds <= MAX_RESOURCE_SUSTAINED_SECONDS:
+    if not math.isfinite(numeric_seconds) or not numeric_seconds.is_integer():
+        raise HTTPException(422, "resource_sustained_seconds must be an integer")
+    seconds = int(numeric_seconds)
+    if not 1 <= seconds <= MAX_RESOURCE_SUSTAINED_SECONDS:
         raise HTTPException(422, f"resource_sustained_seconds must be between 1 and {MAX_RESOURCE_SUSTAINED_SECONDS}")
     return thresholds, seconds
 
