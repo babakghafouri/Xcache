@@ -27,3 +27,4 @@ pub mod removal_core;
 pub mod riot_hosts;
 pub mod service_utils;
 pub mod tact_products;
+pub mod xcache_telemetry;

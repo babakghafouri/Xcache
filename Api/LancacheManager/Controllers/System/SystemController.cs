@@ -114,6 +114,24 @@ public class SystemController : ControllerBase
 
         var datasources = _datasourceService.GetDatasources();
         var defaultDatasource = _datasourceService.GetDefaultDatasource();
+        // Capacity is optional telemetry. Bound filesystem probing so an unresponsive network mount
+        // cannot hold the public config read indefinitely; a timed-out probe simply omits the metrics.
+        IReadOnlyList<DatasourceStorageDriveSnapshot> storageDrives = Array.Empty<DatasourceStorageDriveSnapshot>();
+        if (isAccountHolder)
+        {
+            var storageProbePath = defaultDatasource?.CachePath ?? _pathResolver.GetCacheDirectory();
+            try
+            {
+                storageDrives = await LogMount.AskAsync(
+                    DatasourceStorageProbe.ReadAvailableDrives,
+                    storageProbePath,
+                    cancellationToken);
+            }
+            catch (ServiceUnavailableException ex)
+            {
+                _logger.LogWarning(ex, "Filesystem capacity probe did not answer for {CachePath}", storageProbePath);
+            }
+        }
         var cacheSizeResolutions = (await _cacheManagementService.GetDatasourceCacheSizeResolutionsAsync())
             .ToDictionary(resolution => resolution.DatasourceName, StringComparer.OrdinalIgnoreCase);
         // Enabled-only resolutions exclude disabled datasources; surface their persisted manual
@@ -133,6 +151,25 @@ public class SystemController : ControllerBase
                 ?? (cacheSizeOverrides.TryGetValue(ds.Name, out var storedOverride) && storedOverride > 0
                     ? new DatasourceCacheSizeResolution(ds.Name, storedOverride, storedOverride, CacheSizeSource.Manual)
                     : new DatasourceCacheSizeResolution(ds.Name, null, 0, CacheSizeSource.FullDisk));
+            var storage = isAccountHolder
+                ? DatasourceStorageProbe.Resolve(ds.CachePath, storageDrives)
+                : null;
+            DatasourceStorageHealth? storageHealth = null;
+            if (isAccountHolder)
+            {
+                try
+                {
+                    storageHealth = await LogMount.AskAsync(
+                        () => DatasourceStorageProbe.ReadHealth(ds.CachePath, storage?.UsagePercent),
+                        ds.CachePath,
+                        cancellationToken);
+                }
+                catch (ServiceUnavailableException ex)
+                {
+                    _logger.LogWarning(ex, "Filesystem health probe did not answer for {CachePath}", ds.CachePath);
+                    storageHealth = new DatasourceStorageHealth("stale", null, null, null, null, null, null);
+                }
+            }
             return new DatasourceInfoDto
             {
                 Name = ds.Name,
@@ -144,6 +181,17 @@ public class SystemController : ControllerBase
                 CacheSizeOverrideBytes = cacheSize.OverrideBytes,
                 ResolvedCacheSizeBytes = cacheSize.ResolvedBytes,
                 CacheSizeSource = cacheSize.Source.ToWireValue(),
+                StorageTotalBytes = storage?.TotalBytes,
+                StorageAvailableBytes = storage?.AvailableBytes,
+                StorageUsedBytes = storage?.UsedBytes,
+                StorageUsagePercent = storage?.UsagePercent,
+                StorageHealthStatus = storageHealth?.Status,
+                StorageMountPath = storageHealth?.MountPath,
+                StorageIsMountPoint = storageHealth?.IsMountPoint,
+                StorageReadOnly = storageHealth?.IsReadOnly,
+                StorageTotalInodes = storageHealth?.TotalInodes,
+                StorageAvailableInodes = storageHealth?.AvailableInodes,
+                StorageInodeUsagePercent = storageHealth?.InodeUsagePercent,
                 SchemeOverride = ds.SchemeOverride.ToWireValue(),
                 CacheKeyScheme = DatasourceCapabilityService.GetSchemeWireValue(capabilities),
                 CapabilityDenialReason = capabilities.DenialReason,

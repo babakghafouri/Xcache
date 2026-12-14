@@ -1,0 +1,26 @@
+# Include log_format at http scope only.
+# Add the following access_log to the same context as the existing access log:
+# access_log /data/logs/xcache-http.json xcache_http_v1 buffer=256k flush=1s;
+# Keep legacy access_log directives intact; nginx inheritance may otherwise replace them.
+# Validate with nginx -t before reload. This is a template, not an installed configuration.
+# Request-level observation only: not accurate slice byte attribution.
+log_format xcache_http_v1 escape=json
+    '{'
+    '"schema_version":1,'
+    '"timestamp":"$time_iso8601",'
+    '"request_id":"$request_id",'
+    '"src_address":"$remote_addr",'
+    '"src_port":"$remote_port",'
+    '"dst_address":"$server_addr",'
+    '"dst_port":"$server_port",'
+    '"upstream_address":"$upstream_addr",'
+    '"host":"$host",'
+    '"uri":"$uri",'
+    '"method":"$request_method",'
+    '"status":$status,'
+    '"cache_status":"$upstream_cache_status",'
+    '"body_bytes_sent":$body_bytes_sent,'
+    '"upstream_response_length":"$upstream_response_length",'
+    '"request_time":"$request_time",'
+    '"range":"$http_range"'
+    '}';

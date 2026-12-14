@@ -673,6 +673,35 @@ const DatasourcesManager: React.FC<DatasourcesManagerProps> = ({
                 mockMode ||
                 !isAdmin ||
                 position?.totalLines === 0;
+              const hasStorageCapacity =
+                ds.storageTotalBytes != null &&
+                ds.storageTotalBytes > 0 &&
+                ds.storageAvailableBytes != null &&
+                ds.storageUsedBytes != null &&
+                ds.storageUsagePercent != null;
+              const storageUsagePercent = Math.min(100, Math.max(0, ds.storageUsagePercent ?? 0));
+              const storageStatusVariant = !hasStorageCapacity
+                ? 'neutral'
+                : storageUsagePercent >= 90
+                  ? 'error'
+                  : storageUsagePercent >= 80
+                    ? 'warning'
+                    : 'success';
+              const hasStorageHealth = ds.storageHealthStatus != null;
+              const storageHealthStatus = ds.storageHealthStatus ?? 'unknown';
+              const storageHealthVariants = {
+                healthy: 'success',
+                warning: 'warning',
+                critical: 'error',
+                readOnly: 'error',
+                missing: 'error',
+                permissionDenied: 'error',
+                stale: 'error',
+                invalidPath: 'error',
+                unsupported: 'neutral',
+                unknown: 'neutral'
+              } as const;
+              const storageHealthVariant = storageHealthVariants[storageHealthStatus];
 
               return (
                 <DatasourceListItem
@@ -800,6 +829,90 @@ const DatasourcesManager: React.FC<DatasourcesManagerProps> = ({
                         </div>
                       )}
                     </div>
+
+                    {/* Actual filesystem capacity is distinct from the configured cache-size limit above. */}
+                    <div className="mgmt-row flex-wrap">
+                      <div className="mgmt-row__body">
+                        <p className="mgmt-row__title">
+                          {t('management.datasources.filesystem.title')}
+                        </p>
+                        <p className="mgmt-row__meta">
+                          {hasStorageCapacity
+                            ? t('management.datasources.filesystem.capacity', {
+                                used: formatBytes(ds.storageUsedBytes ?? 0),
+                                total: formatBytes(ds.storageTotalBytes ?? 0),
+                                available: formatBytes(ds.storageAvailableBytes ?? 0)
+                              })
+                            : t('management.datasources.filesystem.unavailable')}
+                        </p>
+                        {hasStorageCapacity && (
+                          <div
+                            className="mt-2 h-2 max-w-md overflow-hidden rounded-full bg-themed-tertiary"
+                            role="progressbar"
+                            aria-label={t('management.datasources.filesystem.title')}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={Math.round(storageUsagePercent)}
+                            aria-valuetext={t('management.datasources.filesystem.usedPercent', {
+                              percent: Math.round(storageUsagePercent)
+                            })}
+                          >
+                            <div
+                              className="h-full rounded-full bg-[var(--theme-accent-subtle)]"
+                              style={{ width: String(storageUsagePercent) + '%' }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                      <div className="mgmt-row__actions">
+                        {hasStorageCapacity && (
+                          <Badge variant={storageStatusVariant}>
+                            {t('management.datasources.filesystem.usedPercent', {
+                              percent: Math.round(storageUsagePercent)
+                            })}
+                          </Badge>
+                        )}
+                        {hasStorageHealth && (
+                          <Badge variant={storageHealthVariant}>
+                            {t('management.datasources.filesystem.health.' + storageHealthStatus)}
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+                    {(ds.storageMountPath ||
+                      (ds.storageTotalInodes != null && ds.storageAvailableInodes != null)) && (
+                      <div className="mgmt-row flex-wrap">
+                        <div className="mgmt-row__body">
+                          {ds.storageMountPath && (
+                            <p className="mgmt-row__meta">
+                              {t('management.datasources.filesystem.mount', {
+                                path: ds.storageMountPath
+                              })}
+                              {ds.storageIsMountPoint != null &&
+                                ' · ' +
+                                  t(
+                                    ds.storageIsMountPoint
+                                      ? 'management.datasources.filesystem.mountRoot'
+                                      : 'management.datasources.filesystem.mountAncestor'
+                                  )}
+                            </p>
+                          )}
+                          {ds.storageTotalInodes != null && ds.storageAvailableInodes != null && (
+                            <p className="mgmt-row__meta">
+                              {t('management.datasources.filesystem.inodes', {
+                                available: ds.storageAvailableInodes.toLocaleString(),
+                                total: ds.storageTotalInodes.toLocaleString()
+                              })}
+                              {ds.storageInodeUsagePercent != null &&
+                                ' · ' +
+                                  t('management.datasources.filesystem.inodeUsage', {
+                                    percent: Math.round(ds.storageInodeUsagePercent)
+                                  })}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Access Log row */}
                     <div className="mgmt-row flex-wrap">

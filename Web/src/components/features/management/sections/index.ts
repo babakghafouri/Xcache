@@ -7,3 +7,4 @@ export { default as PreferencesSection } from './PreferencesSection';
 export { default as ClientsSection } from './ClientsSection';
 export { default as PrefillSessionsSection } from './PrefillSessionsSection';
 export { default as StatusCheckSection } from '../status-check/StatusCheckSection';
+export { default as CacheServersSection } from '../cache-servers/CacheServersSection';

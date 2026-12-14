@@ -638,3 +638,13 @@ test('new datasource strings exist with matching placeholders in both locales', 
     assert.deepEqual(placeholders[0], placeholders[1], `${path.join('.')} placeholders differ`);
   }
 });
+
+test('datasource management shows filesystem capacity separately from the cache-size limit', () => {
+  const source = parseSource(DATASOURCES).text;
+  assert.ok(source.includes('ds.storageTotalBytes'));
+  assert.ok(source.includes('ds.storageAvailableBytes'));
+  assert.ok(source.includes('ds.storageUsagePercent'));
+  assert.ok(source.includes('management.datasources.filesystem.capacity'));
+  assert.ok(source.includes('management.datasources.filesystem.unavailable'));
+  assert.ok(source.includes('role="progressbar"'));
+});

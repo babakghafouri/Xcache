@@ -1983,7 +1983,10 @@
       "schedulesDesc": "配置服务运行间隔",
       "statusCheck": "状态检查",
       "statusCheckShort": "状态",
-      "statusCheckDesc": "DNS 与缓存可达性检查"
+      "statusCheckDesc": "DNS 与缓存可达性检查",
+      "cacheServers": "缓存服务器",
+      "cacheServersShort": "服务器",
+      "cacheServersDesc": "已验证的缓存端点及最近观测"
     },
     "sections": {
       "statusCheck": {
@@ -2845,6 +2848,41 @@
       "prefillSessions": {
         "groupSessions": "会话",
         "groupHistory": "历史记录"
+      },
+      "cacheServers": {
+        "title": "缓存服务器",
+        "refresh": "刷新快照",
+        "openStatusCheck": "打开状态检查",
+        "lastSweep": "最近一次已完成的状态检查",
+        "never": "尚无已完成的检查",
+        "snapshot": "已保存的快照",
+        "sweepRunning": "状态检查正在运行",
+        "verifiedInstances": "心跳已验证的缓存实例",
+        "noVerifiedInstances": "最近保存的检查中没有缓存实例通过心跳验证。",
+        "noSweep": "尚无可用的状态检查结果。",
+        "expectedEndpoints": "预期缓存地址",
+        "expectedEndpointsNote": "配置或自动发现的地址并不代表缓存当前一定可达。",
+        "noExpectedEndpoints": "没有记录预期缓存地址。",
+        "expectedSource": "来源：{{source}}",
+        "source": {
+          "config": "配置",
+          "dns": "LANCache DNS",
+          "dockerInspect": "Docker 检查",
+          "envFile": "环境文件",
+          "detected": "自动检测",
+          "none": "未知"
+        },
+        "servedBy": "LANCache 心跳报告的响应主机",
+        "verified": "最近一次检查已验证",
+        "expectedOnly": "最近一次检查未验证",
+        "lastVerifiedAt": "验证时间：{{time}}",
+        "unknownResponder": "未知响应主机",
+        "readOnly": "只读",
+        "remoteNodeNote": "此页面仅列出最近一次状态检查已验证的缓存 HTTP 实例，不会注册或管理远程节点；数据源挂载仍单独显示在“日志与缓存”中。",
+        "mockMode": "当前处于模拟模式，不会查询真实缓存服务。",
+        "loading": "正在加载缓存服务器清单…",
+        "loadFailedTitle": "缓存服务器清单不可用",
+        "loadFailed": "无法加载已保存的状态检查快照。"
       }
     },
     "cache": {
@@ -3309,6 +3347,29 @@
           "env": ".env 自动检测",
           "fullDisk": "整个磁盘"
         }
+      },
+      "filesystem": {
+        "title": "文件系统容量",
+        "capacity": "已用 {{used}} / {{total}} · 可用 {{available}}",
+        "unavailable": "文件系统容量不可用",
+        "usedPercent": "已用 {{percent}}%",
+      "mount": "所属挂载点：{{path}}",
+      "mountRoot": "数据源目录本身是挂载点",
+      "mountAncestor": "数据源目录位于此挂载点内",
+      "inodes": "可用 inode：{{available}} / {{total}}",
+      "inodeUsage": "inode 使用率 {{percent}}%",
+      "health": {
+        "healthy": "健康",
+        "warning": "容量警告",
+        "critical": "容量严重不足",
+        "readOnly": "文件系统只读",
+        "missing": "路径不存在",
+        "permissionDenied": "访问被拒绝",
+        "stale": "挂载失效或不可用",
+        "unsupported": "不支持详细健康检测",
+        "invalidPath": "路径不是目录",
+        "unknown": "健康状态未知"
+      }
       },
       "sourceSet": "{{count}} 个日志源",
       "sourceSet_other": "{{count}} 个日志源",

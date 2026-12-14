@@ -50,6 +50,10 @@
   en: Multiple Datasources
   zh: 多数据源
 
+- file: cache-server-model
+  en: Cache Servers and Remote Nodes
+  zh: 缓存服务器与远程节点
+
 - file: reverse-proxy
   en: Reverse Proxy
   zh: 反向代理

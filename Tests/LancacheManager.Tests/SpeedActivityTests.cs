@@ -154,12 +154,19 @@ public sealed class SpeedActivityTests
         Assert.Equal(800, Assert.Single(accepted.ClientSpeeds).BytesPerSecond);
         Assert.Equal(800, accepted.TotalBytesPerSecond);
 
-        // The source map is cached for a minute; dropping it stands in for the next rebuild.
+        // Expire the cached map without discarding the last complete map. Only native ingest
+        // refreshes capabilities; a dashboard read must not probe log mounts.
         var changed = CurrentDatasources(change, invalidateC: false);
         CacheScanGateHarness.SetField(tracker, "_datasourceService", changed);
         CacheScanGateHarness.SetField(tracker, "_capabilityService", new DatasourceCapabilityService(changed));
-        CacheScanGateHarness.SetField(tracker, "_currentSources", null);
+        CacheScanGateHarness.SetField(tracker, "_currentSourcesBuiltUtc", DateTime.MinValue);
+        var beforeRefresh = tracker.GetCurrentSnapshot();
+        Assert.Equal(accepted.Revision, beforeRefresh.Revision);
+        Assert.Equal(800, beforeRefresh.TotalBytesPerSecond);
+        Assert.Equal(new[] { "A", "C" }, Assert.Single(beforeRefresh.GameSpeeds).Sources.SelectMany(source => source.Datasources));
 
+        frame.Revision = 2;
+        await tracker.AcceptNativeSnapshotAsync(frame, runId, CancellationToken.None);
         var retained = tracker.GetCurrentSnapshot();
         var rawRetained = tracker.ReadUnfilteredState().Snapshot;
         var retainedGame = Assert.Single(retained.GameSpeeds);
@@ -176,7 +183,7 @@ public sealed class SpeedActivityTests
         Assert.NotNull(CacheScanGateHarness.GateOver(tracker).CheckDownloadInProgress());
         var retainedRevision = retained.Revision;
 
-        frame.Revision = 2;
+        frame.Revision = 3;
         await tracker.AcceptNativeSnapshotAsync(frame, runId, CancellationToken.None);
         var acceptedAgain = tracker.GetCurrentSnapshot();
         var rawAcceptedAgain = tracker.ReadUnfilteredState().Snapshot;
@@ -188,8 +195,13 @@ public sealed class SpeedActivityTests
         var allInvalid = CurrentDatasources(change, invalidateC: true);
         CacheScanGateHarness.SetField(tracker, "_datasourceService", allInvalid);
         CacheScanGateHarness.SetField(tracker, "_capabilityService", new DatasourceCapabilityService(allInvalid));
-        CacheScanGateHarness.SetField(tracker, "_currentSources", null);
+        CacheScanGateHarness.SetField(tracker, "_currentSourcesBuiltUtc", DateTime.MinValue);
+        var beforeEmptyRefresh = tracker.GetCurrentSnapshot();
+        Assert.Equal(retainedRevision, beforeEmptyRefresh.Revision);
+        Assert.Equal(300, beforeEmptyRefresh.TotalBytesPerSecond);
 
+        frame.Revision = 4;
+        await tracker.AcceptNativeSnapshotAsync(frame, runId, CancellationToken.None);
         var empty = tracker.GetCurrentSnapshot();
         var rawEmpty = tracker.ReadUnfilteredState().Snapshot;
         Assert.True(empty.IsAvailable);
@@ -202,7 +214,7 @@ public sealed class SpeedActivityTests
         Assert.Null(CacheScanGateHarness.GateOver(tracker).CheckDownloadInProgress());
         var emptyRevision = empty.Revision;
 
-        frame.Revision = 3;
+        frame.Revision = 5;
         await tracker.AcceptNativeSnapshotAsync(frame, runId, CancellationToken.None);
         var emptyAgain = tracker.GetCurrentSnapshot();
         var rawEmptyAgain = tracker.ReadUnfilteredState().Snapshot;

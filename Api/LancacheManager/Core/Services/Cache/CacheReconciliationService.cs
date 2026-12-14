@@ -2456,6 +2456,11 @@ public class CacheReconciliationService : ScopedScheduledBackgroundService
                             "signalr.evictionRemove.removingDownloads",
                             logEntriesRemoved: logEntriesDeleted);
 
+                        // The progress notification can synchronously accept a user cancellation.
+                        // Check at the pre-delete boundary so no destructive statement is issued
+                        // after that cancellation; the surrounding transaction rolls back earlier
+                        // detection/log/prefill deletes as one unit.
+                        stoppingToken.ThrowIfCancellationRequested();
                         downloadsDeleted = await context.Downloads
                             .Where(d => d.IsEvicted)
                             .ExecuteDeleteAsync(stoppingToken);
@@ -2592,6 +2597,10 @@ public class CacheReconciliationService : ScopedScheduledBackgroundService
                             "signalr.evictionRemove.removingDownloads",
                             logEntriesRemoved: logEntriesDeleted);
 
+                        // Match the bulk path: the progress callback may accept cancellation
+                        // synchronously, so honor it before issuing the entity-scoped delete.
+                        // The transaction then rolls back the earlier log/prefill deletes too.
+                        stoppingToken.ThrowIfCancellationRequested();
                         downloadsDeleted = scope switch
                         {
                             EvictionScope.Steam => await context.Downloads

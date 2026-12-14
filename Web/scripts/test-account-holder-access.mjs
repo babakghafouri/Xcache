@@ -302,7 +302,7 @@ test('a guest still sees fewer top navigation tabs', () => {
 });
 
 test('the management nav offers every section to a user as to an admin, in both rows', () => {
-  assert.equal(managementSectionIds.length, 9);
+  assert.equal(managementSectionIds.length, 10);
   assert.equal(
     isDisabledExpressions.length,
     2,

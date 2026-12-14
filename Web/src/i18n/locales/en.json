@@ -1983,7 +1983,10 @@
       "schedulesDesc": "Configure service run intervals",
       "statusCheck": "Status Check",
       "statusCheckShort": "Status",
-      "statusCheckDesc": "DNS and cache reachability checks"
+      "statusCheckDesc": "DNS and cache reachability checks",
+      "cacheServers": "Cache Servers",
+      "cacheServersShort": "Servers",
+      "cacheServersDesc": "Verified cache endpoints and their latest observation"
     },
     "sections": {
       "statusCheck": {
@@ -2849,6 +2852,41 @@
       "prefillSessions": {
         "groupSessions": "Sessions",
         "groupHistory": "History"
+      },
+      "cacheServers": {
+        "title": "Cache Servers",
+        "refresh": "Refresh snapshot",
+        "openStatusCheck": "Open Status Check",
+        "lastSweep": "Last completed Status Check sweep",
+        "never": "No completed sweep yet",
+        "snapshot": "Saved snapshot",
+        "sweepRunning": "Status Check running",
+        "verifiedInstances": "Heartbeat-verified cache instances",
+        "noVerifiedInstances": "No cache instances were heartbeat-verified in the saved sweep.",
+        "noSweep": "No Status Check result is available yet.",
+        "expectedEndpoints": "Expected cache addresses",
+        "expectedEndpointsNote": "Addresses from configuration or discovery are not proof that the cache is currently reachable.",
+        "noExpectedEndpoints": "No expected cache addresses were recorded.",
+        "expectedSource": "Source: {{source}}",
+        "source": {
+          "config": "Configuration",
+          "dns": "LANCache DNS",
+          "dockerInspect": "Docker inspection",
+          "envFile": "Environment file",
+          "detected": "Automatic detection",
+          "none": "Unknown"
+        },
+        "servedBy": "Responder reported by the LANCache heartbeat",
+        "verified": "Verified in last sweep",
+        "expectedOnly": "Not verified in last sweep",
+        "lastVerifiedAt": "Verified at {{time}}",
+        "unknownResponder": "Unknown responder",
+        "readOnly": "Read-only",
+        "remoteNodeNote": "This view lists cache HTTP instances verified by the last Status Check. It does not enroll or manage remote nodes; datasource mounts remain separate in Logs & Cache.",
+        "mockMode": "Mock mode is active. Live cache discovery is not queried.",
+        "loading": "Loading cache server inventory…",
+        "loadFailedTitle": "Cache server inventory unavailable",
+        "loadFailed": "The saved Status Check snapshot could not be loaded."
       }
     },
     "cache": {
@@ -3313,6 +3351,29 @@
           "env": ".env auto-detect",
           "fullDisk": "Full disk"
         }
+      },
+      "filesystem": {
+        "title": "Filesystem capacity",
+        "capacity": "{{used}} used of {{total}} · {{available}} available",
+        "unavailable": "Filesystem capacity unavailable",
+        "usedPercent": "{{percent}}% used",
+      "mount": "Containing mount: {{path}}",
+      "mountRoot": "Datasource root is the mount point",
+      "mountAncestor": "Datasource root is inside this mount",
+      "inodes": "{{available}} of {{total}} inodes available",
+      "inodeUsage": "{{percent}}% inode usage",
+      "health": {
+        "healthy": "Healthy",
+        "warning": "Capacity warning",
+        "critical": "Critical capacity",
+        "readOnly": "Read-only filesystem",
+        "missing": "Path missing",
+        "permissionDenied": "Permission denied",
+        "stale": "Mount stale or unavailable",
+        "unsupported": "Detailed health unsupported",
+        "invalidPath": "Path is not a directory",
+        "unknown": "Health unknown"
+      }
       },
       "sourceSet": "{{count}} log source",
       "sourceSet_other": "{{count}} log sources",

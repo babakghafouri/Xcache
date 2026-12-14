@@ -99,7 +99,9 @@ public sealed class CacheGenerationSharedReadTests : IDisposable
         });
         await readerEntered.Task.WaitAsync(Bound);
 
-        var bumpTask = Task.Run(() => state.BumpCacheGenerationAsync());
+        // Invoke directly: the async method enters its admission gate before returning its pending
+        // task. Task.Run could delay the bump until after the supposedly later reader.
+        var bumpTask = state.BumpCacheGenerationAsync();
         var bumpFinishedWhileReaderActive = await Task.WhenAny(bumpTask, Task.Delay(200)) == bumpTask;
         if (bumpFinishedWhileReaderActive || state.GetCacheGeneration() != beforeBump)
         {
@@ -107,11 +109,11 @@ public sealed class CacheGenerationSharedReadTests : IDisposable
         }
 
         var laterEntered = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var laterReader = Task.Run(() => state.RunWithCacheGenerationAsync(generation =>
+        var laterReader = state.RunWithCacheGenerationAsync(generation =>
         {
             laterEntered.TrySetResult(generation);
             return Task.FromResult(generation);
-        }));
+        });
 
         // The later reader gets time to reach the bump's wait before the active reader lets go, so a reader that
         // is not held back runs here on the old generation instead of slipping in after the bump on its own.
