@@ -21,7 +21,7 @@ test('Cache Servers shows only the saved, heartbeat-verified Status Check invent
   assert.doesNotMatch(source, /ApiService\.(runStatusCheck|delete|clear|set)/);
 });
 
-test('Cache Servers navigation is wired to an admin-only management section', async () => {
+test('Cache Servers navigation is wired to an account-holder-gated management section', async () => {
   const nav = await read('../src/components/features/management/ManagementNav.tsx');
   const tab = await read('../src/components/features/management/ManagementTab.tsx');
   const exports = await read('../src/components/features/management/sections/index.ts');
