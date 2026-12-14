@@ -387,6 +387,25 @@ export interface DatasourceInfo {
   storageAvailableBytes?: number | null;
   storageUsedBytes?: number | null;
   storageUsagePercent?: number | null;
+  /** Read-only filesystem health state; detailed inode/mount probing is Linux-specific. */
+  storageHealthStatus?:
+    | 'healthy'
+    | 'warning'
+    | 'critical'
+    | 'readOnly'
+    | 'missing'
+    | 'permissionDenied'
+    | 'stale'
+    | 'unsupported'
+    | 'invalidPath'
+    | 'unknown'
+    | null;
+  storageMountPath?: string | null;
+  storageIsMountPoint?: boolean | null;
+  storageReadOnly?: boolean | null;
+  storageTotalInodes?: number | null;
+  storageAvailableInodes?: number | null;
+  storageInodeUsagePercent?: number | null;
   /** Object-scoped disk features (game/service removal, corruption mapping, eviction) available. */
   canMapLogicalObjects?: boolean;
   /** Whole-root cache clear stays available everywhere. */

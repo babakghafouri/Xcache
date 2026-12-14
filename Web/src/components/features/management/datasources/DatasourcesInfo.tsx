@@ -687,6 +687,18 @@ const DatasourcesManager: React.FC<DatasourcesManagerProps> = ({
                   : storageUsagePercent >= 80
                     ? 'warning'
                     : 'success';
+              const hasStorageHealth = ds.storageHealthStatus != null;
+              const storageHealthStatus = ds.storageHealthStatus ?? 'unknown';
+              const storageHealthVariant =
+                storageHealthStatus === 'healthy'
+                  ? 'success'
+                  : storageHealthStatus === 'warning'
+                    ? 'warning'
+                    : ['critical', 'readOnly', 'missing', 'permissionDenied', 'stale', 'invalidPath'].includes(
+                          storageHealthStatus
+                        )
+                      ? 'error'
+                      : 'neutral';
 
               return (
                 <DatasourceListItem
@@ -857,8 +869,47 @@ const DatasourcesManager: React.FC<DatasourcesManagerProps> = ({
                             })}
                           </Badge>
                         )}
+                        {hasStorageHealth && (
+                          <Badge variant={storageHealthVariant}>
+                            {t('management.datasources.filesystem.health.' + storageHealthStatus)}
+                          </Badge>
+                        )}
                       </div>
                     </div>
+                    {(ds.storageMountPath ||
+                      (ds.storageTotalInodes != null && ds.storageAvailableInodes != null)) && (
+                      <div className="mgmt-row flex-wrap">
+                        <div className="mgmt-row__body">
+                          {ds.storageMountPath && (
+                            <p className="mgmt-row__meta">
+                              {t('management.datasources.filesystem.mount', {
+                                path: ds.storageMountPath
+                              })}
+                              {ds.storageIsMountPoint != null &&
+                                ' · ' +
+                                  t(
+                                    ds.storageIsMountPoint
+                                      ? 'management.datasources.filesystem.mountRoot'
+                                      : 'management.datasources.filesystem.mountAncestor'
+                                  )}
+                            </p>
+                          )}
+                          {ds.storageTotalInodes != null && ds.storageAvailableInodes != null && (
+                            <p className="mgmt-row__meta">
+                              {t('management.datasources.filesystem.inodes', {
+                                available: ds.storageAvailableInodes.toLocaleString(),
+                                total: ds.storageTotalInodes.toLocaleString()
+                              })}
+                              {ds.storageInodeUsagePercent != null &&
+                                ' · ' +
+                                  t('management.datasources.filesystem.inodeUsage', {
+                                    percent: Math.round(ds.storageInodeUsagePercent)
+                                  })}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Access Log row */}
                     <div className="mgmt-row flex-wrap">

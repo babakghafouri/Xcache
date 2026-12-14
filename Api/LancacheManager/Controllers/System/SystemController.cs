@@ -154,6 +154,21 @@ public class SystemController : ControllerBase
             var storage = isAccountHolder
                 ? DatasourceStorageProbe.Resolve(ds.CachePath, storageDrives)
                 : null;
+            DatasourceStorageHealth? storageHealth = null;
+            if (isAccountHolder)
+            {
+                try
+                {
+                    storageHealth = await LogMount.AskAsync(
+                        () => DatasourceStorageProbe.ReadHealth(ds.CachePath, storage?.UsagePercent),
+                        ds.CachePath,
+                        cancellationToken);
+                }
+                catch (ServiceUnavailableException ex)
+                {
+                    _logger.LogWarning(ex, "Filesystem health probe did not answer for {CachePath}", ds.CachePath);
+                }
+            }
             return new DatasourceInfoDto
             {
                 Name = ds.Name,
@@ -169,6 +184,13 @@ public class SystemController : ControllerBase
                 StorageAvailableBytes = storage?.AvailableBytes,
                 StorageUsedBytes = storage?.UsedBytes,
                 StorageUsagePercent = storage?.UsagePercent,
+                StorageHealthStatus = storageHealth?.Status,
+                StorageMountPath = storageHealth?.MountPath,
+                StorageIsMountPoint = storageHealth?.IsMountPoint,
+                StorageReadOnly = storageHealth?.IsReadOnly,
+                StorageTotalInodes = storageHealth?.TotalInodes,
+                StorageAvailableInodes = storageHealth?.AvailableInodes,
+                StorageInodeUsagePercent = storageHealth?.InodeUsagePercent,
                 SchemeOverride = ds.SchemeOverride.ToWireValue(),
                 CacheKeyScheme = DatasourceCapabilityService.GetSchemeWireValue(capabilities),
                 CapabilityDenialReason = capabilities.DenialReason,

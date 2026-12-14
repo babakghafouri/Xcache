@@ -112,6 +112,18 @@ public class DatasourceInfoDto
     public long? StorageUsedBytes { get; set; }
     public double? StorageUsagePercent { get; set; }
 
+    /// <summary>Health state: healthy, warning, critical, readOnly, missing, permissionDenied, stale, unsupported, invalidPath, or unknown.</summary>
+    public string? StorageHealthStatus { get; set; }
+    /// <summary>Actual containing mount path as visible inside the manager process/container.</summary>
+    public string? StorageMountPath { get; set; }
+    /// <summary>Whether the datasource cache root itself is the mount point.</summary>
+    public bool? StorageIsMountPoint { get; set; }
+    /// <summary>Whether the containing filesystem is mounted read-only.</summary>
+    public bool? StorageReadOnly { get; set; }
+    public ulong? StorageTotalInodes { get; set; }
+    public ulong? StorageAvailableInodes { get; set; }
+    public double? StorageInodeUsagePercent { get; set; }
+
     /// <summary>
     /// Configured scheme override: auto, monolithic, or bare_metal.
     /// </summary>

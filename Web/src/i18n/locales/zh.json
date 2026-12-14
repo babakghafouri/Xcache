@@ -3352,7 +3352,24 @@
         "title": "文件系统容量",
         "capacity": "已用 {{used}} / {{total}} · 可用 {{available}}",
         "unavailable": "文件系统容量不可用",
-        "usedPercent": "已用 {{percent}}%"
+        "usedPercent": "已用 {{percent}}%",
+      "mount": "所属挂载点：{{path}}",
+      "mountRoot": "数据源目录本身是挂载点",
+      "mountAncestor": "数据源目录位于此挂载点内",
+      "inodes": "可用 inode：{{available}} / {{total}}",
+      "inodeUsage": "inode 使用率 {{percent}}%",
+      "health": {
+        "healthy": "健康",
+        "warning": "容量警告",
+        "critical": "容量严重不足",
+        "readOnly": "文件系统只读",
+        "missing": "路径不存在",
+        "permissionDenied": "访问被拒绝",
+        "stale": "挂载失效或不可用",
+        "unsupported": "不支持详细健康检测",
+        "invalidPath": "路径不是目录",
+        "unknown": "健康状态未知"
+      }
       },
       "sourceSet": "{{count}} 个日志源",
       "sourceSet_other": "{{count}} 个日志源",

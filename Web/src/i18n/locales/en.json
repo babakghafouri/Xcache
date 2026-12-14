@@ -3356,7 +3356,24 @@
         "title": "Filesystem capacity",
         "capacity": "{{used}} used of {{total}} · {{available}} available",
         "unavailable": "Filesystem capacity unavailable",
-        "usedPercent": "{{percent}}% used"
+        "usedPercent": "{{percent}}% used",
+      "mount": "Containing mount: {{path}}",
+      "mountRoot": "Datasource root is the mount point",
+      "mountAncestor": "Datasource root is inside this mount",
+      "inodes": "{{available}} of {{total}} inodes available",
+      "inodeUsage": "{{percent}}% inode usage",
+      "health": {
+        "healthy": "Healthy",
+        "warning": "Capacity warning",
+        "critical": "Critical capacity",
+        "readOnly": "Read-only filesystem",
+        "missing": "Path missing",
+        "permissionDenied": "Permission denied",
+        "stale": "Mount stale or unavailable",
+        "unsupported": "Detailed health unsupported",
+        "invalidPath": "Path is not a directory",
+        "unknown": "Health unknown"
+      }
       },
       "sourceSet": "{{count}} log source",
       "sourceSet_other": "{{count}} log sources",
