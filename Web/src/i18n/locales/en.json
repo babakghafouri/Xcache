@@ -2885,7 +2885,8 @@
         "remoteNodeNote": "This view lists cache HTTP instances verified by the last Status Check. It does not enroll or manage remote nodes; datasource mounts remain separate in Logs & Cache.",
         "mockMode": "Mock mode is active. Live cache discovery is not queried.",
         "loading": "Loading cache server inventory…",
-        "loadFailed": "Could not load the saved cache server inventory."
+        "loadFailedTitle": "Cache server inventory unavailable",
+        "loadFailed": "The saved Status Check snapshot could not be loaded."
       }
     },
     "cache": {

@@ -9,6 +9,8 @@ test('Cache Servers shows only the saved, heartbeat-verified Status Check invent
     '../src/components/features/management/cache-servers/CacheServersSection.tsx'
   );
   assert.ok(source.includes("import Badge from '@components/ui/Badge';"));
+  assert.ok(source.includes("import { ErrorBlock } from '@components/ui/ErrorBlock';"));
+  assert.match(source, /onRetry={handleRefresh}/);
   assert.match(source, /ApiService\.getStatusCheck/);
   assert.match(source, /lastResult\?\.cacheNodes/);
   assert.match(source, /expectedCacheIps/);

@@ -88,9 +88,7 @@ const CacheServersSection: React.FC<CacheServersSectionProps> = ({ onOpenStatusC
     : t('management.sections.cacheServers.never');
   const expectedSource = lastResult?.expectedIpSource ?? 'none';
 
-  const handleRefresh = useCallback(() => {
-    void loadSnapshot();
-  }, [loadSnapshot]);
+  const handleRefresh = useCallback(() => loadSnapshot(), [loadSnapshot]);
 
   return (
     <TabPanel tabId="cache-servers">
@@ -105,7 +103,7 @@ const CacheServersSection: React.FC<CacheServersSectionProps> = ({ onOpenStatusC
                 size="sm"
                 leftSection={<RefreshCw className="h-4 w-4" />}
                 loading={isRefreshing}
-                disabled={mockMode}
+                disabled={mockMode || loadError}
                 onClick={handleRefresh}
               >
                 {t('management.sections.cacheServers.refresh')}
@@ -127,14 +125,13 @@ const CacheServersSection: React.FC<CacheServersSectionProps> = ({ onOpenStatusC
               {t('management.sections.cacheServers.loading')}
             </p>
           ) : loadError ? (
-            <div className="flex flex-wrap items-center justify-between gap-3" role="alert">
-              <p className="text-sm text-themed-error">
-                {t('management.sections.cacheServers.loadFailed')}
-              </p>
-              <Button variant="subtle" color="secondary" size="sm" onClick={handleRefresh}>
-                {t('management.sections.cacheServers.refresh')}
-              </Button>
-            </div>
+            <ErrorBlock
+              title={t('management.sections.cacheServers.loadFailedTitle')}
+              message={t('management.sections.cacheServers.loadFailed')}
+              retryLabel={t('management.sections.cacheServers.refresh')}
+              onRetry={handleRefresh}
+              retrying={isRefreshing}
+            />
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3">
