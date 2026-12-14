@@ -38,6 +38,15 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 [ "$settings_ready" = true ] || { compose logs --tail 60 backend; exit 1; }
+backend_healthy=false
+for _ in $(seq 1 60); do
+  if compose ps --format json backend | grep -q '"Health":"healthy"'; then
+    backend_healthy=true
+    break
+  fi
+  sleep 1
+done
+[ "$backend_healthy" = true ] || { compose logs --tail 60 backend; exit 1; }
 api 'settings/alerts' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="database" and x["thresholds"]["disk_warning_pct"]==70 and x["resource_sustained_seconds"]==15'
 api 'alerts/history?limit=100' | python -c 'import json,sys; assert isinstance(json.load(sys.stdin)["items"],list)'
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/kpi")" = 401 ]
