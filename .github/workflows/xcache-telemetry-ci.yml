@@ -1,0 +1,23 @@
+name: XCache telemetry CI
+on:
+  push:
+    branches:
+      - feature/xcache-infrastructure-v1
+    paths:
+      - 'rust-processor/**'
+      - 'xcache/telemetry/**'
+      - '.github/workflows/xcache-telemetry-ci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  telemetry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: rust-processor
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable test --locked --lib xcache_telemetry

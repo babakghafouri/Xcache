@@ -22,7 +22,8 @@ import {
   PreferencesSection,
   ClientsSection,
   PrefillSessionsSection,
-  StatusCheckSection
+  StatusCheckSection,
+  CacheServersSection
 } from './sections';
 
 // Main Management Tab Component
@@ -277,6 +278,11 @@ const ManagementTab: React.FC = () => {
 
       case 'status-check':
         return <StatusCheckSection />;
+
+      case 'cache-servers':
+        return (
+          <CacheServersSection onOpenStatusCheck={() => handleSectionChange('status-check')} />
+        );
 
       default:
         return null;

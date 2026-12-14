@@ -143,6 +143,10 @@ public sealed class SystemConfigVisibilityTests : IDisposable
         Assert.Equal(string.Empty, datasource.LogsPath);
         Assert.False(datasource.CacheWritable);
         Assert.False(datasource.LogsWritable);
+        Assert.Null(datasource.StorageTotalBytes);
+        Assert.Null(datasource.StorageAvailableBytes);
+        Assert.Null(datasource.StorageUsedBytes);
+        Assert.Null(datasource.StorageUsagePercent);
     }
 
     [Fact]

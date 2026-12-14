@@ -74,7 +74,7 @@ const TABLE_DESTINATIONS: Record<string, readonly TableDestination[]> = {
 };
 
 /**
- * Section ids are kebab-case; their translations are camelCase. Only the two multi-word sections
+ * Section ids are kebab-case; their translations are camelCase. Multi-word sections
  * differ, but the map covers every section this file links to so a new destination cannot silently
  * render a raw key.
  */
@@ -87,7 +87,8 @@ const MANAGEMENT_SECTION_KEYS: Record<ManagementSection, string> = {
   preferences: 'preferences',
   clients: 'clients',
   'prefill-sessions': 'prefillSessions',
-  'status-check': 'statusCheck'
+  'status-check': 'statusCheck',
+  'cache-servers': 'cacheServers'
 };
 
 /**
