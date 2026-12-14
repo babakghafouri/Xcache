@@ -30,6 +30,7 @@ METRICS=f'''sum(bytes) AS total_bytes, sumIf(bytes,{HIT}) AS hit_bytes,
  if(total_bytes=0,0,100.0*hit_bytes/total_bytes) AS byte_hit_ratio'''
 RANGES={'1m':60,'15m':900,'1h':3600,'24h':86400,'7d':604800,'30d':2592000}
 STATUSES={'HIT','MISS','BYPASS','EXPIRED','STALE','UPDATING','REVALIDATED','UNKNOWN'}
+GAMING_SERVICES_SQL="'Steam','Epic Games','Riot Games','PlayStation','Xbox','Blizzard','EA','Ubisoft','GOG','Nintendo'"
 
 def window(period='24h',start=None,end=None):
     now=datetime.now(UTC)
@@ -229,6 +230,13 @@ def timeseries(period:str='24h',start:datetime|None=None,end:datetime|None=None)
 def services(period:str='24h',start:datetime|None=None,end:datetime|None=None):
     w,p,*_=conditions(period,start,end)
     return query(f'SELECT service,{METRICS},uniqExact(client_ip) AS unique_ips,topK(1)(client_ip) AS top_ips FROM {BASE} WHERE {w} GROUP BY service ORDER BY total_bytes DESC LIMIT 200',p)
+
+@app.get('/api/cdns')
+def cdns(period:str='24h',start:datetime|None=None,end:datetime|None=None):
+    w,p,*_=conditions(period,start,end)
+    return query(f'''SELECT service,host,{METRICS},uniqExact(client_ip) AS unique_ips
+        FROM {BASE} WHERE {w} AND service IN ({GAMING_SERVICES_SQL})
+        GROUP BY service,host ORDER BY total_bytes DESC LIMIT 200''',p)
 
 @app.get('/api/service-series')
 def service_series(period:str='24h',start:datetime|None=None,end:datetime|None=None):
