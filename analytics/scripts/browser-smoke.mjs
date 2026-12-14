@@ -132,7 +132,7 @@ try {
  await page.setViewportSize({width:390,height:844});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
  if(dir)await page.screenshot({path:dir+'/apps-mobile.png',fullPage:true});
- await page.getByRole('button',{name:'Traffic overview',exact:true}).click();
+ await go('Traffic overview');
  await page.locator('.dash-app-row').waitFor();
  await fits();await shot('dashboard-mobile');
  await page.setViewportSize({width:2048,height:900});
