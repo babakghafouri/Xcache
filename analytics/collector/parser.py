@@ -1,4 +1,4 @@
-"""Durable, single-writer LanCache tailer. SQLite commits events and file offsets together."""
+"""Durable, single-writer LANCache tailer. SQLite commits events and file offsets together."""
 import ipaddress
 import json
 import logging
