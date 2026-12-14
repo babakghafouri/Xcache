@@ -208,7 +208,7 @@ const CacheServersSection: React.FC<CacheServersSectionProps> = ({ onOpenStatusC
                 )}
               </div>
 
-              <div className="mt-6 border-t border-themed-primary pt-4">
+              <div className="mt-6">
                 <h4 className="text-sm font-semibold text-themed-primary">
                   {t('management.sections.cacheServers.expectedEndpoints')}
                 </h4>
