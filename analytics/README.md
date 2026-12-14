@@ -138,6 +138,9 @@ curl -u admin 'http://127.0.0.1:8088/api/kpi?period=24h'
 | GET /api/timeseries | period,start,end؛ سری زمانی با zero-fill |
 | GET /api/services | period,start,end؛ حداکثر 200 سرویس |
 | GET /api/cdns | period,start,end؛ 200 ترکیب سرویس و hostname برای سرویس‌های بازی شناخته‌شده |
+| GET /api/settings/alerts | تنظیمات هشدار و منبع تنظیمات |
+| PUT /api/settings/alerts | ذخیره پایدار آستانه‌ها و مدت هشدار پیوسته |
+| GET /api/alerts/history | آخرین 200 تغییر وضعیت هشدار؛ نگهداری 180 روز |
 | GET /api/geography | period,start,end؛ 100 گروه کشور/شهر/ASN |
 | GET /api/users | group=ip/subnet, search, ip, service, status, limit, offset و بازه |
 | GET /api/users/detail | ip (تک IP یا subnet)، limit, offset و بازه |
@@ -151,7 +154,7 @@ IPv4 به صورت /24 یا /32 و IPv6 به صورت /64 یا /128 فیلتر �
 - پورت 8088 پیش‌فرض loopback، Basic Auth با bcrypt، Origin check در WebSocket، rate limit، CSP و عدم انتشار پورت دیتابیس. برای production واقعی TLS، VPN/ACL، مدیریت secrets و کنترل دسترسی سازمانی ضروری‌اند. حساب داشبورد دسترسی مشاهده تمام IPها دارد؛ برای چند سطح دسترسی باید SSO/RBAC اضافه شود.
 - query string پیش‌فرض ذخیره نمی‌شود (`STORE_QUERY_STRING=false`). مسیر URL نیز ممکن است داده حساس داشته باشد؛ دسترسی و مدت نگهداری را طبق سیاست سازمان و قوانین حریم خصوصی تنظیم کنید. گزارش‌های برنامه محتوای خام لاگ را چاپ نمی‌کنند.
 - ClickHouse روی SSD، partition ماهانه، sort key زمانی، batch insert و محدودیت حافظه/زمان query. برای چند میلیون رکورد ابتدا benchmark کنید؛ `FINAL` و `uniqExact` در بازه‌های طولانی هزینه دارند. در بار بالا، materialized aggregate tables با dedup طراحی‌شده، cache گزارش‌ها و broadcaster مشترک WebSocket توصیه می‌شود. این نسخه تک‌گرهی است؛ هر اتصال WebSocket مربوط به Live logs هر ثانیه فقط پارتیشن‌های بازه لغزان ۱۵ دقیقه را poll می‌کند و event_idهای تکراری را در همان اتصال حذف می‌کند. HA و benchmark ظرفیت هنوز انجام نشده‌اند.
-- وضعیت سرویس‌ها: `docker compose ps` و `docker compose logs -f collector`. سلامت Collector از heartbeat و فشار صف مشخص می‌شود؛ سلامت backend با query ساده. برای alert عملیاتی، دیسک، queue، خطاهای parse و lag را با سیستم مانیتورینگ خود پایش کنید.
+- وضعیت سرویس‌ها: `docker compose ps` و `docker compose logs -f collector`. سلامت Collector از heartbeat و فشار صف مشخص می‌شود؛ سلامت backend با query ساده. آستانه‌های هشدار از ابتدا از متغیرهای محیطی خوانده می‌شوند و با صفحه Alert settings می‌توان آن‌ها را در ClickHouse ذخیره کرد؛ تنظیمات ذخیره‌شده پس از restart بر مقادیر محیطی اولویت دارند. تاریخچه بازشدن، تغییر شدت و رفع هشدار در ClickHouse ثبت و پس از 180 روز حذف می‌شود. برای اعلان خارجی (ایمیل، پیام‌رسان یا webhook) هنوز باید اتصال جداگانه اضافه شود.
 - Backup: برای snapshot سازگار، ابتدا Collector را متوقف کنید، از ClickHouse با روش رسمی BACKUP یا snapshot سازگار و از volume collector-state نسخه پشتیبان تهیه کنید؛ سپس Collector را بالا بیاورید. روش restore را در محیط آزمایشی تمرین کنید. `docker compose down` volumeها را حفظ می‌کند؛ **در production از `down -v` استفاده نکنید.**
 - به‌روزرسانی: ابتدا backup، سپس بررسی تغییرات schema، build و اجرای smoke test. وابستگی‌های فرانت‌اند در `package-lock.json` قفل شده‌اند و CI از `npm ci` استفاده می‌کند. هنگام تغییر وابستگی‌ها، lockfile را آگاهانه با `npm install --package-lock-only` به‌روزرسانی و همراه `package.json` commit کنید؛ برای انتشار کانتینرها digestهای image را نیز pin کنید.
 
