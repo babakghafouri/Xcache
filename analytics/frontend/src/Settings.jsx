@@ -1,5 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {get,put} from './api';
+import {date} from './format';
+import {Table} from './ui';
 
 const fields=[
   ['disk_warning_pct','Disk warning (%)'],['disk_critical_pct','Disk critical (%)'],
@@ -22,6 +24,8 @@ export function Settings(){
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
+  const [history,setHistory]=useState([]);
+  const [historyError,setHistoryError]=useState('');
 
   useEffect(()=>{
     const controller=new AbortController();
@@ -31,6 +35,7 @@ export function Settings(){
       setSource(data.source||'environment');
     }).catch(e=>{if(e.name!=='AbortError')setError(e.message)}).finally(()=>setLoading(false));
     return ()=>controller.abort();
+    get('alerts/history',{limit:100},controller.signal).then(data=>setHistory(data.items||[])).catch(e=>{if(e.name!=='AbortError')setHistoryError(e.message)});
   },[]);
 
   const change=(key,value)=>setValues(current=>({...current,[key]:value===''?'':Number(value)}));
@@ -71,6 +76,13 @@ export function Settings(){
         {notice&&<p role="status" className="muted">{notice}</p>}
         <button type="submit" disabled={saving||loading}>{saving?'Saving…':'Save alert settings'}</button>
       </form>}
+      <section className="md-card" style={{marginTop:16}}>
+        <header className="md-card-header"><h3 className="card-title">Alert history · last 100 transitions</h3></header>
+        <div className="md-card-body">
+          {historyError?<p role="status" className="dash-note">{historyError}</p>:<Table headers={['Time','Alert','Transition','Severity','Details']} rows={history.map(item=>[date(item.observed_at),item.title||item.alert_id,item.transition,item.severity,item.message])}/>}
+          <p className="dash-note">History is retained for 180 days. Only state changes and severity changes are recorded; resolved alerts remain available for review.</p>
+        </div>
+      </section>
     </div>
   </section>;
 }
