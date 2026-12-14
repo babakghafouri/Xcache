@@ -29,7 +29,15 @@ api 'alerts' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["sta
 api 'settings/alerts' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="environment" and x["thresholds"]["cpu_warning_pct"]==70'
 curl -fsS --max-time 30 -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" -H 'Content-Type: application/json' -X PUT --data '{"thresholds":{"disk_warning_pct":70,"disk_critical_pct":90},"resource_sustained_seconds":15}' "$base/api/settings/alerts" | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="database" and x["thresholds"]["disk_warning_pct"]==70 and x["resource_sustained_seconds"]==15'
 compose restart backend
-sleep 3
+settings_ready=false
+for _ in $(seq 1 60); do
+  if api 'settings/alerts' 2>/dev/null | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="database" and x["thresholds"]["disk_warning_pct"]==70 and x["resource_sustained_seconds"]==15' 2>/dev/null; then
+    settings_ready=true
+    break
+  fi
+  sleep 1
+done
+[ "$settings_ready" = true ] || { compose logs --tail 60 backend; exit 1; }
 api 'settings/alerts' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="database" and x["thresholds"]["disk_warning_pct"]==70 and x["resource_sustained_seconds"]==15'
 api 'alerts/history?limit=100' | python -c 'import json,sys; assert isinstance(json.load(sys.stdin)["items"],list)'
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/kpi")" = 401 ]
