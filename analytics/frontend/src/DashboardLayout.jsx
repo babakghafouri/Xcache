@@ -6,7 +6,7 @@ const specs=[
  ['alerts','Active alerts',4],
  ['requests','HTTP requests',4],['resources','System resources',4],['countries','Top countries',4],
  ['efficiency','Cache efficiency',4],['totals','Delivery totals',4],['apps','Apps Usage',4],
- ['flow','Cache flow',12],['details','Detailed statistics',12]
+ ['flow','Cache flow',12]
 ];
 const widths=[2,4,6,8,10,12];
 const defaults=()=>specs.map(([id,label,span])=>({id,span,hidden:false}));
