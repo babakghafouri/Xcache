@@ -30,7 +30,7 @@ public sealed record DatasourceStorageHealth(
 /// </summary>
 public static class DatasourceStorageProbe
 {
-    private const int LinuxReadOnlyFlag = 1;
+    private const ulong LinuxReadOnlyFlag = 1;
 
     public static IReadOnlyList<DatasourceStorageDriveSnapshot> ReadAvailableDrives()
     {
@@ -261,7 +261,7 @@ public static class DatasourceStorageProbe
         public ulong FilesFree;
         public ulong FilesAvailable;
         public ulong FileSystemId;
-        public int Flags;
+        public ulong Flags;
         public ulong MaximumNameLength;
     }
 
