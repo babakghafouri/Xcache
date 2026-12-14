@@ -210,3 +210,12 @@ def test_alert_history_endpoint_bounds_and_returns_recent_transitions(monkeypatc
     monkeypatch.setattr(api.alert_store, "read_history", lambda limit: [{"alert_id": "disk", "transition": "opened"}])
     result = api.alert_history(100)
     assert result["items"][0]["transition"] == "opened"
+
+
+def test_alert_settings_api_rejects_fractional_sustained_duration():
+    import backend.main as api
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as error:
+        api.validate_alert_settings({"resource_sustained_seconds": 1.5})
+    assert error.value.status_code == 422
