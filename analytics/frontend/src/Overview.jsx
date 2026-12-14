@@ -1,18 +1,13 @@
 import React,{createContext,useContext} from 'react';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer } from 'recharts';
-import { num, size, rate, pct } from './format';
+import { num, size, pct } from './format';
 import { Panel, Feedback, Table, useData } from './ui';
 import {RealtimeChart} from './RealtimeChart';
 import {useNetworkTelemetry,useResourcesTelemetry,useStorageTelemetry} from './Telemetry';
 import {Badge as AppBadge,decorate,Ring,Share} from './AppVisuals';
 import {Metric} from './Shell';
 import {DashboardLayout} from './DashboardLayout';
-const colors = { hit: 'var(--accent-tx)', miss: 'var(--accent-rx)', other: 'var(--accent-alt)' };
-const tooltip = { background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-main)' };
-function Kpis({ state }) { const k = state.data || {}; const cards = [['کل ترافیک تحویلی', size(k.total_bytes), 'تمام پاسخ‌های ثبت‌شده'], ['تحویل از کش', size(k.hit_bytes), 'برآورد صرفه‌جویی؛ فقط HIT', 'text-emerald-300'], ['MISS / BYPASS / EXPIRED', size(k.miss_bytes), 'برآورد ترافیک غیر HIT', 'text-sky-300'], ['نرخ HIT حجمی', pct(k.byte_hit_ratio), 'نسبت بایت HIT به کل', 'text-emerald-300'], ['نرخ HIT درخواست', pct(k.request_hit_ratio), `${num(k.requests)} درخواست`], ['آی‌پی یکتا', num(k.unique_ips), 'در بازه انتخاب‌شده'], ['بیشینه نرخ تحویل', rate(k.peak_bps), `میانگین در سطل ${num(k.peak_bucket_seconds)} ثانیه`], ['سایر وضعیت‌ها', size(k.other_bytes), 'STALE / UPDATING / UNKNOWN / …']]; return <Feedback state={state}><div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{cards.map(([label, value, sub, c]) => <article className="kpi" key={label}><p>{label}</p><strong dir="ltr" className={c || ''}>{value}</strong><small>{sub}</small></article>)}</div></Feedback>; }
-function Services({ state }) { return <Panel title="مصرف پلتفرم‌ها و CDN" sub="شناسه کش و دامنه مقصد"><Feedback state={state}><div className="chart small" dir="ltr"><ResponsiveContainer width="100%" height="100%"><BarChart data={(state.data || []).slice(0, 8)} layout="vertical" margin={{ left: 10 }}><XAxis type="number" tickFormatter={size} stroke="var(--text-muted)"/><YAxis type="category" dataKey="service" width={105} stroke="var(--text-muted)"/><Tooltip contentStyle={tooltip} formatter={v => size(v)}/><Bar dataKey="hit_bytes" name="HIT" stackId="a" fill={colors.hit}/><Bar dataKey="miss_bytes" name="MISS+" stackId="a" fill={colors.miss}/><Bar dataKey="other_bytes" name="OTHER" stackId="a" fill={colors.other}/></BarChart></ResponsiveContainer></div><Table headers={['سرویس', 'کل', 'HIT', 'MISS+', 'کارایی حجمی', 'کارایی درخواست', 'درخواست']} rows={(state.data || []).map(r => [r.service, size(r.total_bytes), size(r.hit_bytes), size(r.miss_bytes), pct(r.byte_hit_ratio), pct(r.request_hit_ratio), num(r.requests)])}/></Feedback></Panel>; }
 function Geography({ state }) { const rows=state.data||[], total=rows.reduce((n,r)=>n+r.total_bytes,0), unknown=rows.filter(r=>!r.country||r.country==='Unknown').reduce((n,r)=>n+r.total_bytes,0);return <Panel title="Geography / ASN" sub="حداکثر ۱۰۰ گروه برتر؛ IP خصوصی یا ناشناخته با Unknown مشخص می‌شود."><Feedback state={state}><div className="tool-cards geo-metrics"><Metric label="Bytes · listed groups" value={b(total)}>Top 100 location/ASN groups</Metric><Metric label="Countries · listed groups" value={n(new Set(rows.map(r=>r.country)).size)}>Includes Unknown</Metric><Metric label="ASN · listed groups" value={n(new Set(rows.filter(r=>r.asn).map(r=>r.asn)).size)}>Known AS numbers</Metric><Metric label="Unknown share" value={pc(total?100*unknown/total:0)}>Of listed bytes</Metric></div><CountryRows state={state}/><Table headers={['کشور', 'استان', 'شهر', 'ISP / ASN', 'آی‌پی یکتا', 'حجم', 'HIT']} rows={(state.data || []).map(r => [r.country, r.region, r.city, `${r.isp} / AS${r.asn || '—'}`, num(r.unique_ips), size(r.total_bytes), pct(r.byte_hit_ratio)])}/></Feedback></Panel>; }
-export { Kpis, Services, Geography };
+export { Geography };
 
 const en=new Intl.NumberFormat('en-US',{maximumFractionDigits:1});
 const n=v=>v==null?'—':en.format(v);
@@ -171,6 +166,5 @@ export function Dashboard({kpi,services,geo,users,params,live,auto,poll,refresh,
  <DashCard key="totals" title="Delivery totals"><Feedback state={kpi}><div className="dash-totals">{[['TOTAL',k.total_bytes],['HIT',k.hit_bytes],['MISS+',k.miss_bytes],['OTHER',k.other_bytes]].map(([label,v])=><div key={label}><small>{label}</small><strong>{b(v)}</strong></div>)}</div></Feedback></DashCard>
  <DashCard key="flow" title="Cache flow"><Feedback state={kpi}><div className="dash-flow"><div><small>Clients</small><strong>{n(k.unique_ips)}</strong></div><span aria-hidden="true">→</span><div className="flow-cache"><small>LANCache</small><strong>{b(k.total_bytes)}</strong></div><span aria-hidden="true">→</span><div><small>HIT / MISS+</small><strong>{pc(k.byte_hit_ratio)}</strong></div></div><p className="dash-note">Logical HTTP flow; not a measured network topology.</p></Feedback></DashCard>
  <DashCard key="apps" title="Apps Usage" extra={<button onClick={()=>onNavigate('apps')}>Open apps</button>}><AppSummary state={services} total={k.total_bytes||0} onNavigate={onNavigate}/></DashCard>
- <details key="details" className="md-card dash-details"><summary>Detailed traffic statistics / آمار تفصیلی</summary><div className="md-card-body"><Kpis state={kpi}/><Services state={services}/></div></details>
  </DashboardLayout></CacheTrafficProvider>
 }
