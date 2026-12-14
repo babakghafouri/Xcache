@@ -15,11 +15,13 @@ import {Topbar,pages} from './Shell';
 import {Input,useData} from './ui';
 import {TelemetryProvider} from './Telemetry';
 const AppsUsage=lazy(()=>import('./AppsUsage').then(m=>({default:m.AppsUsage})));
+const GamingCDN=lazy(()=>import('./GamingCDN').then(m=>({default:m.GamingCDN})));
 const Dashboard=lazy(()=>import('./Overview').then(m=>({default:m.Dashboard})));
 const Geography=lazy(()=>import('./Overview').then(m=>({default:m.Geography})));
 const Users=lazy(()=>import('./Users').then(m=>({default:m.Users})));
 const Live=lazy(()=>import('./Live').then(m=>({default:m.Live})));
 const Collector=lazy(()=>import('./Collector').then(m=>({default:m.Collector})));
+const Settings=lazy(()=>import('./Settings').then(m=>({default:m.Settings})));
 const periods=[['15m','15 minutes'],['1h','Last hour'],['24h','24 hours'],['7d','7 days'],['30d','30 days'],['custom','Custom']];
 const localInput=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
 function App(){
@@ -37,10 +39,12 @@ function App(){
  <Suspense fallback={<p className="md-card md-page-loading" role="status">Loading page…</p>}>
  {tab==='overview'&&<TelemetryProvider enabled={auto} refresh={refresh}><Dashboard kpi={k} services={s} geo={g} users={u} params={params} live={live} auto={auto} poll={poll} refresh={refresh} onNavigate={setTab}/></TelemetryProvider>}
  {tab==='apps'&&<AppsUsage period={period} params={params} refresh={refresh} poll={poll} state={s} kpi={k} onNavigate={setTab}/>}
+ {tab==='cdns'&&<GamingCDN params={params} refresh={refresh} poll={poll}/>}
  {tab==='users'&&<Users params={params} refresh={refresh} poll={poll} services={names} kpi={k}/>}
  {tab==='geo'&&<Geography state={g}/>}
  {tab==='live'&&<Live services={names}/>}
  {tab==='collector'&&<Collector refresh={refresh} poll={auto?5000:0}/>}
+ {tab==='settings'&&<Settings/>}
  </Suspense>
  <footer className="md-foot">HTTP response bytes and completion-time rates; not physical link utilization or HTTPS passthrough. <span lang="fa" dir="rtl">آمار بر اساس پاسخ‌های ثبت‌شده در لاگ کش است.</span></footer></main></div>
 }

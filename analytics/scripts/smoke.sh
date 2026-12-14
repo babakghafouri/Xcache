@@ -26,6 +26,29 @@ wait_count 2
 compose exec -T collector python - < scripts/replay_status.py | grep -q "History replay: not_initialized"
 api 'collector' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["available"] and x["state_db_available"] and x["queue_rows"] >= 0 and x["status"] in ("healthy","warning")'
 api 'alerts' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["status"] in ("ok","warning","critical") and x["active_count"] == len(x["alerts"]) and x["critical_count"]+x["warning_count"]==x["active_count"]; assert x["thresholds"]["cpu_warning_pct"]==70 and x["thresholds"]["cpu_critical_pct"]==90 and x["resource_sustained_seconds"]==13'
+api 'settings/alerts' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="environment" and x["thresholds"]["cpu_warning_pct"]==70'
+curl -fsS --max-time 30 -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" -H 'Content-Type: application/json' -X PUT --data '{"thresholds":{"disk_warning_pct":70,"disk_critical_pct":90},"resource_sustained_seconds":15}' "$base/api/settings/alerts" | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="database" and x["thresholds"]["disk_warning_pct"]==70 and x["resource_sustained_seconds"]==15'
+compose restart backend
+settings_ready=false
+for _ in $(seq 1 60); do
+  if api 'settings/alerts' 2>/dev/null | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="database" and x["thresholds"]["disk_warning_pct"]==70 and x["resource_sustained_seconds"]==15' 2>/dev/null; then
+    settings_ready=true
+    break
+  fi
+  sleep 1
+done
+[ "$settings_ready" = true ] || { compose logs --tail 60 backend; exit 1; }
+backend_healthy=false
+for _ in $(seq 1 60); do
+  if compose ps --format json backend | grep -q '"Health":"healthy"'; then
+    backend_healthy=true
+    break
+  fi
+  sleep 1
+done
+[ "$backend_healthy" = true ] || { compose logs --tail 60 backend; exit 1; }
+api 'settings/alerts' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="database" and x["thresholds"]["disk_warning_pct"]==70 and x["resource_sustained_seconds"]==15'
+api 'alerts/history?limit=100' | python -c 'import json,sys; assert isinstance(json.load(sys.stdin)["items"],list)'
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/kpi")" = 401 ]
 curl -fsS -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" "$base/" | grep -q 'id="root"'
 api 'kpi?period=15m' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["total_bytes"]==1500 and x["hit_bytes"]==1000 and x["miss_bytes"]==500'
@@ -40,6 +63,7 @@ api 'cache-capacity' | python -c 'import json,sys; x=json.load(sys.stdin); asser
 api 'storage-capacity' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["available"] and x["scope"]=="clickhouse_data_filesystem" and x["used_bytes"]+x["free_bytes"]==x["total_bytes"]>0'
 api 'users?period=15m&group=subnet' | python -c 'import json,sys; assert json.load(sys.stdin)["items"][0]["user_key"]=="192.0.2.0/24"'
 api 'services?period=15m' | python -c 'import json,sys; assert json.load(sys.stdin)[0]["service"]=="Steam"'
+api 'cdns?period=15m' | python -c 'import json,sys; x=json.load(sys.stdin); assert x and x[0]["service"]=="Steam" and x[0]["host"]=="cache.steamcontent.com"'
 api 'service-series?period=15m' | python -c 'import json,sys; x=json.load(sys.stdin); assert sum(x["series"]["Steam"])==1500'
 api 'services?period=15m' | python -c 'import json,sys; x=json.load(sys.stdin)[0]; assert x["unique_ips"]==1 and x["top_ips"]==["192.0.2.10"]'
 api 'geography?period=15m' | python -c 'import json,sys; assert json.load(sys.stdin)[0]["country"]=="Unknown"'
