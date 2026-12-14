@@ -75,6 +75,10 @@ public static class DatasourceStorageProbe
         {
             return Empty("permissionDenied");
         }
+        catch (System.Security.SecurityException)
+        {
+            return Empty("permissionDenied");
+        }
         catch (IOException ex)
         {
             return Empty(MapErrno(ex.HResult & 0xFFFF));

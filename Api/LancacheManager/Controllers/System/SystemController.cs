@@ -167,6 +167,7 @@ public class SystemController : ControllerBase
                 catch (ServiceUnavailableException ex)
                 {
                     _logger.LogWarning(ex, "Filesystem health probe did not answer for {CachePath}", ds.CachePath);
+                    storageHealth = new DatasourceStorageHealth("stale", null, null, null, null, null, null);
                 }
             }
             return new DatasourceInfoDto

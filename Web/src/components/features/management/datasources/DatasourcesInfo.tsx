@@ -694,9 +694,14 @@ const DatasourcesManager: React.FC<DatasourcesManagerProps> = ({
                   ? 'success'
                   : storageHealthStatus === 'warning'
                     ? 'warning'
-                    : ['critical', 'readOnly', 'missing', 'permissionDenied', 'stale', 'invalidPath'].includes(
-                          storageHealthStatus
-                        )
+                    : [
+                        'critical',
+                        'readOnly',
+                        'missing',
+                        'permissionDenied',
+                        'stale',
+                        'invalidPath'
+                      ].includes(storageHealthStatus)
                       ? 'error'
                       : 'neutral';
 
