@@ -122,6 +122,13 @@ try {
  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
  if(dir)await page.screenshot({path:dir+'/apps-dark.png',fullPage:true});
  await page.getByRole('button',{name:'Toggle theme'}).click();
+ await go('Gaming CDN');
+ await page.getByRole('heading',{name:'Gaming CDN inventory',exact:true}).waitFor();
+ await page.getByText('cache.steamcontent.com',{exact:true}).waitFor();
+ await go('Alert settings');
+ await page.getByRole('heading',{name:'Alert settings',exact:true}).waitFor();
+ await page.getByRole('heading',{name:'Alert history · last 100 transitions',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Toggle theme'}).click();
  await page.setViewportSize({width:390,height:844});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
  if(dir)await page.screenshot({path:dir+'/apps-mobile.png',fullPage:true});
