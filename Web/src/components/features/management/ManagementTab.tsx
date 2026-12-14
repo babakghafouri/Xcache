@@ -280,7 +280,9 @@ const ManagementTab: React.FC = () => {
         return <StatusCheckSection />;
 
       case 'cache-servers':
-        return <CacheServersSection onOpenStatusCheck={() => handleSectionChange('status-check')} />;
+        return (
+          <CacheServersSection onOpenStatusCheck={() => handleSectionChange('status-check')} />
+        );
 
       default:
         return null;

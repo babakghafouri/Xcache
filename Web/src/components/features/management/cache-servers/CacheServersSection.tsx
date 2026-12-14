@@ -74,7 +74,10 @@ const CacheServersSection: React.FC<CacheServersSectionProps> = ({ onOpenStatusC
     [lastResult?.cacheNodes]
   );
   const expectedIps = useMemo(
-    () => [...new Set(lastResult?.expectedCacheIps ?? [])].sort((left, right) => left.localeCompare(right)),
+    () =>
+      [...new Set(lastResult?.expectedCacheIps ?? [])].sort((left, right) =>
+        left.localeCompare(right)
+      ),
     [lastResult?.expectedCacheIps]
   );
   const verifiedIps = useMemo(
@@ -108,12 +111,7 @@ const CacheServersSection: React.FC<CacheServersSectionProps> = ({ onOpenStatusC
               >
                 {t('management.sections.cacheServers.refresh')}
               </Button>
-              <Button
-                variant="subtle"
-                color="secondary"
-                size="sm"
-                onClick={onOpenStatusCheck}
-              >
+              <Button variant="subtle" color="secondary" size="sm" onClick={onOpenStatusCheck}>
                 {t('management.sections.cacheServers.openStatusCheck')}
               </Button>
             </div>
@@ -162,7 +160,7 @@ const CacheServersSection: React.FC<CacheServersSectionProps> = ({ onOpenStatusC
                   <h4 className="text-sm font-semibold text-themed-primary">
                     {t('management.sections.cacheServers.verifiedInstances')}
                   </h4>
-                  <Badge variant="success">{verifiedNodes.length}</Badge>
+                  <Badge variant={verifiedNodes.length > 0 ? 'success' : 'neutral'}>{verifiedNodes.length}</Badge>
                 </div>
                 {verifiedNodes.length === 0 ? (
                   <p className="text-sm text-themed-muted">
@@ -177,7 +175,8 @@ const CacheServersSection: React.FC<CacheServersSectionProps> = ({ onOpenStatusC
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="min-w-0">
                             <p className="break-all text-sm font-semibold text-themed-primary">
-                              {node.servedBy || t('management.sections.cacheServers.unknownResponder')}
+                              {node.servedBy ||
+                                t('management.sections.cacheServers.unknownResponder')}
                             </p>
                             <p className="mt-1 text-xs text-themed-muted">
                               {t('management.sections.cacheServers.servedBy')}
