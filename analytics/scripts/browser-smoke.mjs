@@ -78,6 +78,12 @@ try {
  assert.equal(await page.getByRole('meter',{name:'LANCache cache filesystem used'}).getAttribute('aria-valuenow'),'80');
  const cards=()=>page.locator('.layout-item').evaluateAll(nodes=>nodes.map(n=>n.dataset.card));
  assert.deepEqual((await cards()).slice(0,5),['network','traffic','delivery','storage','capacity']);
+ assert.equal(await page.locator('[data-card="details"]').count(),0);
+ await page.evaluate(()=>{const key='xcache-dashboard-layout-v1';const saved=JSON.parse(localStorage.getItem(key)||'[]');localStorage.setItem(key,JSON.stringify([...saved,{id:'details',span:12,hidden:false}]))});
+ await page.reload();
+ await page.locator('[data-card="network"]').waitFor();
+ assert.equal(await page.locator('[data-card="details"]').count(),0);
+ await page.waitForFunction(()=>!JSON.parse(localStorage.getItem('xcache-dashboard-layout-v1')||'[]').some(item=>item.id==='details'));
  await page.getByRole('button',{name:'Customize dashboard'}).click();
  await page.getByRole('button',{name:'Drag Disk capacity'}).dragTo(page.locator('[data-card="network"]'));
  assert.equal((await cards())[0],'capacity');
