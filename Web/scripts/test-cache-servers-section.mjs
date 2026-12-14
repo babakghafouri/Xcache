@@ -25,8 +25,6 @@ test('Cache Servers navigation is wired to an admin-only management section', as
   assert.match(nav, /'cache-servers'/);
   assert.match(nav, /tab.id !== 'settings' && !isAdmin/);
   assert.match(tab, /sessionType === 'user' && renderedSection !== 'prefill-sessions'/);
-  assert.match(nav, /tab.id !== 'settings' && !isAdmin/);
-  assert.match(tab, /sessionType === 'user' && renderedSection !== 'prefill-sessions'/);
   assert.match(nav, /management\.nav\.cacheServers/);
   assert.match(tab, /case 'cache-servers'/);
   assert.match(tab, /onOpenStatusCheck/);
@@ -64,7 +62,6 @@ test('Cache Servers has matching English and Chinese strings', async () => {
     );
   }
 });
-
 
 test('the bilingual Cache Servers architecture page is registered in the docs navigation', async () => {
   const [nav, englishPage, chinesePage] = await Promise.all([

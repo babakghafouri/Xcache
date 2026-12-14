@@ -64,7 +64,6 @@ const CacheServersSection: React.FC<CacheServersSectionProps> = ({ onOpenStatusC
       requestIdRef.current += 1;
     };
   }, [loadSnapshot]);
-
   const lastResult = status?.lastResult ?? null;
   const verifiedNodes = useMemo(
     () =>
@@ -160,7 +159,9 @@ const CacheServersSection: React.FC<CacheServersSectionProps> = ({ onOpenStatusC
                   <h4 className="text-sm font-semibold text-themed-primary">
                     {t('management.sections.cacheServers.verifiedInstances')}
                   </h4>
-                  <Badge variant={verifiedNodes.length > 0 ? 'success' : 'neutral'}>{verifiedNodes.length}</Badge>
+                  <Badge variant={verifiedNodes.length > 0 ? 'success' : 'neutral'}>
+                    {verifiedNodes.length}
+                  </Badge>
                 </div>
                 {verifiedNodes.length === 0 ? (
                   <p className="text-sm text-themed-muted">
