@@ -689,21 +689,19 @@ const DatasourcesManager: React.FC<DatasourcesManagerProps> = ({
                     : 'success';
               const hasStorageHealth = ds.storageHealthStatus != null;
               const storageHealthStatus = ds.storageHealthStatus ?? 'unknown';
-              const storageHealthVariant =
-                storageHealthStatus === 'healthy'
-                  ? 'success'
-                  : storageHealthStatus === 'warning'
-                    ? 'warning'
-                    : [
-                        'critical',
-                        'readOnly',
-                        'missing',
-                        'permissionDenied',
-                        'stale',
-                        'invalidPath'
-                      ].includes(storageHealthStatus)
-                      ? 'error'
-                      : 'neutral';
+              const storageHealthVariants = {
+                healthy: 'success',
+                warning: 'warning',
+                critical: 'error',
+                readOnly: 'error',
+                missing: 'error',
+                permissionDenied: 'error',
+                stale: 'error',
+                invalidPath: 'error',
+                unsupported: 'neutral',
+                unknown: 'neutral'
+              } as const;
+              const storageHealthVariant = storageHealthVariants[storageHealthStatus];
 
               return (
                 <DatasourceListItem
