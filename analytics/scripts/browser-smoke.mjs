@@ -74,8 +74,8 @@ try {
  const rafDelta=await page.evaluate(start=>window.__xcacheRafCount-start,rafStart);
  assert.ok(rafDelta>10&&rafDelta<180,'visible charts should use one shared animation loop; observed '+rafDelta+' RAF registrations in 1s');
  assert.equal(await page.locator('.gauge-arc-svg').count(),6);
- await page.getByRole('meter',{name:'LanCache cache filesystem used'}).waitFor();
- assert.equal(await page.getByRole('meter',{name:'LanCache cache filesystem used'}).getAttribute('aria-valuenow'),'80');
+ await page.getByRole('meter',{name:'LANCache cache filesystem used'}).waitFor();
+ assert.equal(await page.getByRole('meter',{name:'LANCache cache filesystem used'}).getAttribute('aria-valuenow'),'80');
  const cards=()=>page.locator('.layout-item').evaluateAll(nodes=>nodes.map(n=>n.dataset.card));
  assert.deepEqual((await cards()).slice(0,5),['network','traffic','delivery','storage','capacity']);
  await page.getByRole('button',{name:'Customize dashboard'}).click();
