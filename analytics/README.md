@@ -137,13 +137,14 @@ curl -u admin 'http://127.0.0.1:8088/api/kpi?period=24h'
 | GET /api/kpi | period,start,end؛ خلاصه و peak |
 | GET /api/timeseries | period,start,end؛ سری زمانی با zero-fill |
 | GET /api/services | period,start,end؛ حداکثر 200 سرویس |
+| GET /api/cdns | period,start,end؛ 200 ترکیب سرویس و hostname برای سرویس‌های بازی شناخته‌شده |
 | GET /api/geography | period,start,end؛ 100 گروه کشور/شهر/ASN |
 | GET /api/users | group=ip/subnet, search, ip, service, status, limit, offset و بازه |
 | GET /api/users/detail | ip (تک IP یا subnet)، limit, offset و بازه |
 | GET /api/users/sessions | ip و بازه؛ 200 نشست آخر |
 | WS /api/live | ip, service, status؛ پیام ready سپس events |
 
-IPv4 به صورت /24 یا /32 و IPv6 به صورت /64 یا /128 فیلتر می‌شود. مقاصد و موقعیت‌ها در جدول گروهی با topK (تقریبی) نمایش داده می‌شوند. Live Tail از زمان اتصال رویدادهای تازه واردشده را نشان می‌دهد؛ replay هنگام قطع اتصال ندارد. داده backfill نیز ممکن است هنگام ورود به فید زنده ظاهر شود. جزئیات کاربران از تاریخچه قابل بازیابی است.
+IPv4 به صورت /24 یا /32 و IPv6 به صورت /64 یا /128 فیلتر می‌شود. صفحه Gaming CDN سرویس‌های بازی شناخته‌شده را بر اساس hostname مشاهده‌شده تفکیک می‌کند؛ این داده inventory واقعی DNS یا اثبات فعال‌بودن مقصد نیست. مقاصد و موقعیت‌ها در جدول گروهی با topK (تقریبی) نمایش داده می‌شوند. Live Tail از زمان اتصال رویدادهای تازه واردشده را نشان می‌دهد؛ replay هنگام قطع اتصال ندارد. داده backfill نیز ممکن است هنگام ورود به فید زنده ظاهر شود. جزئیات کاربران از تاریخچه قابل بازیابی است.
 
 ## عملیات، امنیت و مقیاس
 
