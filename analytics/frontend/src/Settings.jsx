@@ -34,8 +34,8 @@ export function Settings(){
       setSeconds(data.resource_sustained_seconds??10);
       setSource(data.source||'environment');
     }).catch(e=>{if(e.name!=='AbortError')setError(e.message)}).finally(()=>setLoading(false));
-    return ()=>controller.abort();
     get('alerts/history',{limit:100},controller.signal).then(data=>setHistory(data.items||[])).catch(e=>{if(e.name!=='AbortError')setHistoryError(e.message)});
+    return ()=>controller.abort();
   },[]);
 
   const change=(key,value)=>setValues(current=>({...current,[key]:value===''?'':Number(value)}));
