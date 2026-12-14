@@ -25,6 +25,8 @@ test('Cache Servers navigation is wired to an admin-only management section', as
   assert.match(nav, /'cache-servers'/);
   assert.match(nav, /tab.id !== 'settings' && !isAdmin/);
   assert.match(tab, /sessionType === 'user' && renderedSection !== 'prefill-sessions'/);
+  assert.match(nav, /tab.id !== 'settings' && !isAdmin/);
+  assert.match(tab, /sessionType === 'user' && renderedSection !== 'prefill-sessions'/);
   assert.match(nav, /management\.nav\.cacheServers/);
   assert.match(tab, /case 'cache-servers'/);
   assert.match(tab, /onOpenStatusCheck/);
