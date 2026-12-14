@@ -143,3 +143,22 @@ def test_live_filter_discards_old_replay_rows_and_deduplicates_event_ids():
     assert api._live_matches(
         [duplicate], params, now - timedelta(minutes=15), now, seen,
     ) == []
+
+
+def test_gaming_cdn_endpoint_groups_only_known_gaming_services_by_host(monkeypatch):
+    import backend.main as api
+
+    def fake(sql, params):
+        assert "GROUP BY service,host" in sql
+        assert "'Steam'" in sql and "'Epic Games'" in sql and "'Nintendo'" in sql
+        assert "LIMIT 200" in sql
+        assert params["start"] and params["end"]
+        return [{"service": "Steam", "host": "cache.steamcontent.com", "requests": 3,
+                 "total_bytes": 1000, "hit_bytes": 800, "miss_bytes": 200,
+                 "byte_hit_ratio": 80, "unique_ips": 2}]
+
+    monkeypatch.setattr(api, "query", fake)
+    result = api.cdns("1h")
+    assert result[0]["service"] == "Steam"
+    assert result[0]["host"] == "cache.steamcontent.com"
+    assert result[0]["byte_hit_ratio"] == 80
