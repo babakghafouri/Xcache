@@ -2,11 +2,12 @@ import asyncio
 import os
 import ipaddress
 import logging
+import math
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
 from common.db import connect
 from backend.network import NetworkSampler
@@ -14,7 +15,11 @@ from backend.resources import ResourceSampler
 from backend.storage import StorageSampler
 from backend.capacity import cache_capacity
 from backend.collector import collector_status
-from backend.alerts import evaluate_alerts, load_thresholds, load_resource_sustained_seconds
+from backend.alerts import (
+    DEFAULT_THRESHOLDS, MAX_RESOURCE_SUSTAINED_SECONDS, PAIRS,
+    evaluate_alerts, load_thresholds, load_resource_sustained_seconds,
+)
+from backend.alert_store import AlertStore
 from contextlib import asynccontextmanager
 
 LOG=logging.getLogger('analytics')
@@ -136,10 +141,112 @@ def query(sql,params=None):
 network=NetworkSampler()
 resources=ResourceSampler()
 storage_io=StorageSampler()
+alert_store=AlertStore()
+_saved_alert_settings=None
+_alert_store_ready=False
+
+
+def effective_alert_settings():
+    if _saved_alert_settings is None:
+        return load_thresholds(), load_resource_sustained_seconds(), "environment"
+    return dict(_saved_alert_settings["thresholds"]), _saved_alert_settings["resource_sustained_seconds"], "database"
+
+
+def validate_alert_settings(payload):
+    current, current_seconds, _ = effective_alert_settings()
+    raw = payload.get("thresholds", current)
+    if not isinstance(raw, dict):
+        raise HTTPException(422, "thresholds must be an object")
+    thresholds = {}
+    for key in DEFAULT_THRESHOLDS:
+        try:
+            value = float(raw.get(key, current[key]))
+        except (TypeError, ValueError, OverflowError):
+            raise HTTPException(422, f"{key} must be a number") from None
+        if not math.isfinite(value) or not 0 <= value <= 100:
+            raise HTTPException(422, f"{key} must be between 0 and 100")
+        thresholds[key] = value
+    for warning_key, critical_key in PAIRS:
+        if thresholds[warning_key] >= thresholds[critical_key]:
+            raise HTTPException(422, f"{warning_key} must be lower than {critical_key}")
+    try:
+        seconds = int(payload.get("resource_sustained_seconds", current_seconds))
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(422, "resource_sustained_seconds must be an integer") from None
+    if isinstance(payload.get("resource_sustained_seconds", current_seconds), bool) or not 1 <= seconds <= MAX_RESOURCE_SUSTAINED_SECONDS:
+        raise HTTPException(422, f"resource_sustained_seconds must be between 1 and {MAX_RESOURCE_SUSTAINED_SECONDS}")
+    return thresholds, seconds
+
+
+async def alert_history_loop():
+    try:
+        active = await run_in_threadpool(alert_store.load_active)
+    except Exception as exc:
+        LOG.warning("Alert history state could not be loaded: %s", type(exc).__name__)
+        active = {}
+    while True:
+        try:
+            snapshot = await run_in_threadpool(alerts_stats)
+            current = {item["id"]: item for item in snapshot["alerts"]}
+            transitions = []
+            for alert_id, item in current.items():
+                previous = active.get(alert_id)
+                if previous is None:
+                    transition = "opened"
+                elif previous.get("severity") != item.get("severity"):
+                    transition = "severity_changed"
+                else:
+                    continue
+                transitions.append({**item, "id": alert_id, "transition": transition, "state": "active"})
+            for alert_id, previous in active.items():
+                if alert_id not in current:
+                    transitions.append({
+                        "id": alert_id, "transition": "resolved", "state": "resolved",
+                        "severity": previous.get("severity", "warning"),
+                        "title": previous.get("title", ""),
+                        "message": previous.get("message", ""),
+                        "metric": previous.get("metric", ""),
+                        "value": previous.get("value"),
+                        "threshold": previous.get("threshold"),
+                    })
+            if transitions:
+                await run_in_threadpool(alert_store.write_transitions, transitions)
+            active = current
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            LOG.warning("Alert history sample failed: %s", type(exc).__name__)
+        await asyncio.sleep(10)
+
 
 @asynccontextmanager
 async def lifespan(app):
+    global _saved_alert_settings, _alert_store_ready
+    try:
+        await run_in_threadpool(alert_store.ensure_schema)
+        saved = await run_in_threadpool(alert_store.load_settings)
+        if saved:
+            base = load_thresholds()
+            thresholds = {key: float(saved.get(key, value)) for key, value in base.items()}
+            for warning_key, critical_key in PAIRS:
+                if not (math.isfinite(thresholds[warning_key]) and math.isfinite(thresholds[critical_key])
+                        and 0 <= thresholds[warning_key] < thresholds[critical_key] <= 100):
+                    thresholds[warning_key] = base[warning_key]
+                    thresholds[critical_key] = base[critical_key]
+            try:
+                seconds = int(saved.get("resource_sustained_seconds", load_resource_sustained_seconds()))
+            except (TypeError, ValueError, OverflowError):
+                seconds = load_resource_sustained_seconds()
+            if not 1 <= seconds <= MAX_RESOURCE_SUSTAINED_SECONDS:
+                seconds = load_resource_sustained_seconds()
+            _saved_alert_settings = {"thresholds": thresholds, "resource_sustained_seconds": seconds}
+        _alert_store_ready = True
+    except Exception as exc:
+        LOG.warning("Persistent alert storage unavailable; using environment thresholds: %s", type(exc).__name__)
+        _alert_store_ready = False
     tasks=[asyncio.create_task(sampler.run()) for sampler in (network,resources,storage_io)]
+    if _alert_store_ready:
+        tasks.append(asyncio.create_task(alert_history_loop()))
     try:
         yield
     finally:
@@ -171,14 +278,50 @@ def collector_stats():
 
 @app.get('/api/alerts')
 def alerts_stats():
-    return evaluate_alerts(
+    thresholds, sustained_seconds, source = effective_alert_settings()
+    result = evaluate_alerts(
         collector=collector_status(),
         cache_capacity=cache_capacity(configured=os.getenv('CACHE_CAPACITY_CONFIGURED','')=='true'),
         storage_capacity=storage_capacity(),
         resources=resources.snapshot(),
-        thresholds=load_thresholds(),
-        resource_sustained_seconds=load_resource_sustained_seconds(),
+        thresholds=thresholds,
+        resource_sustained_seconds=sustained_seconds,
     )
+    result["settings_source"] = source
+    return result
+
+
+@app.get('/api/settings/alerts')
+def get_alert_settings():
+    thresholds, sustained_seconds, source = effective_alert_settings()
+    return {"thresholds": thresholds, "resource_sustained_seconds": sustained_seconds, "source": source}
+
+
+@app.put('/api/settings/alerts')
+def put_alert_settings(payload: dict = Body(...)):
+    global _saved_alert_settings
+    thresholds, sustained_seconds = validate_alert_settings(payload)
+    if not _alert_store_ready:
+        raise HTTPException(503, "Persistent alert settings are unavailable")
+    values = {**thresholds, "resource_sustained_seconds": sustained_seconds}
+    try:
+        alert_store.save_settings(values)
+    except Exception as exc:
+        LOG.warning("Alert settings could not be saved: %s", type(exc).__name__)
+        raise HTTPException(503, "Alert settings could not be saved") from None
+    _saved_alert_settings = {"thresholds": thresholds, "resource_sustained_seconds": sustained_seconds}
+    return {"thresholds": thresholds, "resource_sustained_seconds": sustained_seconds, "source": "database"}
+
+
+@app.get('/api/alerts/history')
+def alert_history(limit: int = Query(100, ge=1, le=200)):
+    if not _alert_store_ready:
+        raise HTTPException(503, "Persistent alert history is unavailable")
+    try:
+        return {"items": alert_store.read_history(limit)}
+    except Exception as exc:
+        LOG.warning("Alert history could not be read: %s", type(exc).__name__)
+        raise HTTPException(503, "Alert history is unavailable") from None
 
 @app.get('/api/storage-capacity')
 def storage_capacity():
