@@ -47,6 +47,7 @@ User-requested workstreams A–F. This is a gap checklist, not a claim that the 
 
 - [x] A1: documented the distinction between datasource, cache instance and remote node, with durable IDs, endpoint validation, heartbeat freshness and capability reporting in docs-site/content/cache-server-model.en.md (and Chinese translation).
 - [x] A2: documented the authenticated read-only protocol, one-time enrollment, mTLS, certificate rotation, SSRF controls and explicit unknown/stale states. Agent and registry implementation remain future work.
+- [ ] A3: implement a read-only cache-instance inventory from the persisted Status Check snapshot; keep verified endpoints separate from expected-only IPs and datasource mounts, and label snapshot freshness honestly.
 - [ ] B1: filesystem total/free/used bytes and percentage are implemented in PR #2; inode availability, mount presence, read-only state and explicit unsupported/permission-denied/stale semantics remain to be implemented.
 - [ ] B2: measured I/O latency/throughput where supported; configurable thresholds, hysteresis/cooldown and deterministic tests for missing mounts, zero capacity and overflow.
 - [ ] C1: unified provider/service inventory with mapping/domain validation, sync freshness, game/depot counts and supported enable/disable controls.

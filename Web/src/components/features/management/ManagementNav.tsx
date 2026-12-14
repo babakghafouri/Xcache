@@ -10,6 +10,7 @@ import {
   Container,
   Calendar,
   MonitorCheck,
+  Server,
   type LucideIcon
 } from 'lucide-react';
 
@@ -22,7 +23,8 @@ export type ManagementSection =
   | 'preferences'
   | 'clients'
   | 'prefill-sessions'
-  | 'status-check';
+  | 'status-check'
+  | 'cache-servers';
 
 interface TabConfig {
   id: ManagementSection;
@@ -66,6 +68,13 @@ const ManagementNav: React.FC<ManagementNavProps> = ({
       shortLabelKey: 'management.nav.storageShort',
       icon: HardDrive,
       descriptionKey: 'management.nav.storageDesc'
+    },
+    {
+      id: 'cache-servers',
+      labelKey: 'management.nav.cacheServers',
+      shortLabelKey: 'management.nav.cacheServersShort',
+      icon: Server,
+      descriptionKey: 'management.nav.cacheServersDesc'
     },
     {
       id: 'data',
@@ -114,7 +123,7 @@ const ManagementNav: React.FC<ManagementNavProps> = ({
   return (
     <div className="management-nav-container mb-6">
       {/* Desktop Navigation */}
-      {/* The one-row strip needs about 1200px for all nine tabs, so below 1280px the grid
+      {/* The one-row strip needs about 1200px for all ten tabs, so below 1280px the grid
           below takes over and every tab stays on screen without sideways scrolling. */}
       <nav className="hidden xl:block" role="tablist" aria-label={t('aria.managementSections')}>
         {/* overflow-x-auto + non-shrinking tabs: the row fills the full width when
