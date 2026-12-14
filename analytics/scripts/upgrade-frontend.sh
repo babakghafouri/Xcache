@@ -99,4 +99,4 @@ after="$(protected_ids)"
 [[ "$before" == "$after" ]] || { echo "A protected ClickHouse, Collector or Backend container changed unexpectedly; inspect Compose state." >&2; exit 1; }
 
 echo "PASS: frontend updated; ClickHouse, Collector and Backend container IDs and health are unchanged."
-echo "LanCache is not part of this Compose project and was not targeted."
+echo "LANCache is not part of this Compose project and was not targeted."
