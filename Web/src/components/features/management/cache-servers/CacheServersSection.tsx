@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RefreshCw, Server } from 'lucide-react';
-import { Badge } from '@components/ui/Badge';
+import Badge from '@components/ui/Badge';
 import { Button } from '@components/ui/Button';
 import { Card } from '@components/ui/Card';
 import { GroupHeading } from '@components/ui/GroupHeading';
