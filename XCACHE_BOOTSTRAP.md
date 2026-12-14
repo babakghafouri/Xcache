@@ -15,21 +15,20 @@ Preserve upstream history, license (AGPL-3.0), copyright notices and existing fu
 
 No destructive cache operations by default. Never include credentials, full query strings, or actual customer IP addresses in this public repository. Retain existing upstream services and isolate observability from the cache data path.
 
-## Progress checklist (2026-12-10)
+## Progress checklist (2026-12-14)
 
 - [x] Bootstrap and targeted Rust telemetry CI (run 48407547689, commit 7614b95).
-- [x] Bounded line framing, record offsets, file identity and copytruncate witness helpers.
-- [ ] SHA-256 witness (727c83d): implemented; CI verification pending. Digest is not anonymization; identical replacement windows remain undetectable.
-- [x] Rust all-target baseline with isolated PostgreSQL and frontend lint/test/build (run 48719659138, commit 33e3b0f).
-- [ ] Backend baseline: restore passed in run 48727252460 after the security pin; build failed with CS0246. Restore four missing Logs service source files byte-for-byte from pinned upstream; build/test verification pending. Audit runtime/container versions before release.
-- [ ] Full integrated baseline and integration tests.
-- [ ] Operational ingestion, bounded queue, transactional PostgreSQL checkpoint, idempotency and retention.
-- [ ] Slice accounting and authenticated dashboard/API; object explorer; live flows and IPFIX/NAT.
+- [x] Bounded line framing, record offsets, file identity, copytruncate witness helpers, and SHA-256 checkpoint witness; verified by the passing infrastructure baseline.
+- [x] Rust all-target baseline with isolated PostgreSQL and frontend lint/test/build.
+- [x] Backend baseline restored and verified: 7,215 passed, 2 skipped in XCache baseline CI run 49176930276.
+- [x] Infrastructure push validation: Rust, backend, and frontend jobs all passed in run 49176930276.
+- [ ] Pull-request validation for infrastructure PR #2 (run 49226169295 was triggered; check its final result before treating the PR as validated).
+- [ ] Full end-to-end runtime integration and operational HTTP telemetry ingestion, bounded queue, transactional PostgreSQL checkpoint, idempotency, and retention.
+- [ ] Slice accounting and authenticated analytics dashboard/API; object explorer; live flows and IPFIX/NAT.
 - [ ] DNSTAP and DNS sync dry-run, validation and rollback.
 - [ ] Security, load tests, Compose documentation and verified GHCR manifest/digest.
 
-No production deployment or release readiness is implied by targeted CI.
-
+No production deployment or release readiness is implied by a green targeted CI run.
 
 ## Admin Console roadmap (2026-12-13)
 
@@ -46,9 +45,9 @@ User-requested workstreams A–F. This is a gap checklist, not a claim that the 
 
 ### Acceptance checklist
 
-- [ ] A1: document the distinction between mounted datasource, local cache instance and independently managed remote node; stable IDs, endpoint validation, heartbeat freshness and capability reporting.
-- [ ] A2: authenticated, read-only remote-node protocol design; secure enrollment, mTLS/credential rotation and explicit unknown/stale states. No plaintext secrets or real customer IPs in source control.
-- [ ] B1: per-mount total/free/used bytes, percent, inode availability, mount presence and read-only state; distinguish unsupported/permission-denied/stale from healthy.
+- [x] A1: documented the distinction between datasource, cache instance and remote node, with durable IDs, endpoint validation, heartbeat freshness and capability reporting in docs-site/content/cache-server-model.en.md (and Chinese translation).
+- [x] A2: documented the authenticated read-only protocol, one-time enrollment, mTLS, certificate rotation, SSRF controls and explicit unknown/stale states. Agent and registry implementation remain future work.
+- [ ] B1: filesystem total/free/used bytes and percentage are implemented in PR #2; inode availability, mount presence, read-only state and explicit unsupported/permission-denied/stale semantics remain to be implemented.
 - [ ] B2: measured I/O latency/throughput where supported; configurable thresholds, hysteresis/cooldown and deterministic tests for missing mounts, zero capacity and overflow.
 - [ ] C1: unified provider/service inventory with mapping/domain validation, sync freshness, game/depot counts and supported enable/disable controls.
 - [ ] C2: mock/contract tests for provider APIs, rate limits and credential redaction.
