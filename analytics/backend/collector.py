@@ -1,4 +1,4 @@
-"""Read-only health and queue diagnostics for the LanCache log collector."""
+"""Read-only health and queue diagnostics for the LANCache log collector."""
 import os
 import sqlite3
 import time
