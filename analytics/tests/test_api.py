@@ -162,3 +162,51 @@ def test_gaming_cdn_endpoint_groups_only_known_gaming_services_by_host(monkeypat
     assert result[0]["service"] == "Steam"
     assert result[0]["host"] == "cache.steamcontent.com"
     assert result[0]["byte_hit_ratio"] == 80
+
+
+def test_alert_settings_api_persists_validated_values(monkeypatch):
+    import backend.main as api
+
+    saved = []
+    monkeypatch.setattr(api, "_alert_store_ready", True)
+    monkeypatch.setattr(api, "_saved_alert_settings", None)
+    monkeypatch.setattr(api.alert_store, "save_settings", lambda values: saved.append(dict(values)))
+    result = api.put_alert_settings({
+        "thresholds": {"disk_warning_pct": 70, "disk_critical_pct": 90},
+        "resource_sustained_seconds": 25,
+    })
+    assert result["source"] == "database"
+    assert result["thresholds"]["disk_warning_pct"] == 70
+    assert result["thresholds"]["disk_critical_pct"] == 90
+    assert result["resource_sustained_seconds"] == 25
+    assert saved[0]["disk_warning_pct"] == 70
+    assert saved[0]["resource_sustained_seconds"] == 25
+
+
+def test_alert_settings_api_rejects_invalid_threshold_order(monkeypatch):
+    import backend.main as api
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(api, "_saved_alert_settings", None)
+    with pytest.raises(HTTPException) as error:
+        api.put_alert_settings({"thresholds": {"disk_warning_pct": 95, "disk_critical_pct": 90}})
+    assert error.value.status_code == 422
+
+
+def test_alert_settings_api_requires_persistent_store(monkeypatch):
+    import backend.main as api
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(api, "_alert_store_ready", False)
+    with pytest.raises(HTTPException) as error:
+        api.put_alert_settings({})
+    assert error.value.status_code == 503
+
+
+def test_alert_history_endpoint_bounds_and_returns_recent_transitions(monkeypatch):
+    import backend.main as api
+
+    monkeypatch.setattr(api, "_alert_store_ready", True)
+    monkeypatch.setattr(api.alert_store, "read_history", lambda limit: [{"alert_id": "disk", "transition": "opened"}])
+    result = api.alert_history(100)
+    assert result["items"][0]["transition"] == "opened"
