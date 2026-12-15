@@ -52,3 +52,33 @@ def test_missing_proc_file_is_not_reported_as_idle(tmp_path):
     sampler.read()
     assert not sampler.snapshot()["available"]
     assert sampler.snapshot()["error"] == "Host block device counters unavailable"
+
+
+def test_snapshot_expires_and_recovers_without_reusing_old_rates():
+    now = 10.0
+    sampler = StorageSampler(clock=lambda: now)
+    sampler.sample(parse_diskstats(row()), now, "first")
+    now = 11.0
+    sampler.sample(parse_diskstats(row(rsectors=100)), now, "second")
+    now = 16.0
+    assert sampler.snapshot()["available"]
+    assert sampler.snapshot()["current"]["read_bps"] == 5120
+    now = 16.001
+    stale = sampler.snapshot()
+    assert not stale["available"]
+    assert stale["error"] == "Host block device counters stale"
+    assert stale["current"] is None
+    assert stale["points"] == []
+    now = 17.0
+    sampler.sample(parse_diskstats(row(rsectors=200)), now, "recovery")
+    warming = sampler.snapshot()
+    assert warming["available"]
+    assert warming["current"] is None
+    assert warming["points"] == []
+    now = 18.0
+    sampler.sample(parse_diskstats(row(rsectors=204)), now, "fresh")
+    fresh = sampler.snapshot()
+    assert fresh["available"]
+    assert fresh["current"]["read_bps"] == 2048
+    assert fresh["current"]["timestamp"] == "fresh"
+    assert fresh["points"] == [fresh["current"]]
