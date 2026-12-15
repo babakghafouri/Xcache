@@ -34,8 +34,10 @@ def parse_diskstats(text):
 
 
 class StorageSampler:
-    def __init__(self, path="/host/proc/diskstats"):
+    def __init__(self, path="/host/proc/diskstats", clock=time.monotonic):
         self.path = Path(path)
+        self.clock = clock
+        self.observed_at = None
         self.lock = Lock()
         self.previous = {}
         self.history = {}
@@ -66,6 +68,7 @@ class StorageSampler:
                 self.default_device = max(counters, key=lambda n: counters[n][1][1] + counters[n][1][3], default="")
             self.previous = counters
             self.last_time = now
+            self.observed_at = self.clock()
             self.error = "" if counters else "No host block devices found"
 
     def read(self):
@@ -76,10 +79,11 @@ class StorageSampler:
                 self.previous = {}
                 self.history = {}
                 self.last_time = None
+                self.observed_at = None
                 self.default_device = ""
                 self.error = "Host block device counters unavailable"
             return
-        self.sample(counters, time.monotonic(), datetime.now(timezone.utc).isoformat())
+        self.sample(counters, self.clock(), datetime.now(timezone.utc).isoformat())
 
     async def run(self):
         while True:
@@ -90,10 +94,13 @@ class StorageSampler:
         with self.lock:
             selected = device or self.default_device
             points = list(self.history.get(selected, ()))
-            available = not self.error and selected in self.previous
+            stale = self.observed_at is not None and not 0 <= self.clock() - self.observed_at <= MAX_GAP_SECONDS
+            if stale:
+                points = []
+            available = not stale and not self.error and selected in self.previous
             return {
                 "available": available,
-                "error": self.error or ("" if available else "Selected block device unavailable"),
+                "error": self.error or ("Host block device counters stale" if stale else ("" if available else "Selected block device unavailable")),
                 "interval_seconds": INTERVAL_SECONDS,
                 "device": selected,
                 "devices": [
