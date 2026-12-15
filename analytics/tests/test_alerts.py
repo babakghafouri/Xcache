@@ -242,3 +242,12 @@ def test_host_resource_read_failure_is_reported_but_startup_wait_is_not():
     )
     assert unavailable["status"] == "warning"
     assert unavailable["alerts"][0]["id"] == "host_resources_unavailable"
+
+
+def test_cache_alert_uses_xcache_brand():
+    collector, cache, storage, resources = healthy_inputs()
+    cache = {"available": True, "used_pct": 96}
+    result = evaluate_alerts(collector, cache, storage, resources)
+    alert = next(item for item in result["alerts"] if item["id"] == "cache_disk_usage")
+    assert alert["title"] == "XCache filesystem is running low on free space"
+    assert alert["message"].startswith("XCache filesystem usage is 96.0%")

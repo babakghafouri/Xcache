@@ -260,7 +260,7 @@ async def lifespan(app):
             task.cancel()
         await asyncio.gather(*tasks,return_exceptions=True)
 
-app=FastAPI(title='LANCache Analytics',version='1.0.0',docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
+app=FastAPI(title='XCache Analytics',version='1.0.0',docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
 
 @app.get('/api/network')
 def network_stats(interface:str=Query('',max_length=128)):

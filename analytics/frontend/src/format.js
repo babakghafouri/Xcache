@@ -6,3 +6,6 @@ export const pct=n=>num(n)+'٪';
 export const date=v=>v?new Date(v).toLocaleString('fa-IR',{hour12:false}):'—';
 export const clock=v=>new Date(v).toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit',hour12:false});
 export const statuses=['HIT','MISS','BYPASS','EXPIRED','STALE','UPDATING','REVALIDATED','UNKNOWN'];
+
+// Display legacy alert labels without changing stored historical records.
+export const brandAlertText = value => typeof value === 'string' ? value.replace(/^LANCache filesystem\b/i, 'XCache filesystem') : value;

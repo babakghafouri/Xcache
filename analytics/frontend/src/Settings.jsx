@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {get,put} from './api';
-import {date} from './format';
+import {date,brandAlertText} from './format';
 import {Table} from './ui';
 
 const fields=[
@@ -79,7 +79,7 @@ export function Settings(){
       <section className="md-card" style={{marginTop:16}}>
         <header className="md-card-header"><h3 className="card-title">Alert history · last 100 transitions</h3></header>
         <div className="md-card-body">
-          {historyError?<p role="status" className="dash-note">{historyError}</p>:<Table headers={['Time','Alert','Transition','Severity','Details']} rows={history.map(item=>[date(item.observed_at),item.title||item.alert_id,item.transition,item.severity,item.message])}/>}
+          {historyError?<p role="status" className="dash-note">{historyError}</p>:<Table headers={['Time','Alert','Transition','Severity','Details']} rows={history.map(item=>[date(item.observed_at),brandAlertText(item.title)||item.alert_id,item.transition,item.severity,brandAlertText(item.message)])}/>}
           <p className="dash-note">History is retained for 180 days. Only state changes and severity changes are recorded; resolved alerts remain available for review.</p>
         </div>
       </section>

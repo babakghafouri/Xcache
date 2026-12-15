@@ -1,5 +1,5 @@
 import React,{createContext,useContext} from 'react';
-import { num, size, pct } from './format';
+import { num, size, pct, brandAlertText } from './format';
 import { Panel, Feedback, Table, useData } from './ui';
 import {RealtimeChart} from './RealtimeChart';
 import {useNetworkTelemetry,useResourcesTelemetry,useStorageTelemetry} from './Telemetry';
@@ -56,7 +56,7 @@ function CapacityMeter({label,data,loading,error}){
 function StorageCapacity({auto,refresh}){
  const state=useData('storage-capacity',{},refresh,true,auto?15000:0);
  const cache=useData('cache-capacity',{},refresh,true,auto?5000:0);
- return <DashCard title="Disk capacity" kind="dash-capacity"><CapacityMeter label="LANCache cache filesystem" data={cache.data} loading={cache.loading} error={cache.error}/><CapacityMeter label="ClickHouse filesystem" data={state.data} loading={state.loading} error={state.error}/><p className="dash-note">Filesystem usage includes all files on each mount, not only cache or database files. Do not sum shared filesystems.</p></DashCard>
+ return <DashCard title="Disk capacity" kind="dash-capacity"><CapacityMeter label="XCache filesystem" data={cache.data} loading={cache.loading} error={cache.error}/><CapacityMeter label="ClickHouse filesystem" data={state.data} loading={state.loading} error={state.error}/><p className="dash-note">Filesystem usage includes all files on each mount, not only cache or database files. Do not sum shared filesystems.</p></DashCard>
 }
 function ActiveAlerts({auto,refresh}){
  const state=useData('alerts',{},refresh,true,auto?10000:0),data=state.data||{},alerts=data.alerts||[];
@@ -67,7 +67,7 @@ function ActiveAlerts({auto,refresh}){
   {state.data&&alerts.length===0?<p className="alert-empty" role="status">No active alerts. Monitored values are within configured thresholds.</p>:null}
   {state.data&&alerts.length>0&&<div className="alert-list">{alerts.map(alert=><article className={'alert-row '+alert.severity} key={alert.id} role={alert.severity==='critical'?'alert':'status'}>
    <span className="alert-severity">{alert.severity.toUpperCase()}</span>
-   <div><strong>{alert.title}</strong><p>{alert.message}</p></div>
+   <div><strong>{brandAlertText(alert.title)}</strong><p>{brandAlertText(alert.message)}</p></div>
   </article>)}</div>}
   <p className="dash-note">CPU/RAM/swap require {data.resource_sustained_seconds||10}s continuously above threshold · disk and queue use current values · no external notifications.</p>
  </DashCard>;
@@ -164,7 +164,7 @@ export function Dashboard({kpi,services,geo,users,params,live,auto,poll,refresh,
  <DashCard key="countries" title="Top countries" extra={<button onClick={()=>onNavigate('geo')}>Geography</button>}><CountryRows state={geo}/></DashCard>
  <DashCard key="efficiency" title="Cache efficiency"><Feedback state={kpi}><div className="gauge-row"><Gauge label="BYTE HIT" value={k.byte_hit_ratio} color="var(--accent-tx)"/><Gauge label="REQUEST HIT" value={k.request_hit_ratio} color="var(--accent-rx)"/><Gauge label="OTHER BYTES" value={k.total_bytes?100*k.other_bytes/k.total_bytes:0} color="var(--accent-alt)"/></div><div className="dash-system-meta">Peak delivery {bps(k.peak_bps)} · {n(k.peak_bucket_seconds)}s buckets</div><div className="dash-status">● {n(k.requests)} recorded HTTP requests</div></Feedback></DashCard>
  <DashCard key="totals" title="Delivery totals"><Feedback state={kpi}><div className="dash-totals">{[['TOTAL',k.total_bytes],['HIT',k.hit_bytes],['MISS+',k.miss_bytes],['OTHER',k.other_bytes]].map(([label,v])=><div key={label}><small>{label}</small><strong>{b(v)}</strong></div>)}</div></Feedback></DashCard>
- <DashCard key="flow" title="Cache flow"><Feedback state={kpi}><div className="dash-flow"><div><small>Clients</small><strong>{n(k.unique_ips)}</strong></div><span aria-hidden="true">→</span><div className="flow-cache"><small>LANCache</small><strong>{b(k.total_bytes)}</strong></div><span aria-hidden="true">→</span><div><small>HIT / MISS+</small><strong>{pc(k.byte_hit_ratio)}</strong></div></div><p className="dash-note">Logical HTTP flow; not a measured network topology.</p></Feedback></DashCard>
+ <DashCard key="flow" title="Cache flow"><Feedback state={kpi}><div className="dash-flow"><div><small>Clients</small><strong>{n(k.unique_ips)}</strong></div><span aria-hidden="true">→</span><div className="flow-cache"><small>XCache</small><strong>{b(k.total_bytes)}</strong></div><span aria-hidden="true">→</span><div><small>HIT / MISS+</small><strong>{pc(k.byte_hit_ratio)}</strong></div></div><p className="dash-note">Logical HTTP flow; not a measured network topology.</p></Feedback></DashCard>
  <DashCard key="apps" title="Apps Usage" extra={<button onClick={()=>onNavigate('apps')}>Open apps</button>}><AppSummary state={services} total={k.total_bytes||0} onNavigate={onNavigate}/></DashCard>
  </DashboardLayout></CacheTrafficProvider>
 }

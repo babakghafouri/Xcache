@@ -284,7 +284,7 @@ def evaluate_alerts(
     )
 
     for data, label, alert_id in (
-        (cache_capacity, "LANCache filesystem", "cache_disk_usage"),
+        (cache_capacity, "XCache filesystem", "cache_disk_usage"),
         (storage_capacity, "ClickHouse filesystem", "clickhouse_disk_usage"),
     ):
         if not data.get("available"):

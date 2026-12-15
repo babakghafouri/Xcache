@@ -19,7 +19,7 @@ export function GamingCDN({params,refresh,poll}) {
         <h2 className="card-title">Gaming CDN inventory</h2>
         <span className="md-count">{rows.length} host mappings</span>
       </div>
-      <span className="md-range-note">Observed from LANCache access logs</span>
+      <span className="md-range-note">Observed from XCache access logs</span>
     </header>
     <div className="md-card-body">
       <div className="tool-cards">

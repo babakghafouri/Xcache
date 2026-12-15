@@ -28,6 +28,7 @@ try {
  let collectorPayload={available:true,status:'healthy',heartbeat_age_seconds:1,heartbeat_max_age_seconds:90,state_db_available:true,queue_rows:12,queue_limit_rows:200000,queue_utilization_pct:0.006,replay:{enabled:false,state:'disabled',target_bytes:null,offset_bytes:null,remaining_bytes:null,progress_pct:null,queue_drained:null},warnings:[]};
  await page.route(/\/api\/collector(?:\?|$)/,route=>route.fulfill({json:collectorPayload}));
  await page.route(/\/api\/alerts(?:\?|$)/,route=>route.fulfill({json:{generated_at:'2026-12-13T04:00:00Z',status:'warning',active_count:1,critical_count:0,warning_count:1,thresholds:{disk_warning_pct:85,disk_critical_pct:95,queue_warning_pct:80,queue_critical_pct:95,cpu_warning_pct:85,cpu_critical_pct:95,ram_warning_pct:85,ram_critical_pct:95,swap_warning_pct:85,swap_critical_pct:95},resource_sustained_seconds:13,alerts:[{id:'cpu_utilization',severity:'warning',title:'Host CPU utilization is high',message:'Host CPU utilization is 87.0% and remained at or above 85% for at least 13s.',metric:'percent',value:87,threshold:85,observed_for_seconds:14,required_seconds:13}]}}));
+ await page.route(/\/api\/alerts\/history(?:\?|$)/,route=>route.fulfill({json:{items:[{observed_at:'2026-12-13T04:00:00Z',alert_id:'cache_disk_usage',transition:'opened',severity:'warning',title:'LANCache filesystem is running low on free space',message:'LANCache filesystem usage is 90.0% (warning 85%, critical 95%).'}]}}));
  await page.goto(base);
  await page.locator('.dash-network canvas').waitFor();
  await page.getByRole('heading',{name:'Collector pipeline',exact:true}).waitFor();
@@ -74,8 +75,9 @@ try {
  const rafDelta=await page.evaluate(start=>window.__xcacheRafCount-start,rafStart);
  assert.ok(rafDelta>10&&rafDelta<180,'visible charts should use one shared animation loop; observed '+rafDelta+' RAF registrations in 1s');
  assert.equal(await page.locator('.gauge-arc-svg').count(),6);
- await page.getByRole('meter',{name:'LANCache cache filesystem used'}).waitFor();
- assert.equal(await page.getByRole('meter',{name:'LANCache cache filesystem used'}).getAttribute('aria-valuenow'),'80');
+ await page.getByRole('meter',{name:'XCache filesystem used'}).waitFor();
+ assert.equal(await page.getByRole('meter',{name:'XCache filesystem used'}).getAttribute('aria-valuenow'),'80');
+ await page.locator('.flow-cache').getByText('XCache',{exact:true}).waitFor();
  const cards=()=>page.locator('.layout-item').evaluateAll(nodes=>nodes.map(n=>n.dataset.card));
  assert.deepEqual((await cards()).slice(0,5),['network','traffic','delivery','storage','capacity']);
  assert.equal(await page.locator('[data-card="details"]').count(),0);
@@ -110,6 +112,7 @@ try {
  await go('Apps Usage');
  await page.locator('.au-tile').filter({hasText:'Steam'}).waitFor();
  await page.locator('.au-tile-spark').waitFor();
+ await page.getByText('Apps are identified from XCache cache IDs and host names.',{exact:false}).waitFor();
  assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
  assert.equal(await page.locator('.md-table tbody tr').count(),1);
  await page.waitForFunction(()=>{const img=document.querySelector('.au-tile img');return img?.complete&&img.naturalWidth>0});
@@ -131,9 +134,13 @@ try {
  await go('Gaming CDN');
  await page.getByRole('heading',{name:'Gaming CDN inventory',exact:true}).waitFor();
  await page.getByText('cache.steamcontent.com',{exact:true}).waitFor();
+ await page.getByText('Observed from XCache access logs',{exact:true}).waitFor();
  await go('Alert settings');
  await page.getByRole('heading',{name:'Alert settings',exact:true}).waitFor();
  await page.getByRole('heading',{name:'Alert history · last 100 transitions',exact:true}).waitFor();
+ await page.getByText('XCache filesystem is running low on free space',{exact:true}).waitFor();
+ await page.getByText('XCache filesystem usage is 90.0% (warning 85%, critical 95%).',{exact:true}).waitFor();
+ assert.equal(await page.getByText(/LANCache filesystem/i).count(),0);
  await page.getByRole('button',{name:'Toggle theme'}).click();
  await page.setViewportSize({width:390,height:844});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
