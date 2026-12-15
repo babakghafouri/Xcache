@@ -29,7 +29,8 @@ def preferred(counters):
     return max(physical or names or list(counters),key=lambda n:sum(counters[n]),default='')
 
 class NetworkSampler:
-    def __init__(self,path=None):
+    def __init__(self,path=None,clock=None):
+        self.clock=clock or time.monotonic
         self.path=path or os.getenv('HOST_NET_DEV_PATH','/host/proc/1/net/dev')
         self.lock=Lock()
         self.previous={}
@@ -39,6 +40,9 @@ class NetworkSampler:
     def sample(self,counters,now,stamp):
         with self.lock:
             elapsed=now-self.last_time if self.last_time is not None else 0
+            if elapsed>5 or elapsed<0:
+                self.previous={}
+                self.history={}
             for name in list(self.history):
                 if name not in counters:
                     del self.history[name]
@@ -58,7 +62,7 @@ class NetworkSampler:
         try:
             with open(self.path,encoding='ascii') as f:
                 counters=parse_netdev(f.read())
-            self.sample(counters,time.monotonic(),datetime.now(timezone.utc).isoformat())
+            self.sample(counters,self.clock(),datetime.now(timezone.utc).isoformat())
         except (OSError,UnicodeError):
             with self.lock:
                 self.error='Host interface counters unavailable'
@@ -71,6 +75,9 @@ class NetworkSampler:
             await asyncio.sleep(1)
     def snapshot(self,interface=''):
         with self.lock:
+            if self.last_time is not None and self.clock()-self.last_time>5:
+                return {'available':False,'error':'Host interface counters stale','interfaces':[],
+                        'interface':'','sample_seconds':1,'points':[]}
             selected=interface if interface in self.previous else preferred(self.previous)
             return {'available':not self.error,'error':self.error,'interfaces':sorted(self.previous),
                     'interface':selected,'sample_seconds':1,
