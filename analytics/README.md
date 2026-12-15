@@ -234,6 +234,13 @@ RAID/device-mapper layer can count the same operation. Use the exact block
 device identified for the filesystem on your host; the chart does not infer a
 cache or ClickHouse volume from the device name. A missing device or counter
 reset is shown as unavailable or warming up, not as zero activity.
+A sample remains valid through exactly five seconds after observation (monotonic
+clock). Beyond five seconds the API reports stale counters as unavailable and
+returns neither a current rate nor history points. After a sampling gap, the
+first observation establishes a new baseline (warming up, no rate); the next
+valid observation yields fresh rates. A missing device is handled separately.
+These are API semantics covered by deterministic unit tests, not evidence of
+live host performance.
 See the [Linux disk statistics fields](https://docs.kernel.org/admin-guide/iostats.html).
 No Docker socket or cache/database data mount is used for these metrics.
 
