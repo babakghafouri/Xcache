@@ -436,6 +436,11 @@ public class UnifiedOperationTracker : IUnifiedOperationTracker
         var keptForNextStep = false;
         lock (operation)
         {
+            if (operation.RemovalCommitStarted)
+            {
+                return OperationCancelResult.AlreadyFinished;
+            }
+
             if (operation.CompletedFlag != 0 || operation.Status.IsTerminal() || IsJoined(operationId))
             {
                 // An operation that is no step of a multi-step run has nothing after it to stop,
@@ -848,6 +853,26 @@ public class UnifiedOperationTracker : IUnifiedOperationTracker
         lock (operation)
         {
             operation.WorkCommitted = true;
+        }
+    }
+
+    public bool TryBeginRemovalCommit(Guid operationId)
+    {
+        if (!_operations.TryGetValue(operationId, out var operation)) return false;
+        lock (operation)
+        {
+            if (operation.CompletedFlag != 0 || operation.Status.IsTerminal()
+                || operation.Canceled || operation.Status == OperationStatus.Canceling
+                || operation.RemovalCommitStarted)
+            {
+                return false;
+            }
+
+            // The same lock is used by CancelOperation. Exactly one wins: cancellation before
+            // this point aborts the transaction; after this point the commit owns the outcome.
+            operation.RemovalCommitStarted = true;
+            operation.WorkCommitted = true;
+            return true;
         }
     }
 
