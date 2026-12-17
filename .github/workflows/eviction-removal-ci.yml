@@ -3,7 +3,7 @@ on:
   push:
     branches: [fix/eviction-removal-transaction-cancellation]
   pull_request:
-    branches: [feature/xcache-infrastructure-v1, main]
+    branches: [feature/xcache-analytics-mikrodash]
   workflow_dispatch:
 permissions:
   contents: read
