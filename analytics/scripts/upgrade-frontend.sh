@@ -72,10 +72,52 @@ verify_frontend() {
   status="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$base/api/kpi")"
   [[ "$status" == "401" ]] || { echo "Expected unauthenticated API request to return 401; received $status." >&2; return 1; }
   curl -fsS --max-time 15 --netrc-file "$auth" "$base/" | grep -q 'id="root"'
-  for endpoint in network resources storage-io; do
-    curl -fsS --max-time 15 --netrc-file "$auth" "$base/api/$endpoint" | python3 -c 'import json,sys; json.load(sys.stdin)'
+  # Verify the full dashboard API contract, not just container health.
+  # In particular, prevent a frontend-only upgrade into a mixed-version 404 state.
+  local body
+  body="$(mktemp)"
+  for endpoint in network resources storage-io collector alerts settings/alerts 'alerts/history?limit=100' 'cdns?period=15m'; do
+    if ! status="$(curl -sS --max-time 30 --netrc-file "$auth" -o "$body" -w '%{http_code}' "$base/api/$endpoint")"; then
+      rm -f "$body"
+      echo "API transport failure: $endpoint" >&2
+      return 1
+    fi
+    if [[ "$status" != "200" ]]; then
+      rm -f "$body"
+      echo "API $endpoint returned HTTP $status; aborting frontend-only update." >&2
+      if [[ "$status" == "404" ]]; then
+        echo "Check the running backend revision and proxy route; deploy a matched backend/frontend release on a test clone." >&2
+      fi
+      return 1
+    fi
+    if ! python3 - "$endpoint" "$body" <<'PY'
+import json
+import sys
+endpoint, path = sys.argv[1:]
+with open(path, encoding="utf-8") as response:
+    payload = json.load(response)
+required = {
+    "collector": {"available"},
+    "alerts": {"status", "alerts"},
+    "settings/alerts": {"thresholds", "source"},
+    "alerts/history?limit=100": {"items"},
+}
+if endpoint == "cdns?period=15m":
+    if not isinstance(payload, list):
+        sys.exit("Unexpected CDN response shape")
+elif not isinstance(payload, dict) or not required.get(endpoint, set()).issubset(payload):
+    sys.exit("Unexpected API response shape")
+if endpoint == "alerts/history?limit=100" and not isinstance(payload["items"], list):
+    sys.exit("Unexpected alert history response shape")
+PY
+    then
+      rm -f "$body"
+      echo "API contract failure: $endpoint" >&2
+      return 1
+    fi
     printf 'PASS API %s\n' "$endpoint"
   done
+  rm -f "$body"
 }
 
 assert_protected_healthy
