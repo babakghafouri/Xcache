@@ -253,7 +253,7 @@ public interface IUnifiedOperationTracker
     /// Returns false when cancellation won first; once true, cancellation is too late to report
     /// this removal as canceled, and the worker must finish the commit and reconciliation tail.
     /// </summary>
-    bool TryBeginRemovalCommit(Guid operationId);
+    Task<bool> CommitRemovalAsync(Guid operationId, Func<Task> commit);
 
     /// <summary>
     /// Ends the repair <see cref="BeginRepair"/> started and sends the row: a null
