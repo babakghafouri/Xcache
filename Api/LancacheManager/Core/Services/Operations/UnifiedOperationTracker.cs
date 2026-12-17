@@ -863,19 +863,26 @@ public class UnifiedOperationTracker : IUnifiedOperationTracker
         Task commitTask;
         lock (operation)
         {
-            if (operation.CompletedFlag != 0 || operation.Status.IsTerminal()
-                || operation.Canceled || operation.Status == OperationStatus.Canceling
-                || operation.RemovalCommitStarted)
+            if (operation.CompletedFlag != 0 || operation.Status.IsTerminal())
             {
                 return false;
             }
 
-            // Invoke CommitAsync while holding the same lock used by CancelOperation. This
-            // closes the gap between claiming the boundary and actually starting the DB commit.
-            // Cancellation either wins before this callback (rollback) or arrives after commit
-            // has been initiated (the commit owns the outcome).
-            operation.RemovalCommitStarted = true;
-            operation.WorkCommitted = true;
+            if (!operation.RemovalCommitStarted)
+            {
+                if (operation.Canceled || operation.Status == OperationStatus.Canceling)
+                {
+                    return false;
+                }
+
+                // Invoke the first CommitAsync while holding the same lock used by CancelOperation.
+                // Cancellation either wins before this callback (rollback) or arrives after commit
+                // has been initiated (the commit owns the outcome). A retry strategy may invoke this
+                // method again after a transient commit failure; once claimed, retries keep that claim.
+                operation.RemovalCommitStarted = true;
+                operation.WorkCommitted = true;
+            }
+
             commitTask = commit();
         }
 
