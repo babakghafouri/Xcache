@@ -856,9 +856,11 @@ public class UnifiedOperationTracker : IUnifiedOperationTracker
         }
     }
 
-    public bool TryBeginRemovalCommit(Guid operationId)
+    public async Task<bool> CommitRemovalAsync(Guid operationId, Func<Task> commit)
     {
         if (!_operations.TryGetValue(operationId, out var operation)) return false;
+
+        Task commitTask;
         lock (operation)
         {
             if (operation.CompletedFlag != 0 || operation.Status.IsTerminal()
@@ -868,12 +870,17 @@ public class UnifiedOperationTracker : IUnifiedOperationTracker
                 return false;
             }
 
-            // The same lock is used by CancelOperation. Exactly one wins: cancellation before
-            // this point aborts the transaction; after this point the commit owns the outcome.
+            // Invoke CommitAsync while holding the same lock used by CancelOperation. This
+            // closes the gap between claiming the boundary and actually starting the DB commit.
+            // Cancellation either wins before this callback (rollback) or arrives after commit
+            // has been initiated (the commit owns the outcome).
             operation.RemovalCommitStarted = true;
             operation.WorkCommitted = true;
-            return true;
+            commitTask = commit();
         }
+
+        await commitTask.ConfigureAwait(false);
+        return true;
     }
 
     public void EndRepair(Guid operationId, string? error)
