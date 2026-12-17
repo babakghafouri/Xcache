@@ -2465,15 +2465,16 @@ public class CacheReconciliationService : ScopedScheduledBackgroundService
                             .Where(d => d.IsEvicted)
                             .ExecuteDeleteAsync(stoppingToken);
 
-                        // Marked before the commit is sent: a force stop after this line lets the commit and the
-                        // tail finish, and one that came first canceled the token, so the check rolls back.
-                        if (redoSources is null)
+                        // Claim the transaction commit boundary under the same operation lock used by
+                        // CancelOperation. If cancellation won first, the transaction is rolled back;
+                        // once this succeeds, a later cancel cannot label committed deletes as canceled.
+                        if (redoSources is null && !_operationTracker.TryBeginRemovalCommit(operationId))
                         {
-                            _operationTracker.MarkWorkCommitted(operationId);
+                            throw new OperationCanceledException(stoppingToken);
                         }
-                        stoppingToken.ThrowIfCancellationRequested();
 
-                        // No token: a cancel while the commit's answer is out cannot tell whether the rows are gone.
+                        // Commit is deliberately not cancellable after the atomic boundary: provider
+                        // cancellation can leave the commit outcome ambiguous.
                         await transaction.CommitAsync(CancellationToken.None);
                     }
                     catch
@@ -2638,14 +2639,13 @@ public class CacheReconciliationService : ScopedScheduledBackgroundService
                             .Where(depot => evictedDepotIds.Contains(depot.Id))
                             .ExecuteDeleteAsync(stoppingToken);
 
-                        // Marked before the commit is sent, as in the bulk branch above.
-                        if (redoSources is null)
+                        // Share the bulk path's atomic cancellation/commit boundary.
+                        if (redoSources is null && !_operationTracker.TryBeginRemovalCommit(operationId))
                         {
-                            _operationTracker.MarkWorkCommitted(operationId);
+                            throw new OperationCanceledException(stoppingToken);
                         }
-                        stoppingToken.ThrowIfCancellationRequested();
 
-                        // No token: a cancel while the commit's answer is out cannot tell whether the rows are gone.
+                        // Commit is deliberately not cancellable after the atomic boundary.
                         await transaction.CommitAsync(CancellationToken.None);
                     }
                     catch
