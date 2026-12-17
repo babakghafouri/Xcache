@@ -84,6 +84,10 @@ public class OperationInfo
     [System.Text.Json.Serialization.JsonIgnore]
     public bool WorkCommitted { get; internal set; }
 
+    /// <summary>True once an eviction-removal worker atomically wins the commit boundary against cancellation.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool RemovalCommitStarted { get; internal set; }
+
     /// <summary>Revision of the last row sent for this operation.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public long Revision { get; set; }
