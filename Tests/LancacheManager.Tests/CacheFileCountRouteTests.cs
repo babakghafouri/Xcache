@@ -736,6 +736,9 @@ public sealed class CacheFileCountRouteTests
 
         public void MarkWorkCommitted(Guid operationId) => inner.MarkWorkCommitted(operationId);
 
+        public Task<bool> CommitRemovalAsync(Guid operationId, Func<Task> commit) =>
+            inner.CommitRemovalAsync(operationId, commit);
+
         public void EndRepair(Guid operationId, string? error) => inner.EndRepair(operationId, error);
 
         public void SetWarning(Guid operationId, RunWarning warning) => inner.SetWarning(operationId, warning);

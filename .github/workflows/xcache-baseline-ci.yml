@@ -1,7 +1,7 @@
 name: XCache baseline CI
 on:
   push:
-    branches: [feature/xcache-infrastructure-v1, main]
+    branches: [feature/xcache-infrastructure-v1, feature/xcache-analytics-mikrodash, main]
   pull_request:
     branches: [feature/xcache-infrastructure-v1, main]
   workflow_dispatch:
