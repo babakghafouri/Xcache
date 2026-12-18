@@ -32,6 +32,8 @@ try {
  await page.goto(base);
  await page.locator('.dash-network canvas').waitFor();
  await page.getByRole('heading',{name:'Collector pipeline',exact:true}).waitFor();
+ await page.getByText('LAST REQUEST IN SELECTED RANGE',{exact:true}).waitFor();
+ assert.notEqual(await page.locator('.xcc-summary-last strong').textContent(),'No recorded requests');
  await page.getByText('Queue depth',{exact:true}).waitFor();
  await page.getByRole('heading',{name:'Active alerts',exact:true}).waitFor();
  await page.locator('.dash-alerts .alert-row.warning').getByText('Host CPU utilization is high').waitFor();
