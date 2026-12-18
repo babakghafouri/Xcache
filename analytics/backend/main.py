@@ -357,7 +357,7 @@ def health():
 def kpi(period:str='24h',start:datetime|None=None,end:datetime|None=None):
     w,p,a,b,s=conditions(period,start,end); step=bucket(s,True)
     p['step']=step
-    r=query(f'SELECT {METRICS}, uniqExact(client_ip) AS unique_ips FROM {BASE} WHERE {w}',p)[0]
+    r=query(f'SELECT {METRICS}, uniqExact(client_ip) AS unique_ips, max(ts) AS last_request_at FROM {BASE} WHERE {w}',p)[0]
     peak=query(f'''SELECT max(rate) AS peak_bps FROM (SELECT intDiv(toUnixTimestamp(ts),{{step:UInt32}}) AS t,
         sum(bytes)*8.0/{{step:UInt32}} AS rate FROM {BASE} WHERE {w} GROUP BY t)''',p)[0]
     return {**r,**peak,'peak_bucket_seconds':step,'start':a,'end':b}
