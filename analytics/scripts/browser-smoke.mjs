@@ -207,6 +207,18 @@ try {
  const idleRafDelta=await page.evaluate(start=>window.__xcacheRafCount-start,idleRafStart);
  assert.ok(idleRafDelta<10,'live chart animation must stop after leaving the dashboard; observed '+idleRafDelta+' RAF registrations in 500ms');
  await page.locator('.au-tile').waitFor();
+ await go('30-day report');
+ await page.getByRole('heading',{name:'Network cache performance',exact:true}).waitFor();
+ await page.getByText('Served from cache',{exact:true}).waitFor();
+ await page.getByText('Service performance',{exact:true}).waitFor();
+ await page.getByText('Top subscriber networks',{exact:true}).waitFor();
+ await page.evaluate(()=>{window.__xcachePrintCalled=false;window.print=()=>{window.__xcachePrintCalled=true}});
+ await page.getByRole('button',{name:'Print / Save PDF',exact:true}).click();
+ assert.equal(await page.evaluate(()=>window.__xcachePrintCalled),true,'report export should open the browser print dialog');
+ await page.emulateMedia({media:'print'});
+ assert.equal(await page.locator('.md-topbar').evaluate(el=>getComputedStyle(el).display),'none','print layout must hide dashboard navigation');
+ assert.equal(await page.locator('.report-print-button').evaluate(el=>getComputedStyle(el).display),'none','print layout must hide print controls');
+ await page.emulateMedia({media:'screen'});
 
  // Simulate an outer reverse proxy that blocks the telemetry WebSocket while REST remains available.
  const fallbackPage=await ctx.newPage(),fallbackErrors=[];
@@ -224,5 +236,5 @@ try {
  await fallbackPage.close();
 
  assert.deepEqual(errors,[]);
- console.log('PASS: Chromium dashboard, Apps Usage, clients, geography, live WebSocket, REST telemetry fallback, search, categories, sessions, theme, mobile and navigation.');
+ console.log('PASS: Chromium dashboard, Apps Usage, 30-day PDF-ready report, clients, geography, live WebSocket, REST telemetry fallback, search, categories, sessions, theme, mobile and navigation.');
 }finally{await browser.close()}
