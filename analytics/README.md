@@ -178,6 +178,8 @@ Smoke test با پروژه Compose جدا، پوشه موقت، رمزهای ت�
 - https://dev.maxmind.com/geoip/geolite2-free-geolocation-data/
 
 ## XCache integration
+
+The dashboard includes a 30-day management report at **30-day report**. It reuses existing ClickHouse aggregates for overall cache delivery, HIT ratio, HTTP requests, services and observed subscriber networks. **Print / Save PDF** opens the browser print dialog; select **Save as PDF** in Chrome. The report distinguishes logged HIT response bytes from a monetary saving estimate and does not include HTTPS passthrough or in-progress downloads. The overview also displays the last request within the selected time range.
 This optional stack lives in `analytics/` in lancache-manager. Run all setup and compose commands from that directory. It does not replace the existing manager or its PostgreSQL database. The default dashboard port is 8088 (loopback only). UI inspiration: [MikroDash](https://github.com/SecOps-7/MikroDash), MIT, design reference commit a9665138a0410cd45647613e7d55530097c4f0df. See UX.md. The upstream manager and analytics are independently deployed; no shared authentication or single-sign-on is implied.
 
 ## ورود کنترل‌شده تاریخچه فایل جاری (اختیاری)
