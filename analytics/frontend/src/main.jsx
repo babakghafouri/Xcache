@@ -11,6 +11,7 @@ import '@fontsource/orbitron/700.css';
 import './style.css';
 import './mikrodash.css';
 import './dashboard.css';
+import './reports.css';
 import {Topbar,pages} from './Shell';
 import {Input,useData} from './ui';
 import {TelemetryProvider} from './Telemetry';
@@ -22,6 +23,7 @@ const Users=lazy(()=>import('./Users').then(m=>({default:m.Users})));
 const Live=lazy(()=>import('./Live').then(m=>({default:m.Live})));
 const Collector=lazy(()=>import('./Collector').then(m=>({default:m.Collector})));
 const Settings=lazy(()=>import('./Settings').then(m=>({default:m.Settings})));
+const Reports=lazy(()=>import('./Reports').then(m=>({default:m.Reports})));
 const periods=[['15m','15 minutes'],['1h','Last hour'],['24h','24 hours'],['7d','7 days'],['30d','30 days'],['custom','Custom']];
 const localInput=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
 function App(){
@@ -45,6 +47,7 @@ function App(){
  {tab==='live'&&<Live services={names}/>}
  {tab==='collector'&&<Collector refresh={refresh} poll={auto?5000:0}/>}
  {tab==='settings'&&<Settings/>}
+ {tab==='reports'&&<Reports refresh={refresh}/>}
  </Suspense>
  <footer className="md-foot">HTTP response bytes and completion-time rates; not physical link utilization or HTTPS passthrough. <span lang="fa" dir="rtl">آمار بر اساس پاسخ‌های ثبت‌شده در لاگ کش است.</span></footer></main></div>
 }
