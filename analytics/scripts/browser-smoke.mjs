@@ -88,14 +88,14 @@ try {
  await page.waitForFunction(()=>!JSON.parse(localStorage.getItem('xcache-dashboard-layout-v1')||'[]').some(item=>item.id==='details'));
  await page.getByRole('button',{name:'Customize dashboard'}).click();
  await page.getByRole('button',{name:'Drag Disk capacity'}).dragTo(page.locator('[data-card="network"]'));
- assert.equal((await cards())[0],'capacity');
+ assert.equal((await cards())[1],'capacity');
  await page.getByRole('combobox',{name:'Width Disk capacity'}).selectOption('6');
  await page.getByRole('button',{name:'Hide Cache flow'}).click();
  assert.ok(!(await cards()).includes('flow'));
  await page.getByRole('button',{name:'Done',exact:true}).click();
  await page.reload();
  await page.locator('[data-card="capacity"]').waitFor();
- assert.equal((await cards())[0],'capacity');
+ assert.equal((await cards())[1],'capacity');
  assert.equal(await page.locator('[data-card="capacity"]').getAttribute('data-span'),'6');
  assert.ok(!(await cards()).includes('flow'));
  await page.getByRole('button',{name:'Customize dashboard'}).click();
@@ -103,7 +103,7 @@ try {
  assert.ok((await cards()).includes('flow'));
  await page.getByRole('button',{name:'Reset layout'}).click();
  await page.getByRole('button',{name:'Done',exact:true}).click();
- assert.equal((await cards())[0],'network');
+ assert.equal((await cards())[1],'network');
  await shot('dashboard-light');
  await page.getByRole('button',{name:'Toggle theme'}).click();
  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
