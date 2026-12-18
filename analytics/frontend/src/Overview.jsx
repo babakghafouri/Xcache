@@ -16,6 +16,11 @@ const b=v=>scaled(v,['B','KB','MB','GB','TB','PB']),bps=v=>scaled(v,['bps','Kbps
 const pc=v=>v==null?'—':n(v)+'%';
 const clamp=v=>Math.max(0,Math.min(100,v||0));
 function DashCard({title,extra,children,kind=''}){return <section className={'md-card dash-card '+kind}><header className="md-card-header"><h2 className="card-title">{title}</h2>{extra}</header><div className="md-card-body">{children}</div></section>}
+function XCCSummary({kpi,auto}){
+ const k=kpi.data||{};
+ const items=[['SERVED FROM CACHE',b(k.hit_bytes)],['MISS+ / UPSTREAM',b(k.miss_bytes)],['BYTE HIT RATIO',pc(k.byte_hit_ratio)],['HTTP REQUESTS',n(k.requests)],['TOTAL DELIVERED',b(k.total_bytes)]];
+ return <section className="md-card xcc-summary"><header className="xcc-summary-head"><div><span className="xcc-eyebrow">CACHE OPERATIONS / XCC STYLE</span><h2>Overview</h2></div><span className={'xcc-live'+(auto?' is-live':' is-paused')}>{auto?'LIVE':'PAUSED'}</span></header><div className="xcc-summary-grid">{items.map(([label,value])=><div className="xcc-summary-item" key={label}><small>{label}</small><strong>{value}</strong></div>)}</div></section>;
+}
 function BarLine({label,value,total,color}){return <div className="proto-bar-row"><span className="proto-label">{label}</span><span className="proto-track"><span className="proto-fill" style={{width:clamp(total?100*value/total:0)+'%',background:color}}/></span><span className="dash-num">{n(value)}</span></div>}
 function Gauge({label,value,color}){const lit=Math.round(clamp(value)*28/100);return <div className="gauge-arc-wrap"><svg className="gauge-arc-svg" viewBox="0 0 100 59" role="img" aria-label={label+' '+pc(value)}>{Array.from({length:28},(_,i)=>{const a=180+(i+.5)*180/28,r=a*Math.PI/180;return <rect key={i} x={50+38*Math.cos(r)-1.6} y={45+38*Math.sin(r)-5} width="3.2" height="10" rx=".5" transform={'rotate('+(a+90)+' '+(50+38*Math.cos(r))+' '+(45+38*Math.sin(r))+')'} fill={i<lit?color:'var(--border)'} opacity={i<lit?1:.24}/>})}<text x="50" y="45" className="gauge-arc-pct">{pc(value)}</text><text x="50" y="54" className="gauge-arc-lbl">{label}</text></svg></div>}
 function CountryRows({state}){const groups=new Map();for(const r of state.data||[])groups.set(r.country,(groups.get(r.country)||0)+r.total_bytes);const rows=[...groups].sort((a,b)=>b[1]-a[1]);const max=rows[0]?.[1]||1;return <Feedback state={state}><div className="country-grid">{rows.slice(0,12).map(([country,total])=><div className="country-tile" key={country}><span>{country||'Unknown'}</span><strong>{b(total)}</strong><span className="proto-track"><span className="proto-fill" style={{width:100*total/max+'%',background:'var(--accent-rx)'}}/></span></div>)}</div><p className="dash-note">Top 100 location/ASN groups, aggregated by country. Unknown includes unavailable GeoIP.</p></Feedback>}
@@ -152,6 +157,7 @@ export function Dashboard({kpi,services,geo,users,params,live,auto,poll,refresh,
  const k=kpi.data||{};
  const requests=k.requests,other=requests==null?null:Math.max(0,requests-k.hit_requests-k.miss_requests);
  return <CacheTrafficProvider params={params} poll={poll} refresh={refresh}><DashboardLayout>
+ <XCCSummary key="summary" kpi={kpi} auto={auto}/>
  <NetworkChart key="network"/>
  <CacheTrafficChart key="traffic" live={live}/>
  <DeliveryRate key="delivery"/>

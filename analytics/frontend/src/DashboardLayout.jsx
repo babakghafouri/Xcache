@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from 'react';
 const KEY='xcache-dashboard-layout-v1';
 const specs=[
- ['network','Network traffic',12],['traffic','Cache traffic',10],['delivery','Delivery rate',2],
+ ['summary','XCC overview metrics',12],['network','Network traffic',12],['traffic','Cache traffic',10],['delivery','Delivery rate',2],
  ['storage','Storage I/O',8],['capacity','Disk capacity',4],['collector','Collector pipeline',4],
  ['alerts','Active alerts',4],
  ['requests','HTTP requests',4],['resources','System resources',4],['countries','Top countries',4],
@@ -17,7 +17,8 @@ export function normalizeLayout(value){
   if(!item||!known.has(item.id)||seen.has(item.id))continue;
   seen.add(item.id);out.push({id:item.id,span:widths.includes(item.span)?item.span:known.get(item.id).span,hidden:item.hidden===true});
  }
- return [...out,...base.filter(x=>!seen.has(x.id))];
+ const missing=base.filter(x=>!seen.has(x.id));
+ return seen.has('summary') ? [...out,...missing] : [base.find(x=>x.id==='summary'),...out,...missing.filter(x=>x.id!=='summary')];
 }
 function load(){try{return normalizeLayout(JSON.parse(localStorage.getItem(KEY)))}catch{return defaults()}}
 export function DashboardLayout({children}){
