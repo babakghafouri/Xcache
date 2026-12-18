@@ -79,7 +79,7 @@ try {
  assert.equal(await page.getByRole('meter',{name:'XCache filesystem used'}).getAttribute('aria-valuenow'),'80');
  await page.locator('.flow-cache').getByText('XCache',{exact:true}).waitFor();
  const cards=()=>page.locator('.layout-item').evaluateAll(nodes=>nodes.map(n=>n.dataset.card));
- assert.deepEqual((await cards()).slice(0,5),['network','traffic','delivery','storage','capacity']);
+ assert.deepEqual((await cards()).slice(0,6),['summary','network','traffic','delivery','storage','capacity']);
  assert.equal(await page.locator('[data-card="details"]').count(),0);
  await page.evaluate(()=>{const key='xcache-dashboard-layout-v1';const saved=JSON.parse(localStorage.getItem(key)||'[]');localStorage.setItem(key,JSON.stringify([...saved,{id:'details',span:12,hidden:false}]))});
  await page.reload();
