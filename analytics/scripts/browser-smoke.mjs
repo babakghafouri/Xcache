@@ -87,7 +87,8 @@ try {
  assert.equal(await page.locator('[data-card="details"]').count(),0);
  await page.waitForFunction(()=>!JSON.parse(localStorage.getItem('xcache-dashboard-layout-v1')||'[]').some(item=>item.id==='details'));
  await page.getByRole('button',{name:'Customize dashboard'}).click();
- await page.getByRole('button',{name:'Drag Disk capacity'}).dragTo(page.locator('[data-card="network"]'));
+ const moveCapacityEarlier=page.getByRole('button',{name:'Move Disk capacity earlier'});
+ for(let i=0;i<4;i++)await moveCapacityEarlier.click();
  assert.equal((await cards())[1],'capacity');
  await page.getByRole('combobox',{name:'Width Disk capacity'}).selectOption('6');
  await page.getByRole('button',{name:'Hide Cache flow'}).click();
