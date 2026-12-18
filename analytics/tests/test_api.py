@@ -22,9 +22,9 @@ def test_kpi_response(monkeypatch):
     import backend.main as api
     def fake(sql,params):
         if 'max(rate)' in sql:return [{'peak_bps':8000}]
-        return [{'total_bytes':1500,'hit_bytes':1000,'miss_bytes':500,'requests':2,'unique_ips':1}]
+        return [{'total_bytes':1500,'hit_bytes':1000,'miss_bytes':500,'requests':2,'unique_ips':1,'last_request_at':'2026-12-19T00:00:00Z'}]
     monkeypatch.setattr(api,'query',fake)
-    result=api.kpi('15m');assert result['peak_bps']==8000 and result['peak_bucket_seconds']==1 and result['total_bytes']==1500
+    result=api.kpi('15m');assert result['peak_bps']==8000 and result['peak_bucket_seconds']==1 and result['total_bytes']==1500 and result['last_request_at']=='2026-12-19T00:00:00Z'
 
 
 def test_storage_capacity_reports_only_default_clickhouse_filesystem(monkeypatch):
