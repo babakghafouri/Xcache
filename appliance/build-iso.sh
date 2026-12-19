@@ -4,13 +4,14 @@ BASE_ISO="${1:?Usage: build-iso.sh debian-mini.iso output.iso}"
 OUT_ISO="${2:?Usage: build-iso.sh debian-mini.iso output.iso}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+trap 'chmod -R u+w "$WORK" 2>/dev/null || true; rm -rf "$WORK" 2>/dev/null || true' EXIT
 command -v xorriso >/dev/null || { echo "xorriso is required" >&2; exit 1; }
 command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 1; }
 test -s "$BASE_ISO"
 mkdir -p "$(dirname "$OUT_ISO")" "$WORK/iso-root" "$WORK/payload"
 echo "[1/5] Extracting Debian netboot ISO tree"
-xorriso -osirrox on -indev "$BASE_ISO" -extract / "$WORK/iso-root" >/dev/null 2>&1
+xorriso -osirrox on -indev "$BASE_ISO" -extract / "$WORK/iso-root"
+chmod -R u+w "$WORK/iso-root"
 echo "[2/5] Staging Admin98 installer and XCache analytics source"
 cp -a "$ROOT_DIR/appliance/." "$WORK/payload/"
 mkdir -p "$WORK/payload/analytics"
