@@ -56,7 +56,11 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
   const cacheUsage = cacheInfo?.usagePercent;
   const cacheFill = Number.isFinite(cacheUsage) ? Math.min(100, Math.max(0, cacheUsage ?? 0)) : 0;
   const connected = speedSnapshot?.isAvailable === true;
-  const statusLabel = connected ? 'Live telemetry' : speedSnapshot ? 'Telemetry unavailable' : 'Waiting for telemetry';
+  const statusLabel = connected
+    ? 'Live telemetry'
+    : speedSnapshot
+      ? 'Telemetry unavailable'
+      : 'Waiting for telemetry';
   const lastUpdated = speedSnapshot?.timestampUtc
     ? new Date(speedSnapshot.timestampUtc).toLocaleTimeString()
     : 'No live sample yet';
@@ -168,7 +172,9 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
           </div>
           <div className="xcache-noc__storage-value">
             <strong>{cacheInfo ? formatBytes(cacheInfo.usedCacheSize) : '—'}</strong>
-            <span>{cacheInfo ? `of ${formatBytes(cacheInfo.totalCacheSize)}` : 'Capacity unavailable'}</span>
+            <span>
+              {cacheInfo ? `of ${formatBytes(cacheInfo.totalCacheSize)}` : 'Capacity unavailable'}
+            </span>
           </div>
           <div
             className="xcache-noc__progress"
@@ -199,7 +205,9 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
             <Server size={19} />
           </div>
           {topServices.length === 0 ? (
-            <p className="xcache-noc__empty">{loading ? 'Loading service data…' : 'No service traffic in this range'}</p>
+            <p className="xcache-noc__empty">
+              {loading ? 'Loading service data…' : 'No service traffic in this range'}
+            </p>
           ) : (
             <div className="xcache-noc__rank-list">
               {topServices.map((item) => (
@@ -209,7 +217,11 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
                     <strong>{formatBytes(item.totalBytes)}</strong>
                   </div>
                   <div className="xcache-noc__rank-track">
-                    <span style={{ width: `${Math.max(2, (item.totalBytes / maxServiceBytes) * 100)}%` }} />
+                    <span
+                      style={{
+                        width: `${Math.max(2, (item.totalBytes / maxServiceBytes) * 100)}%`
+                      }}
+                    />
                   </div>
                 </div>
               ))}
@@ -226,7 +238,9 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
             <Users size={19} />
           </div>
           {topClients.length === 0 ? (
-            <p className="xcache-noc__empty">{loading ? 'Loading client data…' : 'No client traffic in this range'}</p>
+            <p className="xcache-noc__empty">
+              {loading ? 'Loading client data…' : 'No client traffic in this range'}
+            </p>
           ) : (
             <div className="xcache-noc__rank-list">
               {topClients.map((item) => (
@@ -236,7 +250,9 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
                     <strong>{formatBytes(item.totalBytes)}</strong>
                   </div>
                   <div className="xcache-noc__rank-track">
-                    <span style={{ width: `${Math.max(2, (item.totalBytes / maxClientBytes) * 100)}%` }} />
+                    <span
+                      style={{ width: `${Math.max(2, (item.totalBytes / maxClientBytes) * 100)}%` }}
+                    />
                   </div>
                 </div>
               ))}
