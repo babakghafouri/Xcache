@@ -1,6 +1,16 @@
+import importlib.util
+from pathlib import Path
 import unittest
 
-from xcache_disk_inventory import collect_system_paths, device_ancestors, norm_mounts
+MODULE_PATH = Path(__file__).resolve().parents[1] / "xcache-disk-inventory.py"
+SPEC = importlib.util.spec_from_file_location("xcache_disk_inventory", MODULE_PATH)
+MODULE = importlib.util.module_from_spec(SPEC)
+assert SPEC and SPEC.loader
+SPEC.loader.exec_module(MODULE)
+
+collect_system_paths = MODULE.collect_system_paths
+device_ancestors = MODULE.device_ancestors
+norm_mounts = MODULE.norm_mounts
 
 
 class DiskInventoryTests(unittest.TestCase):
