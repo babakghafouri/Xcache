@@ -1,0 +1,15 @@
+[Unit]
+Description=Discover XCache Appliance primary LAN interface
+Wants=network-online.target
+After=network-online.target
+Before=xcache-appliance-firewall.service docker.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/bin/python3 /usr/local/lib/xcache-appliance/xcache-firstboot-network.py
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
