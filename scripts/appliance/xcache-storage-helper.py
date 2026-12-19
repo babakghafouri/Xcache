@@ -137,9 +137,34 @@ def source_is_selected(source: str, uuid: str) -> bool:
 
 
 def ensure_mount_target_empty(target: Path) -> None:
-    target.mkdir(parents=True, exist_ok=True)
+    BASE_MOUNT.mkdir(parents=True, exist_ok=True, mode=0o755)
+    if BASE_MOUNT.is_symlink() or BASE_MOUNT.resolve(strict=True) != BASE_MOUNT:
+        raise ValueError("managed cache mount base must not be a symlink")
+    base_stat = BASE_MOUNT.stat()
+    if base_stat.st_uid != 0 or (base_stat.st_mode & 0o022):
+        raise ValueError("managed cache mount base must be root-owned and not group/world writable")
+    if target.is_symlink():
+        raise ValueError("managed mount target must not be a symlink")
+    target.mkdir(mode=0o755, exist_ok=True)
+    if target.resolve(strict=True) != BASE_MOUNT.resolve(strict=True) / target.name:
+        raise ValueError("managed mount target resolves outside the cache mount base")
+    target_stat = target.stat()
+    if target_stat.st_uid != 0 or (target_stat.st_mode & 0o022):
+        raise ValueError("managed mount target must be root-owned and not group/world writable")
     if any(target.iterdir()):
         raise ValueError("mount target is not empty; refusing to hide existing files")
+
+
+def device_is_mounted(uuid: str) -> bool:
+    result = subprocess.run(
+        ["findmnt", "--json", "--source", str(BY_UUID / validate_uuid(uuid)), "--output", "SOURCE,TARGET"],
+        capture_output=True, text=True,
+    )
+    if result.returncode == 0:
+        return bool((json.loads(result.stdout or "{}").get("filesystems") or []))
+    if result.returncode == 1:
+        return False
+    raise RuntimeError("could not reliably determine whether the selected filesystem is already mounted")
 
 
 def docker_uses_path(target: Path) -> bool:
@@ -184,6 +209,8 @@ def mount_volume(uuid: str, expected_id: str) -> dict[str, str]:
     device_path, device = resolve_selected_partition(uuid, expected_id)
     ensure_not_system_disk(device_path)
     target = mount_target(uuid)
+    if device_is_mounted(uuid):
+        raise ValueError("selected filesystem is already mounted elsewhere")
     if find_mountpoint(target) is not None:
         raise ValueError("mount target is already mounted")
     ensure_mount_target_empty(target)
