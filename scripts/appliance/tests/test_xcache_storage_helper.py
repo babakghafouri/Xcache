@@ -1,6 +1,8 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "xcache-storage-helper.py"
 SPEC = importlib.util.spec_from_file_location("xcache_storage_helper", MODULE_PATH)
@@ -27,6 +29,31 @@ class StorageHelperContractTests(unittest.TestCase):
 
     def test_source_match_uses_uuid_device_resolution(self):
         self.assertTrue(callable(MODULE.source_is_selected))
+
+    def test_system_disk_ancestor_is_protected(self):
+        findmnt = {"filesystems": [{"source": "/dev/mapper/vg-root", "target": "/"}]}
+        lsblk = {"blockdevices": [{
+            "name": "sda", "path": "/dev/sda", "type": "disk",
+            "children": [{
+                "name": "sda3", "path": "/dev/sda3", "type": "part",
+                "children": [{
+                    "name": "dm-0", "path": "/dev/mapper/vg-root", "type": "lvm",
+                    "children": [],
+                }],
+            }],
+        }, {
+            "name": "sdb", "path": "/dev/sdb", "type": "disk",
+            "children": [{
+                "name": "sdb1", "path": "/dev/sdb1", "type": "part",
+                "children": [],
+            }],
+        }]}
+        with patch.object(MODULE, "run_json", side_effect=[findmnt, lsblk]):
+            with self.assertRaises(ValueError):
+                MODULE.ensure_not_system_disk(Path("/dev/sda3"))
+
+        with patch.object(MODULE, "run_json", side_effect=[findmnt, lsblk]):
+            MODULE.ensure_not_system_disk(Path("/dev/sdb1"))
 
 
 if __name__ == "__main__":
