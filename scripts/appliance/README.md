@@ -58,3 +58,12 @@ The root-only `xcache-storage-helper.py` now supports explicit mount/unmount of 
 Mount is non-formatting and uses a stable UUID path. Unmount is blocked when Docker containers bind the volume or `fuser` reports host processes using it. It refuses arbitrary target paths, raw whole-disk mounts, unsupported filesystems, read-only devices, duplicate mounts, symlinked mount paths, and non-root-owned/writable mount directories.
 
 This helper is **not yet exposed through the Web API** and must not be called directly from browser code. The authenticated API/action broker and VMware mount/unmount integration tests are still required. Formatting, wiping, partitioning, repair, lazy unmount and force unmount are not implemented.
+
+
+## Host storage IPC boundary
+
+The appliance installer also installs a systemd socket-activated Unix IPC endpoint at /run/xcache-appliance/storage.sock. The socket is root-owned, group www-data, mode 0660; the agent verifies Linux peer credentials and accepts only API UID 33. It exposes only three fixed actions: read-only inventory, mount, and unmount. It never accepts a shell command, arbitrary path, format, wipe, or partition operation.
+
+In appliance mode the Compose service receives this socket as a read-write bind mount and runs with the matching supplemental group. Standalone Compose mode defaults the mount source to /dev/null, so no host storage agent is exposed. The Docker systemd drop-in requires both the LAN firewall and storage socket before Docker starts.
+
+The backend Web API still needs to implement authenticated administrator-only endpoints, authorization checks, CSRF protection for state changes, and durable audit events before the IPC actions are available from the UI. The host agent is not itself a user-authentication system.
