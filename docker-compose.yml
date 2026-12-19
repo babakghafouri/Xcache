@@ -5,6 +5,8 @@ services:
     image: ghcr.io/regix1/lancache-manager:latest
     container_name: lancache-manager
     restart: unless-stopped
+    group_add:
+      - "${XCACHE_STORAGE_GID:-33}"
     ports:
       # Appliance startup validates XCACHE_BIND_ADDRESS as a private LAN IP before Compose starts.
       # The default preserves the upstream standalone deployment behavior.
@@ -41,6 +43,9 @@ services:
       # Host-run nginx uses pid: host; CAP_KILL is available by default
       # Containerized nginx uses this socket even with bare-metal per-service logs
       - /var/run/docker.sock:/var/run/docker.sock
+
+      # Appliance-only local IPC socket. Standalone mode defaults to /dev/null.
+      - ${XCACHE_STORAGE_SOCKET:-/dev/null}:/run/xcache-appliance/storage.sock
 
     environment:
       #=========================================================================
