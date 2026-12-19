@@ -76,3 +76,13 @@ Architecture decision: docs/appliance/ARCHITECTURE_DECISIONS.md
 - [ ] Implement authenticated, audited LAN-only inventory API; no disk mutation endpoints in this milestone.
 
 Current branch comparison: 8 commits ahead of `feature/xcache-infrastructure-v1`, 0 behind. The branch is isolated and has not been merged or deployed.
+
+
+### 2026-12-19 — LAN bind validation
+- [x] Parameterized the manager host-port bind address with `XCACHE_BIND_ADDRESS`, preserving the existing standalone default.
+- [x] Added a fail-closed appliance startup wrapper that requires a validated LAN IP and CIDR before starting Compose.
+- [x] Added RFC1918 IPv4 / IPv6 ULA, subnet-membership, and invalid-address validation with unit tests.
+- [x] Updated CI to compile all appliance Python utilities and syntax-check the startup shell wrapper.
+- [ ] Verify the latest workflow run after the workflow YAML formatting correction.
+- [ ] Implement and test a persistent host firewall allow-list for the selected LAN CIDR; until then, private-IP binding alone is not the complete LAN-only security boundary.
+- [ ] Integrate LAN selection with first-boot persistence and systemd service management.
