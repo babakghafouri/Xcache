@@ -9,7 +9,7 @@ import asyncio
 import logging
 import os
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import httpx
 
@@ -124,8 +124,12 @@ class ManagerClient:
             if status and status.get("isAuthenticated") and status.get("isMainAdmin") is True:
                 return False, "The configured session belongs to the installation owner; use a dedicated non-owner account."
             try:
+                antiforgery = self._http().cookies.get("LancacheManager.Antiforgery")
+                if not antiforgery:
+                    return False, "Manager did not issue the antiforgery token required for secure sign-in."
                 response = await self._http().post(
                     "/api/auth/login",
+                    headers={"X-Antiforgery-Token": unquote(antiforgery)},
                     json={
                         "username": self.settings.username,
                         "password": self.settings.password,
