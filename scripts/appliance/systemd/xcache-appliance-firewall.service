@@ -1,0 +1,17 @@
+[Unit]
+Description=XCache Appliance LAN-only management firewall
+Documentation=https://github.com/babakghafouri/Xcache/tree/feature/xcache-appliance-lan-separate-storage/scripts/appliance
+Wants=network-online.target
+After=network-online.target nftables.service
+Before=docker.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+EnvironmentFile=/etc/xcache-appliance/network.env
+ExecStart=/usr/bin/python3 /usr/local/lib/xcache-appliance/xcache-lan-firewall.py --address ${XCACHE_LAN_ADDRESS} --cidr ${XCACHE_LAN_CIDR} --port 8080 --apply
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
