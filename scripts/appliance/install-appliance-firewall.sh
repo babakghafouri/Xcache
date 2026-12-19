@@ -33,13 +33,23 @@ NOTICE
   exit 0
 fi
 
-# Validate configuration before enabling a persistent service.
-set -a
-# shellcheck disable=SC1090
-. "$CONFIG_FILE"
-set +a
-: "${XCACHE_LAN_ADDRESS:?XCACHE_LAN_ADDRESS missing}"
-: "${XCACHE_LAN_CIDR:?XCACHE_LAN_CIDR missing}"
+# The first-boot config is data, never shell code. Require root ownership and
+# exact mode 0600 before reading its two simple key/value fields.
+[[ "$(stat -c '%U' "$CONFIG_FILE")" == "root" ]] || { echo "LAN config must be owned by root" >&2; exit 2; }
+CONFIG_MODE="$(stat -c '%a' "$CONFIG_FILE")"
+[[ "$CONFIG_MODE" == "600" ]] || { echo "LAN config must have mode 0600" >&2; exit 2; }
+grep -Eq '^XCACHE_LAN_ADDRESS=[0-9A-Fa-f:.]+
+systemctl daemon-reload
+systemctl enable xcache-appliance-firewall.service
+systemctl start xcache-appliance-firewall.service
+ "$CONFIG_FILE" || { echo "Invalid or missing XCACHE_LAN_ADDRESS" >&2; exit 2; }
+grep -Eq '^XCACHE_LAN_CIDR=[0-9A-Fa-f:.]+/[0-9]{1,3}
+systemctl daemon-reload
+systemctl enable xcache-appliance-firewall.service
+systemctl start xcache-appliance-firewall.service
+ "$CONFIG_FILE" || { echo "Invalid or missing XCACHE_LAN_CIDR" >&2; exit 2; }
+XCACHE_LAN_ADDRESS="$(sed -n 's/^XCACHE_LAN_ADDRESS=//p' "$CONFIG_FILE" | tail -n 1)"
+XCACHE_LAN_CIDR="$(sed -n 's/^XCACHE_LAN_CIDR=//p' "$CONFIG_FILE" | tail -n 1)"
 python3 "$TARGET_DIR/xcache-lan-firewall.py" --address "$XCACHE_LAN_ADDRESS" --cidr "$XCACHE_LAN_CIDR" --port 8080
 
 systemctl daemon-reload
