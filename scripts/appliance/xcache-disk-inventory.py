@@ -111,9 +111,9 @@ def inventory() -> dict[str, Any]:
             "partitions": partitions,
             "actions": {
                 "formatAllowed": False,
-                "mountAllowed": not (path in protected),
+                "mountAllowed": False,
                 "unmountAllowed": False,
-                "reason": "read-only discovery; mutation requires the authenticated appliance workflow",
+                "mutationsAvailable": False,\n                "reason": "read-only discovery only; mutation endpoints are not implemented in this milestone",
             },
         })
 
