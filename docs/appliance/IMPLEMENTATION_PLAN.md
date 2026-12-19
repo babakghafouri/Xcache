@@ -113,3 +113,17 @@ Current branch comparison: 8 commits ahead of `feature/xcache-infrastructure-v1`
 - [ ] Prove multi-root cache-engine compatibility before enabling more than one cache disk in the active Cache configuration.
 
 **Current safety status:** no formatting, wiping, partitioning, repair, force-unmount, lazy-unmount, production deployment, or ISO release has been performed. The new storage helper is a guarded privileged CLI only; it is not yet wired to the Web API. CI success is not a substitute for VMware integration validation.
+
+
+### 2026-12-19 — Host storage IPC boundary
+
+- [x] Added a root-owned, systemd socket-activated Unix IPC agent. The socket is root:www-data mode 0660; the agent checks SO_PEERCRED and accepts only API UID 33.
+- [x] The agent exposes only fixed read-only inventory, mount, and unmount actions. It invokes fixed helper paths with argument arrays and no shell.
+- [x] Added the systemd socket unit and Docker dependency. Socket activation preserves the socket inode across agent restarts.
+- [x] Added the socket bind mount and supplemental group to the appliance Compose startup path; standalone mode defaults to /dev/null and does not expose a host storage socket.
+- [x] Updated the appliance CI to validate Compose rendering, systemd socket permissions/ordering, helper contracts, and command-surface safety.
+- [x] Appliance workflow run 50519303990 passed on commit c46f855.
+- [ ] Complete the .NET Unix-socket client and authenticated administrator-only API endpoints, including durable storage audit records. Until then, the UI cannot invoke host storage operations.
+- [ ] Complete full XCache baseline CI on the current draft PR head.
+- [ ] Validate the socket bind mount and peer UID from inside the actual container on VMware.
+
