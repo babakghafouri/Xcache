@@ -16,23 +16,33 @@ command -v systemctl >/dev/null || { echo "systemd is required" >&2; exit 2; }
 command -v nft >/dev/null || { echo "nftables is required" >&2; exit 2; }
 command -v ip >/dev/null || { echo "iproute2 is required" >&2; exit 2; }
 command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 2; }
+getent group www-data >/dev/null || { echo "www-data group is required (API UID/GID 33)" >&2; exit 2; }
 
 install -d -m 0755 "$TARGET_DIR" "$CONFIG_DIR"
 install -m 0755 "$ROOT_DIR/scripts/appliance/xcache-lan-firewall.py" "$TARGET_DIR/xcache-lan-firewall.py"
-install -m 0755 "$ROOT_DIR/scripts/appliance/xcache-firstboot-network.py" "$TARGET_DIR/xcache-firstboot-network.py"\ninstall -m 0755 "$ROOT_DIR/scripts/appliance/xcache-storage-helper.py" "$TARGET_DIR/xcache-storage-helper.py"\ninstall -m 0755 "$ROOT_DIR/scripts/appliance/xcache-disk-inventory.py" "$TARGET_DIR/xcache-disk-inventory.py"\ninstall -m 0755 "$ROOT_DIR/scripts/appliance/xcache-storage-agent.py" "$TARGET_DIR/xcache-storage-agent.py"
-install -m 0644 "$ROOT_DIR/scripts/appliance/systemd/xcache-appliance-network-setup.service" "$UNIT_DIR/xcache-appliance-network-setup.service"
-install -m 0644 "$ROOT_DIR/scripts/appliance/systemd/xcache-appliance-firewall.service" "$UNIT_DIR/xcache-appliance-firewall.service"\ninstall -m 0644 "$ROOT_DIR/scripts/appliance/systemd/xcache-storage-agent.service" "$UNIT_DIR/xcache-storage-agent.service"\ninstall -m 0644 "$ROOT_DIR/scripts/appliance/systemd/xcache-storage-agent.socket" "$UNIT_DIR/xcache-storage-agent.socket"
+install -m 0755 "$ROOT_DIR/scripts/appliance/xcache-firstboot-network.py" "$TARGET_DIR/xcache-firstboot-network.py"
+install -m 0755 "$ROOT_DIR/scripts/appliance/xcache-storage-helper.py" "$TARGET_DIR/xcache-storage-helper.py"
+install -m 0755 "$ROOT_DIR/scripts/appliance/xcache-disk-inventory.py" "$TARGET_DIR/xcache-disk-inventory.py"
+install -m 0755 "$ROOT_DIR/scripts/appliance/xcache-storage-agent.py" "$TARGET_DIR/xcache-storage-agent.py"
 
-# On the dedicated appliance, Docker must not start before LAN discovery and firewall.
+install -m 0644 "$ROOT_DIR/scripts/appliance/systemd/xcache-appliance-network-setup.service" "$UNIT_DIR/xcache-appliance-network-setup.service"
+install -m 0644 "$ROOT_DIR/scripts/appliance/systemd/xcache-appliance-firewall.service" "$UNIT_DIR/xcache-appliance-firewall.service"
+install -m 0644 "$ROOT_DIR/scripts/appliance/systemd/xcache-storage-agent.service" "$UNIT_DIR/xcache-storage-agent.service"
+install -m 0644 "$ROOT_DIR/scripts/appliance/systemd/xcache-storage-agent.socket" "$UNIT_DIR/xcache-storage-agent.socket"
+
+# This dedicated appliance image must not start Docker until LAN protection
+# and the restricted host storage socket are available.
 install -d -m 0755 "$DOCKER_DROPIN_DIR"
-cat > "$DOCKER_DROPIN_DIR/10-xcache-firewall.conf" <<'DROPIN'
+cat > "$DOCKER_DROPIN_DIR/10-xcache-appliance.conf" <<'DROPIN'
 [Unit]
-Requires=xcache-appliance-firewall.service
-After=xcache-appliance-firewall.service
+Requires=xcache-appliance-firewall.service xcache-storage-agent.socket
+After=xcache-appliance-firewall.service xcache-storage-agent.socket
 DROPIN
 
 systemctl daemon-reload
-systemctl enable xcache-appliance-network-setup.service xcache-appliance-firewall.service xcache-storage-agent.socket
+systemctl enable xcache-appliance-network-setup.service
+systemctl enable xcache-appliance-firewall.service
+systemctl enable xcache-storage-agent.socket
 
 # Discover the primary private LAN address if first-boot setup has not stored one.
 systemctl start xcache-appliance-network-setup.service
@@ -50,4 +60,5 @@ XCACHE_LAN_CIDR="$(sed -n 's/^XCACHE_LAN_CIDR=//p' "$CONFIG_FILE")"
 python3 "$TARGET_DIR/xcache-lan-firewall.py" --address "$XCACHE_LAN_ADDRESS" --cidr "$XCACHE_LAN_CIDR" --port 8080
 
 systemctl start xcache-appliance-firewall.service
-echo "XCache LAN firewall installed and active for $XCACHE_LAN_ADDRESS ($XCACHE_LAN_CIDR)."
+systemctl start xcache-storage-agent.socket
+echo "XCache LAN firewall and storage IPC socket are active for $XCACHE_LAN_ADDRESS ($XCACHE_LAN_CIDR)."
