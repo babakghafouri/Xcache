@@ -319,7 +319,15 @@
       "thisYear": "今年",
       "title": "选择日期范围",
       "today": "今天",
-      "weekDays": ["日", "一", "二", "三", "四", "五", "六"]
+      "weekDays": [
+        "日",
+        "一",
+        "二",
+        "三",
+        "四",
+        "五",
+        "六"
+      ]
     },
     "dateTimePicker": {
       "am": "上午",
@@ -343,7 +351,15 @@
       "selectedLabel": "已选择：",
       "timeLabel": "时间：",
       "title": "选择日期和时间",
-      "weekDays": ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+      "weekDays": [
+        "周日",
+        "周一",
+        "周二",
+        "周三",
+        "周四",
+        "周五",
+        "周六"
+      ]
     },
     "languageSelector": {
       "title": "语言"
@@ -996,6 +1012,57 @@
     },
     "help": {
       "prefillSeparated": "预取流量已单独统计，因此“总服务量”不再等于“节省量”加“新增缓存量”。"
+    },
+    "xcacheNoc": {
+      "ariaLabel": "Xcache 网络运行概览",
+      "eyebrow": "ADMIN98 / XCACHE",
+      "title": "Xcache 控制中心",
+      "subtitle": "缓存交付、网络活动和存储健康状态",
+      "updated": "更新于 {{time}}",
+      "refresh": "刷新仪表板数据",
+      "status": {
+        "live": "实时遥测",
+        "unavailable": "遥测不可用",
+        "waiting": "等待遥测数据",
+        "noSample": "暂无实时采样"
+      },
+      "metrics": {
+        "servedFromCache": "缓存提供的数据",
+        "servedFromCacheDetail": "由本地存储直接提供的带宽",
+        "fromInternet": "来自互联网",
+        "fromInternetDetail": "从源站获取的数据量",
+        "cacheHitRatio": "缓存命中率",
+        "selectedTimeRange": "所选时间范围",
+        "currentReportingPeriod": "当前统计周期",
+        "currentThroughput": "当前吞吐量",
+        "liveDownloadActivity": "实时下载活动",
+        "activeDownloads": "活动下载数",
+        "currentlyTransferring": "正在传输",
+        "activeClients": "活动客户端",
+        "clientsWithActiveTransfers": "正在传输的客户端"
+      },
+      "storage": {
+        "section": "存储",
+        "capacity": "缓存容量",
+        "ofTotal": "共 {{total}}",
+        "unavailable": "容量不可用",
+        "capacityUsed": "缓存容量使用情况",
+        "used": "已使用 {{value}}",
+        "free": "剩余 {{value}}",
+        "filesInCache": "缓存文件数"
+      },
+      "services": {
+        "section": "流量分布",
+        "title": "热门服务",
+        "loading": "正在加载服务数据…",
+        "empty": "此时间范围内没有服务流量"
+      },
+      "clients": {
+        "section": "客户端活动",
+        "title": "热门客户端",
+        "loading": "正在加载客户端数据…",
+        "empty": "此时间范围内没有客户端流量"
+      }
     }
   },
   "widgets": {
@@ -3353,23 +3420,23 @@
         "capacity": "已用 {{used}} / {{total}} · 可用 {{available}}",
         "unavailable": "文件系统容量不可用",
         "usedPercent": "已用 {{percent}}%",
-      "mount": "所属挂载点：{{path}}",
-      "mountRoot": "数据源目录本身是挂载点",
-      "mountAncestor": "数据源目录位于此挂载点内",
-      "inodes": "可用 inode：{{available}} / {{total}}",
-      "inodeUsage": "inode 使用率 {{percent}}%",
-      "health": {
-        "healthy": "健康",
-        "warning": "容量警告",
-        "critical": "容量严重不足",
-        "readOnly": "文件系统只读",
-        "missing": "路径不存在",
-        "permissionDenied": "访问被拒绝",
-        "stale": "挂载失效或不可用",
-        "unsupported": "不支持详细健康检测",
-        "invalidPath": "路径不是目录",
-        "unknown": "健康状态未知"
-      }
+        "mount": "所属挂载点：{{path}}",
+        "mountRoot": "数据源目录本身是挂载点",
+        "mountAncestor": "数据源目录位于此挂载点内",
+        "inodes": "可用 inode：{{available}} / {{total}}",
+        "inodeUsage": "inode 使用率 {{percent}}%",
+        "health": {
+          "healthy": "健康",
+          "warning": "容量警告",
+          "critical": "容量严重不足",
+          "readOnly": "文件系统只读",
+          "missing": "路径不存在",
+          "permissionDenied": "访问被拒绝",
+          "stale": "挂载失效或不可用",
+          "unsupported": "不支持详细健康检测",
+          "invalidPath": "路径不是目录",
+          "unknown": "健康状态未知"
+        }
       },
       "sourceSet": "{{count}} 个日志源",
       "sourceSet_other": "{{count}} 个日志源",
@@ -6006,992 +6073,1594 @@
         "primaryColor": {
           "label": "主要品牌色",
           "description": "整个应用中使用的主要品牌色",
-          "affects": ["主要按钮", "链接", "活跃状态", "焦点环"]
+          "affects": [
+            "主要按钮",
+            "链接",
+            "活跃状态",
+            "焦点环"
+          ]
         },
         "secondaryColor": {
           "label": "次要品牌色",
           "description": "与主色搭配的第二品牌色",
-          "affects": ["主题卡片", "渐变强调", "次要高亮"]
+          "affects": [
+            "主题卡片",
+            "渐变强调",
+            "次要高亮"
+          ]
         },
         "accentColor": {
           "label": "强调色",
           "description": "用于特殊元素的第三强调色",
-          "affects": ["特殊徽章", "工具提示", "信息元素"]
+          "affects": [
+            "特殊徽章",
+            "工具提示",
+            "信息元素"
+          ]
         },
         "textPrimary": {
           "label": "主要文本",
           "description": "主要内容文本颜色",
-          "affects": ["标题", "正文文本", "标签"]
+          "affects": [
+            "标题",
+            "正文文本",
+            "标签"
+          ]
         },
         "textSecondary": {
           "label": "次要文本",
           "description": "辅助内容文本颜色",
-          "affects": ["描述", "副标题", "帮助文本"]
+          "affects": [
+            "描述",
+            "副标题",
+            "帮助文本"
+          ]
         },
         "textMuted": {
           "label": "弱化文本",
           "description": "非强调文本",
-          "affects": ["禁用文本", "时间戳", "次要标签"]
+          "affects": [
+            "禁用文本",
+            "时间戳",
+            "次要标签"
+          ]
         },
         "textAccent": {
           "label": "强调文本",
           "description": "高亮或链接文本",
-          "affects": ["链接", "高亮值", "活跃菜单项"]
+          "affects": [
+            "链接",
+            "高亮值",
+            "活跃菜单项"
+          ]
         },
         "textPlaceholder": {
           "label": "占位文本",
           "description": "输入框占位文本颜色",
-          "affects": ["表单占位符", "搜索提示", "空状态"]
+          "affects": [
+            "表单占位符",
+            "搜索提示",
+            "空状态"
+          ]
         },
         "bgPrimary": {
           "label": "基础背景",
           "description": "主应用背景",
-          "affects": ["主体", "主容器", "基础层"]
+          "affects": [
+            "主体",
+            "主容器",
+            "基础层"
+          ]
         },
         "bgSecondary": {
           "label": "表面背景",
           "description": "抬高的表面背景",
-          "affects": ["卡片", "面板", "弹窗", "对话框"]
+          "affects": [
+            "卡片",
+            "面板",
+            "弹窗",
+            "对话框"
+          ]
         },
         "bgTertiary": {
           "label": "凹陷背景",
           "description": "下沉或嵌套元素",
-          "affects": ["输入框", "嵌入区域", "代码块"]
+          "affects": [
+            "输入框",
+            "嵌入区域",
+            "代码块"
+          ]
         },
         "bgHover": {
           "label": "悬停状态",
           "description": "交互悬停背景",
-          "affects": ["按钮悬停", "列表悬停", "菜单悬停"]
+          "affects": [
+            "按钮悬停",
+            "列表悬停",
+            "菜单悬停"
+          ]
         },
         "bgElevated": {
           "label": "抬高背景",
           "description": "浮动面板、抽屉和模态框",
-          "affects": ["抽屉", "弹窗", "浮动面板", "弹出框"]
+          "affects": [
+            "抽屉",
+            "弹窗",
+            "浮动面板",
+            "弹出框"
+          ]
         },
         "bgSurface": {
           "label": "表面背景",
           "description": "抬高容器内的区域",
-          "affects": ["面板分区", "卡片内部区域", "表层"]
+          "affects": [
+            "面板分区",
+            "卡片内部区域",
+            "表层"
+          ]
         },
         "bgSurfaceHover": {
           "label": "表面悬停",
           "description": "提升表面元素上的悬停状态",
-          "affects": ["列表项悬停", "表面悬停", "菜单项悬停"]
+          "affects": [
+            "列表项悬停",
+            "表面悬停",
+            "菜单项悬停"
+          ]
         },
         "bgSurfaceActive": {
           "label": "表面激活",
           "description": "表面的激活或按下状态",
-          "affects": ["按下项", "活跃选中项", "选中行"]
+          "affects": [
+            "按下项",
+            "活跃选中项",
+            "选中行"
+          ]
         },
         "bgOverlay": {
           "label": "遮罩层背景",
           "description": "模态框后面的半透明遮罩",
-          "affects": ["弹窗遮罩", "抽屉覆盖层", "对话框变暗"]
+          "affects": [
+            "弹窗遮罩",
+            "抽屉覆盖层",
+            "对话框变暗"
+          ]
         },
         "cardBg": {
           "label": "卡片背景",
           "description": "卡片组件背景",
-          "affects": ["统计卡片", "内容卡片", "小部件背景"]
+          "affects": [
+            "统计卡片",
+            "内容卡片",
+            "小部件背景"
+          ]
         },
         "cardBorder": {
           "label": "卡片边框",
           "description": "卡片组件边框",
-          "affects": ["卡片轮廓", "面板边框"]
+          "affects": [
+            "卡片轮廓",
+            "面板边框"
+          ]
         },
         "cardOutline": {
           "label": "卡片聚焦轮廓",
           "description": "卡片被点击/聚焦时的轮廓颜色",
-          "affects": ["下载卡片焦点轮廓", "交互式卡片选择"]
+          "affects": [
+            "下载卡片焦点轮廓",
+            "交互式卡片选择"
+          ]
         },
         "buttonBg": {
           "label": "按钮背景",
           "description": "主要按钮填充色",
-          "affects": ["主要按钮", "提交按钮", "行动号召按钮"]
+          "affects": [
+            "主要按钮",
+            "提交按钮",
+            "行动号召按钮"
+          ]
         },
         "buttonHover": {
           "label": "按钮悬停",
           "description": "按钮悬停状态颜色",
-          "affects": ["按钮悬停效果", "按钮活跃状态"]
+          "affects": [
+            "按钮悬停效果",
+            "按钮活跃状态"
+          ]
         },
         "buttonText": {
           "label": "按钮文本",
           "description": "按钮标签颜色",
-          "affects": ["按钮标签", "按钮图标"]
+          "affects": [
+            "按钮标签",
+            "按钮图标"
+          ]
         },
         "inputBg": {
           "label": "输入框背景",
           "description": "表单输入框背景",
-          "affects": ["文本输入框", "文本域", "选择框"]
+          "affects": [
+            "文本输入框",
+            "文本域",
+            "选择框"
+          ]
         },
         "inputBorder": {
           "label": "输入框边框",
           "description": "表单输入框边框",
-          "affects": ["输入框轮廓", "字段边框"]
+          "affects": [
+            "输入框轮廓",
+            "字段边框"
+          ]
         },
         "inputFocus": {
           "label": "输入框聚焦",
           "description": "聚焦输入框指示器",
-          "affects": ["输入框活跃边框", "焦点环"]
+          "affects": [
+            "输入框活跃边框",
+            "焦点环"
+          ]
         },
         "selectedBg": {
           "label": "选中高亮",
           "description": "选中行和选项的背景色调",
-          "affects": ["下拉菜单选中项", "活跃筛选胶囊", "选中的列表行"]
+          "affects": [
+            "下拉菜单选中项",
+            "活跃筛选胶囊",
+            "选中的列表行"
+          ]
         },
         "selectedBgHover": {
           "label": "选中高亮悬停",
           "description": "悬停在选中行上时加深的色调",
-          "affects": ["下拉菜单选中项悬停"]
+          "affects": [
+            "下拉菜单选中项悬停"
+          ]
         },
         "selectedText": {
           "label": "选中文本",
           "description": "选中行上的文字和图标颜色",
-          "affects": ["下拉菜单选中项文字", "活跃筛选胶囊文字", "选中勾选标记"]
+          "affects": [
+            "下拉菜单选中项文字",
+            "活跃筛选胶囊文字",
+            "选中勾选标记"
+          ]
         },
         "checkboxAccent": {
           "label": "复选框强调",
           "description": "复选框选中状态颜色",
-          "affects": ["复选框勾选标记", "复选框背景"]
+          "affects": [
+            "复选框勾选标记",
+            "复选框背景"
+          ]
         },
         "checkboxBorder": {
           "label": "复选框边框",
           "description": "复选框未选中时的边框颜色",
-          "affects": ["复选框边框", "未选中状态"]
+          "affects": [
+            "复选框边框",
+            "未选中状态"
+          ]
         },
         "checkboxBg": {
           "label": "复选框背景",
           "description": "未选中复选框的背景色",
-          "affects": ["未选中时复选框背景"]
+          "affects": [
+            "未选中时复选框背景"
+          ]
         },
         "checkboxCheckmark": {
           "label": "复选框勾选标记",
           "description": "勾选标记符号的颜色",
-          "affects": ["复选框勾选颜色"]
+          "affects": [
+            "复选框勾选颜色"
+          ]
         },
         "checkboxShadow": {
           "label": "复选框阴影",
           "description": "复选框阴影效果",
-          "affects": ["复选框阴影"]
+          "affects": [
+            "复选框阴影"
+          ]
         },
         "checkboxHoverShadow": {
           "label": "复选框悬停阴影",
           "description": "复选框悬停时的阴影效果",
-          "affects": ["复选框悬停阴影"]
+          "affects": [
+            "复选框悬停阴影"
+          ]
         },
         "checkboxHoverBg": {
           "label": "复选框悬停背景",
           "description": "悬停未选中复选框时的背景色",
-          "affects": ["复选框悬停背景"]
+          "affects": [
+            "复选框悬停背景"
+          ]
         },
         "checkboxFocus": {
           "label": "复选框聚焦",
           "description": "复选框聚焦时的轮廓颜色",
-          "affects": ["复选框焦点轮廓"]
+          "affects": [
+            "复选框焦点轮廓"
+          ]
         },
         "sliderAccent": {
           "label": "滑块强调",
           "description": "范围滑块强调色",
-          "affects": ["滑块按钮", "滑块填充轨道"]
+          "affects": [
+            "滑块按钮",
+            "滑块填充轨道"
+          ]
         },
         "sliderThumb": {
           "label": "滑块手柄",
           "description": "范围滑块手柄",
-          "affects": ["滑块拖动手柄"]
+          "affects": [
+            "滑块拖动手柄"
+          ]
         },
         "sliderTrack": {
           "label": "滑块轨道",
           "description": "范围滑块轨道背景",
-          "affects": ["滑块背景", "进度条轨道"]
+          "affects": [
+            "滑块背景",
+            "进度条轨道"
+          ]
         },
         "dragHandleColor": {
           "label": "拖拽手柄",
           "description": "拖拽和重新排序控件",
-          "affects": ["拖拽手柄", "重新排序手柄", "移动指示"]
+          "affects": [
+            "拖拽手柄",
+            "重新排序手柄",
+            "移动指示"
+          ]
         },
         "dragHandleHover": {
           "label": "拖拽手柄悬停",
           "description": "激活的拖拽手柄状态",
-          "affects": ["拖拽手柄悬停", "拖拽中"]
+          "affects": [
+            "拖拽手柄悬停",
+            "拖拽中"
+          ]
         },
         "borderPrimary": {
           "label": "主要边框",
           "description": "主要分隔线和边框颜色",
-          "affects": ["卡片边框", "分割线", "分隔符"]
+          "affects": [
+            "卡片边框",
+            "分割线",
+            "分隔符"
+          ]
         },
         "borderSecondary": {
           "label": "次要边框",
           "description": "细微边框和分隔线",
-          "affects": ["输入框边框", "区域分割线", "细微线条"]
+          "affects": [
+            "输入框边框",
+            "区域分割线",
+            "细微线条"
+          ]
         },
         "borderFocus": {
           "label": "聚焦边框",
           "description": "激活的聚焦指示器",
-          "affects": ["焦点环", "活跃边框", "选中轮廓"]
+          "affects": [
+            "焦点环",
+            "活跃边框",
+            "选中轮廓"
+          ]
         },
         "borderElevated": {
           "label": "抬高边框",
           "description": "抬高面板和抽屉中的边框",
-          "affects": ["面板边框", "抽屉分隔线", "弹窗区域边框"]
+          "affects": [
+            "面板边框",
+            "抽屉分隔线",
+            "弹窗区域边框"
+          ]
         },
         "borderHover": {
           "label": "边框悬停",
           "description": "控件悬停时的边框颜色",
-          "affects": ["悬停卡片", "悬停输入框", "悬停行"]
+          "affects": [
+            "悬停卡片",
+            "悬停输入框",
+            "悬停行"
+          ]
         },
         "borderWell": {
           "label": "凹槽边框",
           "description": "内嵌凹槽表面的边框",
-          "affects": ["详情凹槽", "内嵌面板", "嵌套表面"]
+          "affects": [
+            "详情凹槽",
+            "内嵌面板",
+            "嵌套表面"
+          ]
         },
         "success": {
           "label": "成功主要",
           "description": "成功状态主色（警告边框）",
-          "affects": ["成功图标", "成功按钮", "正向操作", "警告边框", "成功通知"]
+          "affects": [
+            "成功图标",
+            "成功按钮",
+            "正向操作",
+            "警告边框",
+            "成功通知"
+          ]
         },
         "successBg": {
           "label": "成功背景",
           "description": "成功状态背景色（警告背景）",
-          "affects": ["成功提示", "成功徽章", "成功卡片", "警告背景", "成功横幅"]
+          "affects": [
+            "成功提示",
+            "成功徽章",
+            "成功卡片",
+            "警告背景",
+            "成功横幅"
+          ]
         },
         "successText": {
           "label": "成功文本",
           "description": "成功状态文本色（警告文本）",
-          "affects": ["成功消息", "正向值", "警告文本", "成功通知"]
+          "affects": [
+            "成功消息",
+            "正向值",
+            "警告文本",
+            "成功通知"
+          ]
         },
         "warning": {
           "label": "警告主要",
           "description": "警告状态主色（警告边框）",
-          "affects": ["警告图标", "谨慎按钮", "警告边框", "警告通知"]
+          "affects": [
+            "警告图标",
+            "谨慎按钮",
+            "警告边框",
+            "警告通知"
+          ]
         },
         "warningBg": {
           "label": "警告背景",
           "description": "警告状态背景色（警告背景）",
-          "affects": ["警告提示", "警告徽章", "警告背景", "谨慎横幅"]
+          "affects": [
+            "警告提示",
+            "警告徽章",
+            "警告背景",
+            "谨慎横幅"
+          ]
         },
         "warningText": {
           "label": "警告文本",
           "description": "警告状态文本色（警告文本）",
-          "affects": ["警告消息", "谨慎文本", "警告文本", "警告通知"]
+          "affects": [
+            "警告消息",
+            "谨慎文本",
+            "警告文本",
+            "警告通知"
+          ]
         },
         "error": {
           "label": "错误主要",
           "description": "错误状态主色（错误边框）",
-          "affects": ["错误图标", "删除按钮", "关键操作", "警告边框", "错误通知"]
+          "affects": [
+            "错误图标",
+            "删除按钮",
+            "关键操作",
+            "警告边框",
+            "错误通知"
+          ]
         },
         "errorBg": {
           "label": "错误背景",
           "description": "错误状态背景色（错误背景）",
-          "affects": ["错误提示", "错误徽章", "错误背景", "错误横幅", "危险区域"]
+          "affects": [
+            "错误提示",
+            "错误徽章",
+            "错误背景",
+            "错误横幅",
+            "危险区域"
+          ]
         },
         "errorText": {
           "label": "错误文本",
           "description": "错误状态文本色（错误文本）",
-          "affects": ["错误消息", "验证错误", "错误文本", "错误通知"]
+          "affects": [
+            "错误消息",
+            "验证错误",
+            "错误文本",
+            "错误通知"
+          ]
         },
         "info": {
           "label": "信息主要",
           "description": "信息状态主色（信息边框）",
-          "affects": ["信息图标", "信息按钮", "警告边框", "信息通知"]
+          "affects": [
+            "信息图标",
+            "信息按钮",
+            "警告边框",
+            "信息通知"
+          ]
         },
         "infoBg": {
           "label": "信息背景",
           "description": "信息状态背景色（信息背景）",
-          "affects": ["信息提示", "信息卡片", "信息背景", "通知面板", "信息横幅"]
+          "affects": [
+            "信息提示",
+            "信息卡片",
+            "信息背景",
+            "通知面板",
+            "信息横幅"
+          ]
         },
         "infoText": {
           "label": "信息文本",
           "description": "信息状态文本色（信息文本）",
-          "affects": ["信息消息", "帮助内容", "信息文本", "通知文本"]
+          "affects": [
+            "信息消息",
+            "帮助内容",
+            "信息文本",
+            "通知文本"
+          ]
         },
         "waiting": {
           "label": "等待主要",
           "description": "等待状态主色（等待项目的边框）",
-          "affects": ["等待图标", "等待徽章", "等待边框"]
+          "affects": [
+            "等待图标",
+            "等待徽章",
+            "等待边框"
+          ]
         },
         "waitingBg": {
           "label": "等待背景",
           "description": "等待状态背景色（等待项目背景）",
-          "affects": ["等待徽章", "等待行", "等待横幅"]
+          "affects": [
+            "等待徽章",
+            "等待行",
+            "等待横幅"
+          ]
         },
         "waitingText": {
           "label": "等待文本",
           "description": "等待状态文本颜色",
-          "affects": ["等待消息", "队列位置文本", "等待徽章文本"]
+          "affects": [
+            "等待消息",
+            "队列位置文本",
+            "等待徽章文本"
+          ]
         },
         "repairing": {
           "label": "修复主要",
           "description": "修复状态主色（已结束但缓存修复仍在运行的任务）",
-          "affects": ["修复通知边框", "修复图标", "紧凑条片段"]
+          "affects": [
+            "修复通知边框",
+            "修复图标",
+            "紧凑条片段"
+          ]
         },
         "repairingText": {
           "label": "修复文本",
           "description": "修复状态文本颜色",
-          "affects": ["修复徽章文本"]
+          "affects": [
+            "修复徽章文本"
+          ]
         },
         "publicAccessBg": {
           "label": "公开访问背景",
           "description": "公开访问徽章的背景",
-          "affects": ["公开访问徽章"]
+          "affects": [
+            "公开访问徽章"
+          ]
         },
         "publicAccessText": {
           "label": "公开访问文本",
           "description": "公开访问徽章的文本颜色",
-          "affects": ["公开访问徽章文本"]
+          "affects": [
+            "公开访问徽章文本"
+          ]
         },
         "publicAccessBorder": {
           "label": "公开访问边框",
           "description": "公开访问徽章的边框",
-          "affects": ["公开访问徽章边框"]
+          "affects": [
+            "公开访问徽章边框"
+          ]
         },
         "securedAccessBg": {
           "label": "受保护访问背景",
           "description": "受保护访问徽章的背景",
-          "affects": ["受保护访问徽章"]
+          "affects": [
+            "受保护访问徽章"
+          ]
         },
         "securedAccessText": {
           "label": "受保护访问文本",
           "description": "受保护访问徽章的文本颜色",
-          "affects": ["受保护访问徽章文本"]
+          "affects": [
+            "受保护访问徽章文本"
+          ]
         },
         "securedAccessBorder": {
           "label": "受保护访问边框",
           "description": "受保护访问徽章的边框",
-          "affects": ["受保护访问徽章边框"]
+          "affects": [
+            "受保护访问徽章边框"
+          ]
         },
         "navBg": {
           "label": "导航背景",
           "description": "导航栏背景（页眉背景）",
-          "affects": ["页眉", "导航栏", "菜单背景", "顶栏", "应用页眉"]
+          "affects": [
+            "页眉",
+            "导航栏",
+            "菜单背景",
+            "顶栏",
+            "应用页眉"
+          ]
         },
         "navBorder": {
           "label": "导航边框",
           "description": "导航分隔线（页眉边框）",
-          "affects": ["导航边框", "菜单分隔线", "页眉分隔线", "顶栏边框"]
+          "affects": [
+            "导航边框",
+            "菜单分隔线",
+            "页眉分隔线",
+            "顶栏边框"
+          ]
         },
         "navTabActive": {
           "label": "活跃标签",
           "description": "活跃导航项",
-          "affects": ["当前页面", "活跃标签"]
+          "affects": [
+            "当前页面",
+            "活跃标签"
+          ]
         },
         "navTabInactive": {
           "label": "非活跃标签",
           "description": "非活跃导航项",
-          "affects": ["未选中标签", "非活跃菜单项"]
+          "affects": [
+            "未选中标签",
+            "非活跃菜单项"
+          ]
         },
         "navTabHover": {
           "label": "标签悬停",
           "description": "导航悬停状态",
-          "affects": ["标签悬停", "菜单悬停"]
+          "affects": [
+            "标签悬停",
+            "菜单悬停"
+          ]
         },
         "navTabActiveBorder": {
           "label": "活跃标签指示器",
           "description": "活跃标签下划线/边框",
-          "affects": ["标签指示", "活跃边框"]
+          "affects": [
+            "标签指示",
+            "活跃边框"
+          ]
         },
         "navMobileMenuBg": {
           "label": "移动菜单背景",
           "description": "移动导航背景",
-          "affects": ["移动端菜单", "下拉菜单"]
+          "affects": [
+            "移动端菜单",
+            "下拉菜单"
+          ]
         },
         "navMobileItemHover": {
           "label": "移动菜单悬停",
           "description": "移动菜单项悬停",
-          "affects": ["移动端悬停", "下拉悬停"]
+          "affects": [
+            "移动端悬停",
+            "下拉悬停"
+          ]
         },
         "floatingIconColor": {
           "label": "浮动图标颜色",
           "description": "页眉浮动控制器图标主体颜色（默认为主色）",
-          "affects": ["页眉徽标图标"]
+          "affects": [
+            "页眉徽标图标"
+          ]
         },
         "rocketFlameColor": {
           "label": "火箭尾焰",
           "description": "标题栏项目弹出窗口中火箭下方的外层火焰",
-          "affects": ["火箭尾焰", "焰尖"]
+          "affects": [
+            "火箭尾焰",
+            "焰尖"
+          ]
         },
         "rocketFlameCoreColor": {
           "label": "火箭尾焰核心",
           "description": "火箭尾焰内部更炽热的核心",
-          "affects": ["火箭尾焰核心"]
+          "affects": [
+            "火箭尾焰核心"
+          ]
         },
         "progressBg": {
           "label": "进度轨道",
           "description": "进度条背景",
-          "affects": ["进度条轨道", "进度空状态"]
+          "affects": [
+            "进度条轨道",
+            "进度空状态"
+          ]
         },
         "chartColor1": {
           "label": "图表主要",
           "description": "主要图表颜色",
-          "affects": ["第一数据系列", "主图表颜色"]
+          "affects": [
+            "第一数据系列",
+            "主图表颜色"
+          ]
         },
         "chartColor2": {
           "label": "图表系列 2",
           "description": "第二个图表系列颜色",
-          "affects": ["第二数据系列"]
+          "affects": [
+            "第二数据系列"
+          ]
         },
         "chartColor3": {
           "label": "图表系列 3",
           "description": "第三个图表系列颜色",
-          "affects": ["第三数据系列"]
+          "affects": [
+            "第三数据系列"
+          ]
         },
         "chartColor4": {
           "label": "图表系列 4",
           "description": "第四个图表系列颜色",
-          "affects": ["第四数据系列"]
+          "affects": [
+            "第四数据系列"
+          ]
         },
         "chartColor5": {
           "label": "图表系列 5",
           "description": "第五个图表系列颜色",
-          "affects": ["第五数据系列"]
+          "affects": [
+            "第五数据系列"
+          ]
         },
         "chartColor6": {
           "label": "图表系列 6",
           "description": "第六个图表系列颜色",
-          "affects": ["第六数据系列"]
+          "affects": [
+            "第六数据系列"
+          ]
         },
         "chartColor7": {
           "label": "图表系列 7",
           "description": "第七个图表系列颜色",
-          "affects": ["第七数据系列"]
+          "affects": [
+            "第七数据系列"
+          ]
         },
         "chartColor8": {
           "label": "图表系列 8",
           "description": "第八个图表系列颜色",
-          "affects": ["第八数据系列"]
+          "affects": [
+            "第八数据系列"
+          ]
         },
         "chartCacheHitColor": {
           "label": "缓存命中颜色",
           "description": "缓存命中可视化",
-          "affects": ["命中率图表", "成功指示"]
+          "affects": [
+            "命中率图表",
+            "成功指示"
+          ]
         },
         "chartCacheMissColor": {
           "label": "缓存未命中颜色",
           "description": "缓存未命中可视化",
-          "affects": ["未命中率图表", "警告指示"]
+          "affects": [
+            "未命中率图表",
+            "警告指示"
+          ]
         },
         "chartGridColor": {
           "label": "图表网格",
           "description": "图表网格线",
-          "affects": ["网格线", "坐标轴"]
+          "affects": [
+            "网格线",
+            "坐标轴"
+          ]
         },
         "chartTextColor": {
           "label": "图表文本",
           "description": "图表标签和图例",
-          "affects": ["坐标轴标签", "图例"]
+          "affects": [
+            "坐标轴标签",
+            "图例"
+          ]
         },
         "chartBorderColor": {
           "label": "图表边框",
           "description": "图表元素的边框颜色",
-          "affects": ["图表边框", "图表分隔线"]
+          "affects": [
+            "图表边框",
+            "图表分隔线"
+          ]
         },
         "gameColor1": {
           "label": "游戏颜色 1",
           "description": "第一个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColor2": {
           "label": "游戏颜色 2",
           "description": "第二个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColor3": {
           "label": "游戏颜色 3",
           "description": "第三个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColor4": {
           "label": "游戏颜色 4",
           "description": "第四个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColor5": {
           "label": "游戏颜色 5",
           "description": "第五个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColor6": {
           "label": "游戏颜色 6",
           "description": "第六个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColor7": {
           "label": "游戏颜色 7",
           "description": "第七个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColor8": {
           "label": "游戏颜色 8",
           "description": "第八个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColor9": {
           "label": "游戏颜色9",
           "description": "第九个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColor10": {
           "label": "游戏颜色10",
           "description": "第十个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColor11": {
           "label": "游戏颜色11",
           "description": "第十一个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColor12": {
           "label": "游戏颜色12",
           "description": "第十二个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColor13": {
           "label": "游戏颜色13",
           "description": "第十三个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColor14": {
           "label": "游戏颜色14",
           "description": "第十四个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColor15": {
           "label": "游戏颜色15",
           "description": "第十五个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColor16": {
           "label": "游戏颜色16",
           "description": "第十六个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColor17": {
           "label": "游戏颜色17",
           "description": "第十七个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColor18": {
           "label": "游戏颜色18",
           "description": "第十八个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColor19": {
           "label": "游戏颜色19",
           "description": "第十九个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColor20": {
           "label": "游戏颜色20",
           "description": "第二十个游戏图表扇区",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "gameColorOther": {
           "label": "游戏其他",
           "description": "其余游戏合并在一起",
-          "affects": ["磁盘游戏图表"]
+          "affects": [
+            "磁盘游戏图表"
+          ]
         },
         "eventColor1": {
           "label": "事件颜色1",
           "description": "第一个事件颜色选项",
-          "affects": ["事件日历点", "事件卡片", "事件列表项"]
+          "affects": [
+            "事件日历点",
+            "事件卡片",
+            "事件列表项"
+          ]
         },
         "eventColor2": {
           "label": "事件颜色2",
           "description": "第二个事件颜色选项",
-          "affects": ["事件日历点", "事件卡片", "事件列表项"]
+          "affects": [
+            "事件日历点",
+            "事件卡片",
+            "事件列表项"
+          ]
         },
         "eventColor3": {
           "label": "事件颜色3",
           "description": "第三个事件颜色选项",
-          "affects": ["事件日历点", "事件卡片", "事件列表项"]
+          "affects": [
+            "事件日历点",
+            "事件卡片",
+            "事件列表项"
+          ]
         },
         "eventColor4": {
           "label": "事件颜色4",
           "description": "第四个事件颜色选项",
-          "affects": ["事件日历点", "事件卡片", "事件列表项"]
+          "affects": [
+            "事件日历点",
+            "事件卡片",
+            "事件列表项"
+          ]
         },
         "eventColor5": {
           "label": "事件颜色5",
           "description": "第五个事件颜色选项",
-          "affects": ["事件日历点", "事件卡片", "事件列表项"]
+          "affects": [
+            "事件日历点",
+            "事件卡片",
+            "事件列表项"
+          ]
         },
         "eventColor6": {
           "label": "事件颜色6",
           "description": "第六个事件颜色选项",
-          "affects": ["事件日历点", "事件卡片", "事件列表项"]
+          "affects": [
+            "事件日历点",
+            "事件卡片",
+            "事件列表项"
+          ]
         },
         "eventColor7": {
           "label": "事件颜色7",
           "description": "第七个事件颜色选项",
-          "affects": ["事件日历点", "事件卡片", "事件列表项"]
+          "affects": [
+            "事件日历点",
+            "事件卡片",
+            "事件列表项"
+          ]
         },
         "eventColor8": {
           "label": "事件颜色8",
           "description": "第八个事件颜色选项",
-          "affects": ["事件日历点", "事件卡片", "事件列表项"]
+          "affects": [
+            "事件日历点",
+            "事件卡片",
+            "事件列表项"
+          ]
         },
         "steamColor": {
           "label": "Steam",
           "description": "Steam 平台颜色",
-          "affects": ["Steam 徽章", "Steam 图表", "Steam 预填充品牌"]
+          "affects": [
+            "Steam 徽章",
+            "Steam 图表",
+            "Steam 预填充品牌"
+          ]
         },
         "epicColor": {
           "label": "Epic Games",
           "description": "Epic Games 平台颜色",
-          "affects": ["Epic 徽章", "Epic 图表"]
+          "affects": [
+            "Epic 徽章",
+            "Epic 图表"
+          ]
         },
         "originColor": {
           "label": "Origin/EA",
           "description": "EA/Origin 平台颜色",
-          "affects": ["Origin 徽章", "EA 图表"]
+          "affects": [
+            "Origin 徽章",
+            "EA 图表"
+          ]
         },
         "blizzardColor": {
           "label": "暴雪",
           "description": "暴雪平台颜色",
-          "affects": ["暴雪徽章", "Battle.net 图表"]
+          "affects": [
+            "暴雪徽章",
+            "Battle.net 图表"
+          ]
         },
         "wsusColor": {
           "label": "Windows 更新",
           "description": "Windows 更新服务颜色",
-          "affects": ["Wsus 徽章", "更新图表"]
+          "affects": [
+            "Wsus 徽章",
+            "更新图表"
+          ]
         },
         "riotColor": {
           "label": "Riot Games",
           "description": "Riot Games 平台颜色",
-          "affects": ["Riot 徽章", "Riot 图表"]
+          "affects": [
+            "Riot 徽章",
+            "Riot 图表"
+          ]
         },
         "steamFaint": {
           "label": "Steam 淡色",
           "description": "用于细微背景和发光效果的 Steam 淡色强调",
-          "affects": ["预填充 Steam 卡片辉光", "预填充 Steam 卡片阴影"]
+          "affects": [
+            "预填充 Steam 卡片辉光",
+            "预填充 Steam 卡片阴影"
+          ]
         },
         "steamOnBorder": {
           "label": "Steam 边框",
           "description": "用于悬停边框的 Steam 强调色",
-          "affects": ["预填充 Steam 卡片悬停边框"]
+          "affects": [
+            "预填充 Steam 卡片悬停边框"
+          ]
         },
         "steamStrong": {
           "label": "Steam 深色",
           "description": "用于图标阴影的 Steam 深色强调",
-          "affects": ["预填充 Steam 图标阴影"]
+          "affects": [
+            "预填充 Steam 图标阴影"
+          ]
         },
         "epicFaint": {
           "label": "Epic 淡色",
           "description": "用于细微背景和发光效果的 Epic 淡色强调",
-          "affects": ["预填充 Epic 卡片辉光", "预填充 Epic 卡片阴影"]
+          "affects": [
+            "预填充 Epic 卡片辉光",
+            "预填充 Epic 卡片阴影"
+          ]
         },
         "epicOnBorder": {
           "label": "Epic 边框",
           "description": "用于悬停边框的 Epic 强调色",
-          "affects": ["预填充 Epic 卡片悬停边框"]
+          "affects": [
+            "预填充 Epic 卡片悬停边框"
+          ]
         },
         "epicStrong": {
           "label": "Epic 深色",
           "description": "用于图标阴影的 Epic 深色强调",
-          "affects": ["预填充 Epic 图标阴影"]
+          "affects": [
+            "预填充 Epic 图标阴影"
+          ]
         },
         "xboxColor": {
           "label": "Xbox Live",
           "description": "Xbox Live 平台颜色",
-          "affects": ["Xbox 徽章", "Xbox 图表"]
+          "affects": [
+            "Xbox 徽章",
+            "Xbox 图表"
+          ]
         },
         "ubisoftColor": {
           "label": "育碧",
           "description": "育碧平台颜色",
-          "affects": ["育碧徽章", "育碧图表"]
+          "affects": [
+            "育碧徽章",
+            "育碧图表"
+          ]
         },
         "gogColor": {
           "label": "GOG",
           "description": "GOG 平台颜色",
-          "affects": ["GOG 徽章", "GOG 图表"]
+          "affects": [
+            "GOG 徽章",
+            "GOG 图表"
+          ]
         },
         "rockstarColor": {
           "label": "Rockstar Games",
           "description": "Rockstar Games 平台颜色",
-          "affects": ["Rockstar 徽章", "Rockstar 图表"]
+          "affects": [
+            "Rockstar 徽章",
+            "Rockstar 图表"
+          ]
         },
         "arenanetColor": {
           "label": "ArenaNet",
           "description": "ArenaNet 平台颜色",
-          "affects": ["ArenaNet 徽章", "ArenaNet 图表"]
+          "affects": [
+            "ArenaNet 徽章",
+            "ArenaNet 图表"
+          ]
         },
         "bsgColor": {
           "label": "BSG",
           "description": "BSG 平台颜色",
-          "affects": ["BSG 徽章", "BSG 图表"]
+          "affects": [
+            "BSG 徽章",
+            "BSG 图表"
+          ]
         },
         "cityofheroesColor": {
           "label": "城市英雄",
           "description": "城市英雄平台颜色",
-          "affects": ["城市英雄徽章", "城市英雄图表"]
+          "affects": [
+            "城市英雄徽章",
+            "城市英雄图表"
+          ]
         },
         "codColor": {
           "label": "使命召唤",
           "description": "使命召唤平台颜色",
-          "affects": ["使命召唤徽章", "使命召唤图表"]
+          "affects": [
+            "使命召唤徽章",
+            "使命召唤图表"
+          ]
         },
         "daybreakColor": {
           "label": "Daybreak",
           "description": "Daybreak 平台颜色",
-          "affects": ["Daybreak 徽章", "Daybreak 图表"]
+          "affects": [
+            "Daybreak 徽章",
+            "Daybreak 图表"
+          ]
         },
         "frontierColor": {
           "label": "Frontier",
           "description": "Frontier 平台颜色",
-          "affects": ["Frontier 徽章", "Frontier 图表"]
+          "affects": [
+            "Frontier 徽章",
+            "Frontier 图表"
+          ]
         },
         "neverwinterColor": {
           "label": "Neverwinter",
           "description": "Neverwinter 平台颜色",
-          "affects": ["Neverwinter 徽章", "Neverwinter 图表"]
+          "affects": [
+            "Neverwinter 徽章",
+            "Neverwinter 图表"
+          ]
         },
         "nexusmodsColor": {
           "label": "Nexus Mods",
           "description": "Nexus Mods 平台颜色",
-          "affects": ["Nexus Mods 徽章", "Nexus Mods 图表"]
+          "affects": [
+            "Nexus Mods 徽章",
+            "Nexus Mods 图表"
+          ]
         },
         "nintendoColor": {
           "label": "任天堂",
           "description": "任天堂平台颜色",
-          "affects": ["任天堂徽章", "任天堂图表"]
+          "affects": [
+            "任天堂徽章",
+            "任天堂图表"
+          ]
         },
         "pathofexileColor": {
           "label": "流放之路",
           "description": "流放之路平台颜色",
-          "affects": ["流放之路徽章", "流放之路图表"]
+          "affects": [
+            "流放之路徽章",
+            "流放之路图表"
+          ]
         },
         "renegadexColor": {
           "label": "Renegade X",
           "description": "Renegade X 平台颜色",
-          "affects": ["Renegade X 徽章", "Renegade X 图表"]
+          "affects": [
+            "Renegade X 徽章",
+            "Renegade X 图表"
+          ]
         },
         "sonyColor": {
           "label": "索尼",
           "description": "索尼平台颜色",
-          "affects": ["索尼徽章", "索尼图表"]
+          "affects": [
+            "索尼徽章",
+            "索尼图表"
+          ]
         },
         "squareColor": {
           "label": "史克威尔艾尼克斯",
           "description": "史克威尔艾尼克斯平台颜色",
-          "affects": ["史克威尔艾尼克斯徽章", "史克威尔艾尼克斯图表"]
+          "affects": [
+            "史克威尔艾尼克斯徽章",
+            "史克威尔艾尼克斯图表"
+          ]
         },
         "tesoColor": {
           "label": "上古卷轴 Online",
           "description": "上古卷轴 Online 平台颜色",
-          "affects": ["上古卷轴 Online 徽章", "上古卷轴 Online 图表"]
+          "affects": [
+            "上古卷轴 Online 徽章",
+            "上古卷轴 Online 图表"
+          ]
         },
         "testColor": {
           "label": "测试",
           "description": "测试平台颜色",
-          "affects": ["测试徽章", "测试图表"]
+          "affects": [
+            "测试徽章",
+            "测试图表"
+          ]
         },
         "warframeColor": {
           "label": "星际战甲",
           "description": "星际战甲平台颜色",
-          "affects": ["星际战甲徽章", "星际战甲图表"]
+          "affects": [
+            "星际战甲徽章",
+            "星际战甲图表"
+          ]
         },
         "wargamingColor": {
           "label": "Wargaming",
           "description": "Wargaming 平台颜色",
-          "affects": ["Wargaming 徽章", "Wargaming 图表"]
+          "affects": [
+            "Wargaming 徽章",
+            "Wargaming 图表"
+          ]
         },
         "hitRateHighBg": {
           "label": "高命中率背景",
           "description": "高缓存命中率背景",
-          "affects": ["90%+ 命中率徽章", "成功指示"]
+          "affects": [
+            "90%+ 命中率徽章",
+            "成功指示"
+          ]
         },
         "hitRateHighText": {
           "label": "高命中率文本",
           "description": "高命中率文本颜色",
-          "affects": ["高命中率标签"]
+          "affects": [
+            "高命中率标签"
+          ]
         },
         "hitRateMediumBg": {
           "label": "中命中率背景",
           "description": "中等缓存命中率背景",
-          "affects": ["50-89% 命中率徽章"]
+          "affects": [
+            "50-89% 命中率徽章"
+          ]
         },
         "hitRateMediumText": {
           "label": "中命中率文本",
           "description": "中等命中率文本颜色",
-          "affects": ["中等命中率标签"]
+          "affects": [
+            "中等命中率标签"
+          ]
         },
         "hitRateLowBg": {
           "label": "低命中率背景",
           "description": "低缓存命中率背景",
-          "affects": ["0-49% 命中率徽章"]
+          "affects": [
+            "0-49% 命中率徽章"
+          ]
         },
         "hitRateLowText": {
           "label": "低命中率文本",
           "description": "低命中率文本颜色",
-          "affects": ["低命中率标签"]
+          "affects": [
+            "低命中率标签"
+          ]
         },
         "hitRateWarningBg": {
           "label": "警告命中率背景",
           "description": "警告命中率背景",
-          "affects": ["关键性能警告"]
+          "affects": [
+            "关键性能警告"
+          ]
         },
         "hitRateWarningText": {
           "label": "警告命中率文本",
           "description": "警告命中率文本颜色",
-          "affects": ["警告标签"]
+          "affects": [
+            "警告标签"
+          ]
         },
         "actionResetBg": {
           "label": "重置按钮背景",
           "description": "重置操作按钮背景",
-          "affects": ["重置按钮", "清除操作"]
+          "affects": [
+            "重置按钮",
+            "清除操作"
+          ]
         },
         "actionResetHover": {
           "label": "重置按钮悬停",
           "description": "重置按钮悬停状态",
-          "affects": ["重置按钮悬停"]
+          "affects": [
+            "重置按钮悬停"
+          ]
         },
         "actionProcessBg": {
           "label": "运行按钮背景",
           "description": "运行操作按钮背景",
-          "affects": ["运行按钮", "启动操作", "扫描操作"]
+          "affects": [
+            "运行按钮",
+            "启动操作",
+            "扫描操作"
+          ]
         },
         "actionProcessHover": {
           "label": "运行按钮悬停",
           "description": "运行按钮悬停状态",
-          "affects": ["运行按钮悬停"]
+          "affects": [
+            "运行按钮悬停"
+          ]
         },
         "actionStopBg": {
           "label": "停止按钮背景",
           "description": "停止和取消操作按钮背景",
-          "affects": ["停止按钮", "取消下载"]
+          "affects": [
+            "停止按钮",
+            "取消下载"
+          ]
         },
         "actionStopHover": {
           "label": "停止按钮悬停",
           "description": "停止按钮悬停状态",
-          "affects": ["停止按钮悬停"]
+          "affects": [
+            "停止按钮悬停"
+          ]
         },
         "actionDeleteBg": {
           "label": "危险操作按钮背景",
           "description": "危险操作按钮背景",
-          "affects": ["删除按钮", "移除操作", "清除操作"]
+          "affects": [
+            "删除按钮",
+            "移除操作",
+            "清除操作"
+          ]
         },
         "actionDeleteHover": {
           "label": "危险操作按钮悬停",
           "description": "危险操作按钮悬停状态",
-          "affects": ["危险操作按钮悬停"]
+          "affects": [
+            "危险操作按钮悬停"
+          ]
         },
         "scrollbarTrack": {
           "label": "滚动条轨道",
           "description": "滚动条背景轨道",
-          "affects": ["滚动条轨道", "滚动条槽"]
+          "affects": [
+            "滚动条轨道",
+            "滚动条槽"
+          ]
         },
         "scrollbarThumb": {
           "label": "滚动条滑块",
           "description": "滚动条可拖拽元素",
-          "affects": ["滚动条手柄"]
+          "affects": [
+            "滚动条手柄"
+          ]
         },
         "scrollbarHover": {
           "label": "滚动条悬停",
           "description": "滚动条悬停状态",
-          "affects": ["滚动条悬停效果"]
+          "affects": [
+            "滚动条悬停效果"
+          ]
         },
         "iconBgBlue": {
           "label": "数据库图标（总缓存）",
           "description": "数据库/存储图标背景",
-          "affects": ["总缓存卡片图标", "数据库指示"]
+          "affects": [
+            "总缓存卡片图标",
+            "数据库指示"
+          ]
         },
         "iconBgGreen": {
           "label": "硬盘图标（已用空间）",
           "description": "硬盘/存储图标背景",
-          "affects": ["已用空间卡片图标", "存储指示"]
+          "affects": [
+            "已用空间卡片图标",
+            "存储指示"
+          ]
         },
         "iconBgEmerald": {
           "label": "趋势图标（节省带宽）",
           "description": "趋势/增长图标背景",
-          "affects": ["节省带宽卡片图标", "增长指示"]
+          "affects": [
+            "节省带宽卡片图标",
+            "增长指示"
+          ]
         },
         "iconBgPurple": {
           "label": "闪电图标（新增到缓存）",
           "description": "闪电图标背景",
-          "affects": ["新增缓存卡片图标", "速度指示"]
+          "affects": [
+            "新增缓存卡片图标",
+            "速度指示"
+          ]
         },
         "iconBgIndigo": {
           "label": "服务器图标（总服务量）",
           "description": "服务器图标背景",
-          "affects": ["总服务卡片图标", "服务器指示"]
+          "affects": [
+            "总服务卡片图标",
+            "服务器指示"
+          ]
         },
         "iconBgOrange": {
           "label": "下载图标（活跃下载）",
           "description": "下载图标背景",
-          "affects": ["活跃下载卡片图标", "下载指示"]
+          "affects": [
+            "活跃下载卡片图标",
+            "下载指示"
+          ]
         },
         "iconBgYellow": {
           "label": "用户图标（活跃客户端）",
           "description": "用户/人物图标背景",
-          "affects": ["活跃客户端卡片图标", "客户端指示"]
+          "affects": [
+            "活跃客户端卡片图标",
+            "客户端指示"
+          ]
         },
         "iconBgCyan": {
           "label": "活动图标（缓存命中率）",
           "description": "活动/性能图标背景",
-          "affects": ["缓存命中率卡片图标", "性能指示"]
+          "affects": [
+            "缓存命中率卡片图标",
+            "性能指示"
+          ]
         },
         "iconBgTeal": {
           "label": "蓝绿色图标背景",
           "description": "蓝绿色区块图标的背景",
-          "affects": ["蓝绿色统计卡片图标", "蓝绿色区块图标"]
+          "affects": [
+            "蓝绿色统计卡片图标",
+            "蓝绿色区块图标"
+          ]
         },
         "iconBgRed": {
           "label": "错误图标（关键状态）",
           "description": "错误/关键状态图标背景",
-          "affects": ["错误指示", "关键状态图标"]
+          "affects": [
+            "错误指示",
+            "关键状态图标"
+          ]
         },
         "iconBlueMuted": {
           "label": "蓝色图标光晕",
           "description": "展开时蓝色区块图标背后的阴影光晕",
-          "affects": ["展开手风琴图标光晕（蓝色）"]
+          "affects": [
+            "展开手风琴图标光晕（蓝色）"
+          ]
         },
         "iconGreenMuted": {
           "label": "绿色图标光晕",
           "description": "展开时绿色区块图标背后的阴影光晕",
-          "affects": ["展开手风琴图标光晕（绿色）"]
+          "affects": [
+            "展开手风琴图标光晕（绿色）"
+          ]
         },
         "iconEmeraldMuted": {
           "label": "祖母绿图标光晕",
           "description": "展开时祖母绿区块图标背后的阴影光晕",
-          "affects": ["展开手风琴图标光晕（祖母绿）"]
+          "affects": [
+            "展开手风琴图标光晕（祖母绿）"
+          ]
         },
         "iconPurpleMuted": {
           "label": "紫色图标光晕",
           "description": "展开时紫色区块图标背后的阴影光晕",
-          "affects": ["展开手风琴图标光晕（紫色）"]
+          "affects": [
+            "展开手风琴图标光晕（紫色）"
+          ]
         },
         "iconIndigoMuted": {
           "label": "靛蓝图标光晕",
           "description": "展开时靛蓝区块图标背后的阴影光晕",
-          "affects": ["展开手风琴图标光晕（靛蓝）"]
+          "affects": [
+            "展开手风琴图标光晕（靛蓝）"
+          ]
         },
         "iconOrangeMuted": {
           "label": "橙色图标光晕",
           "description": "展开时橙色区块图标背后的阴影光晕",
-          "affects": ["展开手风琴图标光晕（橙色）"]
+          "affects": [
+            "展开手风琴图标光晕（橙色）"
+          ]
         },
         "iconYellowMuted": {
           "label": "黄色图标光晕",
           "description": "展开时黄色区块图标背后的阴影光晕",
-          "affects": ["展开手风琴图标光晕（黄色）"]
+          "affects": [
+            "展开手风琴图标光晕（黄色）"
+          ]
         },
         "iconCyanMuted": {
           "label": "青色图标光晕",
           "description": "展开时青色区块图标背后的阴影光晕",
-          "affects": ["展开手风琴图标光晕（青色）"]
+          "affects": [
+            "展开手风琴图标光晕（青色）"
+          ]
         },
         "iconTealMuted": {
           "label": "蓝绿色图标光晕",
           "description": "展开时蓝绿色区块图标背后的阴影光晕",
-          "affects": ["展开手风琴图标光晕（蓝绿色）"]
+          "affects": [
+            "展开手风琴图标光晕（蓝绿色）"
+          ]
         },
         "iconRedMuted": {
           "label": "红色图标光晕",
           "description": "展开时红色区块图标背后的阴影光晕",
-          "affects": ["展开手风琴图标光晕（红色）"]
+          "affects": [
+            "展开手风琴图标光晕（红色）"
+          ]
         },
         "iconGrayMuted": {
           "label": "灰色图标光晕",
           "description": "展开时灰色区块图标背后的阴影光晕",
-          "affects": ["展开手风琴图标光晕（灰色）"]
+          "affects": [
+            "展开手风琴图标光晕（灰色）"
+          ]
         }
       }
     }
