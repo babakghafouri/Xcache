@@ -6,7 +6,7 @@ services:
     container_name: lancache-manager
     restart: unless-stopped
     ports:
-      - "8080:80"
+      # Appliance startup validates XCACHE_BIND_ADDRESS as a private LAN IP before Compose starts.\n      # The default preserves the upstream standalone deployment behavior.\n      - "${XCACHE_BIND_ADDRESS:-0.0.0.0}:8080:80"
 
     # Host-run nginx only: uncomment to let the manager find the host nginx master.
     # Keep PUID/PGID at normal non-root values. Docker grants CAP_KILL by default,
