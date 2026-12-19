@@ -1,22 +1,15 @@
 [Unit]
 Description=XCache Appliance privileged storage IPC agent
-After=xcache-appliance-network-setup.service
 Requires=xcache-appliance-network-setup.service
-Before=docker.service
+After=xcache-appliance-network-setup.service
 
 [Service]
 Type=simple
 User=root
 Group=www-data
-RuntimeDirectory=xcache-appliance
-RuntimeDirectoryMode=0750
-UMask=0007
 Environment=XCACHE_STORAGE_SOCKET_PATH=/run/xcache-appliance/storage.sock
 Environment=XCACHE_API_UID=33
 Environment=XCACHE_API_GID=33
 ExecStart=/usr/bin/python3 /usr/local/lib/xcache-appliance/xcache-storage-agent.py
 Restart=on-failure
 RestartSec=2
-
-[Install]
-WantedBy=multi-user.target
