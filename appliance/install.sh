@@ -11,6 +11,16 @@ fi
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y ca-certificates curl gnupg git jq xfsprogs lvm2 mdadm smartmontools nvme-cli ethtool sysstat htop vim rsync openssl whiptail less network-manager cockpit cockpit-storaged
+# Debian installer may create the appliance operator without sudo membership.
+# Enable sudo for normal interactive accounts so the local tty1 console can elevate.
+apt-get install -y sudo
+getent group sudo >/dev/null || groupadd sudo
+while IFS=: read -r username _ uid _ _ home shell; do
+  if [[ "$uid" -ge 1000 && "$uid" -lt 60000 && "$home" == /home/* && "$shell" != */nologin && "$shell" != */false ]]; then
+    usermod -aG sudo "$username"
+    echo "Granted sudo access to appliance operator: $username"
+  fi
+done < <(getent passwd)
 apt-get install -y cockpit-networkmanager || true
 install -d -m 0755 /etc/apt/keyrings
 curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
