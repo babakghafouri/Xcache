@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-BASE_ISO="\${1:?Usage: build-iso.sh debian-mini.iso output.iso}"
-OUT_ISO="\${2:?Usage: build-iso.sh debian-mini.iso output.iso}"
-ROOT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
+BASE_ISO="${1:?Usage: build-iso.sh debian-mini.iso output.iso}"
+OUT_ISO="${2:?Usage: build-iso.sh debian-mini.iso output.iso}"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 command -v xorriso >/dev/null || { echo "xorriso is required" >&2; exit 1; }
@@ -47,11 +47,11 @@ PY
 echo "[4/5] Rebuilding hybrid ISO while preserving El Torito boot records"
 args=(-indev "$BASE_ISO" -outdev "$OUT_ISO" -map "$WORK/payload" /admin98-xcache)
 while IFS= read -r -d '' cfg; do
-  iso_path="/\${cfg#"$WORK/iso-root/"}"
+  iso_path="/${cfg#"$WORK/iso-root/"}"
   args+=(-map "$cfg" "$iso_path")
 done < <(find "$WORK/iso-root" -type f \( -name txt.cfg -o -name isolinux.cfg -o -name grub.cfg \) -print0)
 args+=(-boot_image any replay -end)
-xorriso "\${args[@]}" >/dev/null
+xorriso "${args[@]}" >/dev/null
 echo "[5/5] Verifying boot catalog and output"
 xorriso -indev "$OUT_ISO" -report_el_torito plain 2>&1 | grep -E "El Torito|Boot img|Platform|Bootable" || true
 test -s "$OUT_ISO"
