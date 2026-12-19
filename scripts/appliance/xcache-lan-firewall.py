@@ -45,8 +45,8 @@ def nft_rules(network: ipaddress._BaseNetwork, port: int) -> str:
         f"add chain inet {TABLE} forward {{ type filter hook forward priority -5; policy accept; }}",
         f"add rule inet {TABLE} input {source} tcp dport {port} accept",
         f"add rule inet {TABLE} input tcp dport {port} drop",
-        f"add rule inet {TABLE} forward {source} ct original proto-dst {port} accept",
-        f"add rule inet {TABLE} forward ct original proto-dst {port} drop",
+        f"add rule inet {TABLE} forward meta l4proto tcp {source} ct original proto-dst {port} accept",
+        f"add rule inet {TABLE} forward meta l4proto tcp ct original proto-dst {port} drop",
         "",
     ])
 
