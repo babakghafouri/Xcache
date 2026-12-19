@@ -88,19 +88,24 @@ def resolve_selected_partition(uuid: str, expected_id: str) -> tuple[Path, dict[
 
 
 def ensure_not_system_disk(device_path: Path) -> None:
-    mounts = run_json(["findmnt", "--json", "--output", "SOURCE,TARGET"])
-    system_sources = {
-        str(item.get("source"))
-        for item in mounts.get("filesystems") or []
-        if item.get("target") in ("/", "/boot", "/boot/efi", "/efi") and item.get("source")
-    }
-    block = run_json(["lsblk", "--json", "--tree", "--output", "NAME,PATH,TYPE,PKNAME"])
+    mounts = run_json(["findmnt", "--json", "--output", "SOURCE,TARGET,UUID"])
+    system_mounts = [
+        item for item in mounts.get("filesystems") or []
+        if item.get("target") in ("/", "/boot", "/boot/efi", "/efi")
+    ]
+    system_sources = {str(item.get("source")) for item in system_mounts if item.get("source")}
+    system_uuids = {str(item.get("uuid")).lower() for item in system_mounts if item.get("uuid")}
+    for source in system_sources:
+        if source.startswith("UUID="):
+            system_uuids.add(source[5:].lower())
+    block = run_json(["lsblk", "--json", "--tree", "--output", "NAME,PATH,TYPE,PKNAME,UUID"])
     protected: set[str] = set()
-    canonical_sources = {os.path.realpath(source) for source in system_sources}
+    canonical_sources = {os.path.realpath(source) for source in system_sources if not source.startswith("UUID=")}
 
     def visit(node: dict[str, Any], inherited: bool = False) -> bool:
         path = str(node.get("path") or "")
-        matches = bool(path) and os.path.realpath(path) in canonical_sources
+        node_uuid = str(node.get("uuid") or "").lower()
+        matches = (bool(path) and os.path.realpath(path) in canonical_sources) or (node_uuid and node_uuid in system_uuids)
         selected = inherited or matches
         for child in node.get("children") or []:
             selected = visit(child, selected) or selected
