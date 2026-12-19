@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Narrow XCache cache-volume mount helper.
+
+Only explicitly selected, existing XFS/ext4 partitions can be mounted.
+No format, partition, wipe, repair, force-unmount, or arbitrary target-path
+operation is exposed. Invoke only from a privileged, authenticated backend.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+from typing import Any
+
+UUID_RE = re.compile(r"^[A-Fa-f0-9-]{8,64}$")
+ALLOWED_FILESYSTEMS = {"xfs", "ext4"}
+BASE_MOUNT = Path("/mnt/xcache/disks")
+BY_UUID = Path("/dev/disk/by-uuid")
+BY_ID = Path("/dev/disk/by-id")
+
+
+def validate_uuid(value: str) -> str:
+    value = value.strip()
+    if not UUID_RE.fullmatch(value):
+        raise ValueError("invalid filesystem UUID")
+    return value
+
+
+def mount_target(uuid: str, base: Path = BASE_MOUNT) -> Path:
+    return base / validate_uuid(uuid)
+
+
+def run_json(argv: list[str]) -> dict[str, Any]:
+    result = subprocess.run(argv, check=True, capture_output=True, text=True)
+    return json.loads(result.stdout or "{}")
+
+
+def walk(node: dict[str, Any]):
+    yield node
+    for child in node.get("children") or []:
+        yield from walk(child)
+
+
+def resolve_selected_partition(uuid: str, expected_id: str) -> tuple[Path, dict[str, Any]]:
+    uuid = validate_uuid(uuid)
+    if not expected_id.startswith(str(BY_ID) + "/") or ".." in Path(expected_id).parts:
+        raise ValueError("expected device identity must be a /dev/disk/by-id alias")
+    uuid_link = BY_UUID / uuid
+    if not uuid_link.is_symlink():
+        raise ValueError("filesystem UUID is not present under /dev/disk/by-uuid")
+    if not Path(expected_id).is_symlink():
+        raise ValueError("selected stable device alias is not present")
+    uuid_device = Path(os.path.realpath(uuid_link))
+    selected_device = Path(os.path.realpath(expected_id))
+    if uuid_device != selected_device:
+        raise ValueError("device identity changed: UUID and selected by-id alias resolve to different devices")
+    if not uuid_device.exists() or not stat.S_ISBLK(uuid_device.stat().st_mode):
+        raise ValueError("selected path is not a block device")
+
+    block = run_json([
+        "lsblk", "--json", "--output",
+        "PATH,TYPE,FSTYPE,UUID,SERIAL,WWN,RO,PKNAME",
+        str(uuid_device),
+    ])
+    nodes = block.get("blockdevices") or []
+    matches = [
+        item for root in nodes for item in walk(root)
+        if str(item.get("uuid") or "").lower() == uuid.lower()
+    ]
+    if len(matches) != 1:
+        raise ValueError("filesystem UUID is missing or ambiguous in block-device inventory")
+    device = matches[0]
+    if device.get("type") != "part":
+        raise ValueError("only a dedicated partition can be mounted as a cache volume")
+    filesystem = str(device.get("fstype") or "").lower()
+    if filesystem not in ALLOWED_FILESYSTEMS:
+        raise ValueError(f"unsupported existing filesystem: {filesystem or 'unknown'}")
+    if bool(device.get("ro")):
+        raise ValueError("selected filesystem is read-only")
+    return uuid_device, device
+
+
+def ensure_not_system_disk(device_path: Path) -> None:
+    mounts = run_json(["findmnt", "--json", "--output", "SOURCE,TARGET"])
+    system_sources = {
+        str(item.get("source"))
+        for item in mounts.get("filesystems") or []
+        if item.get("target") in ("/", "/boot", "/boot/efi", "/efi") and item.get("source")
+    }
+    block = run_json(["lsblk", "--json", "--output", "PATH,TYPE,PKNAME"])
+    protected: set[str] = set()
+    canonical_sources = {os.path.realpath(source) for source in system_sources}
+
+    def visit(node: dict[str, Any], inherited: bool = False) -> bool:
+        path = str(node.get("path") or "")
+        matches = bool(path) and os.path.realpath(path) in canonical_sources
+        selected = inherited or matches
+        for child in node.get("children") or []:
+            selected = visit(child, selected) or selected
+        if selected and path:
+            protected.add(os.path.realpath(path))
+        return selected
+
+    for root in block.get("blockdevices") or []:
+        visit(root)
+    if os.path.realpath(str(device_path)) in protected:
+        raise ValueError("system/root/boot disk is protected")
+
+
+def find_mountpoint(path: Path) -> dict[str, Any] | None:
+    result = subprocess.run(
+        ["findmnt", "--json", "--mountpoint", str(path), "--output", "SOURCE,TARGET,FSTYPE"],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        return None
+    data = json.loads(result.stdout or "{}")
+    entries = data.get("filesystems") or []
+    return entries[0] if len(entries) == 1 else None
+
+
+def source_is_selected(source: str, uuid: str) -> bool:
+    expected = os.path.realpath(BY_UUID / validate_uuid(uuid))
+    return os.path.realpath(source) == expected
+
+
+def ensure_mount_target_empty(target: Path) -> None:
+    target.mkdir(parents=True, exist_ok=True)
+    if any(target.iterdir()):
+        raise ValueError("mount target is not empty; refusing to hide existing files")
+
+
+def docker_uses_path(target: Path) -> bool:
+    if not shutil.which("docker"):
+        raise RuntimeError("Docker CLI is required to verify cache-volume use before unmount")
+    result = subprocess.run(["docker", "ps", "-q"], check=True, capture_output=True, text=True)
+    container_ids = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    if not container_ids:
+        return False
+    inspected = subprocess.run(
+        ["docker", "inspect", *container_ids],
+        check=True, capture_output=True, text=True,
+    )
+    containers = json.loads(inspected.stdout or "[]")
+    root = os.path.realpath(target)
+    for container in containers:
+        for mount in container.get("Mounts") or []:
+            source = mount.get("Source")
+            if not source:
+                continue
+            resolved = os.path.realpath(source)
+            try:
+                if os.path.commonpath([root, resolved]) == root:
+                    return True
+            except ValueError:
+                continue
+    return False
+
+
+def ensure_no_open_users(target: Path) -> None:
+    if not shutil.which("fuser"):
+        raise RuntimeError("psmisc/fuser is required to verify that the volume is not in use")
+    result = subprocess.run(["fuser", "-m", str(target)], capture_output=True, text=True)
+    if result.returncode == 0:
+        raise ValueError("volume is in use by one or more host processes")
+    if result.returncode != 1:
+        raise RuntimeError("could not reliably verify whether the volume is in use")
+
+
+def mount_volume(uuid: str, expected_id: str) -> dict[str, str]:
+    uuid = validate_uuid(uuid)
+    device_path, device = resolve_selected_partition(uuid, expected_id)
+    ensure_not_system_disk(device_path)
+    target = mount_target(uuid)
+    if find_mountpoint(target) is not None:
+        raise ValueError("mount target is already mounted")
+    ensure_mount_target_empty(target)
+    if docker_uses_path(target):
+        raise ValueError("a running container already references this mount path")
+    filesystem = str(device["fstype"]).lower()
+    subprocess.run(
+        ["mount", "-t", filesystem, "-o", "noatime", str(BY_UUID / uuid), str(target)],
+        check=True,
+    )
+    mounted = find_mountpoint(target)
+    if not mounted or not source_is_selected(str(mounted.get("source") or ""), uuid):
+        raise RuntimeError("mount verification failed; inspect the host before retrying")
+    return {"uuid": uuid, "mountPath": str(target), "filesystem": filesystem, "status": "mounted"}
+
+
+def unmount_volume(uuid: str, expected_id: str) -> dict[str, str]:
+    uuid = validate_uuid(uuid)
+    device_path, _ = resolve_selected_partition(uuid, expected_id)
+    ensure_not_system_disk(device_path)
+    target = mount_target(uuid)
+    mounted = find_mountpoint(target)
+    if not mounted:
+        raise ValueError("selected cache volume is not mounted at its managed path")
+    if not source_is_selected(str(mounted.get("source") or ""), uuid):
+        raise ValueError("managed mount path points to a different device")
+    if docker_uses_path(target):
+        raise ValueError("a running Docker container references this cache volume")
+    ensure_no_open_users(target)
+    subprocess.run(["umount", str(target)], check=True)
+    if find_mountpoint(target) is not None:
+        raise RuntimeError("unmount verification failed")
+    return {"uuid": uuid, "mountPath": str(target), "status": "unmounted"}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--action", choices=("mount", "unmount"), required=True)
+    parser.add_argument("--uuid", required=True)
+    parser.add_argument("--expected-id", required=True, help="exact /dev/disk/by-id alias shown in inventory")
+    args = parser.parse_args()
+    if os.geteuid() != 0:
+        print("xcache-storage-helper: must run as root", file=sys.stderr)
+        return 2
+    try:
+        result = mount_volume(args.uuid, args.expected_id) if args.action == "mount" else unmount_volume(args.uuid, args.expected_id)
+        print(json.dumps(result, indent=2))
+        return 0
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+        print(f"xcache-storage-helper: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
