@@ -4,7 +4,7 @@ services:
     container_name: lancache-manager
     restart: unless-stopped
     ports:
-      - "\${XCC_BIND_IP:-0.0.0.0}:8080:80"
+      - "${XCC_BIND_IP:-0.0.0.0}:8080:80"
     volumes:
       - ./data:/data
       - /mnt/lancache/logs:/logs:ro
@@ -12,7 +12,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
       POSTGRES_USER: lancache
-      POSTGRES_PASSWORD: \${XCC_DB_PASSWORD}
+      POSTGRES_PASSWORD: ${XCC_DB_PASSWORD}
       PUID: 33
       PGID: 33
       TZ: Asia/Tehran
