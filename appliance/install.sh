@@ -10,7 +10,7 @@ if [[ "$ID" != debian || "$VERSION_CODENAME" != trixie ]]; then
 fi
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y ca-certificates curl gnupg git jq xfsprogs lvm2 mdadm smartmontools nvme-cli ethtool sysstat htop vim rsync openssl network-manager cockpit cockpit-storaged
+apt-get install -y ca-certificates curl gnupg git jq xfsprogs lvm2 mdadm smartmontools nvme-cli ethtool sysstat htop vim rsync openssl whiptail less network-manager cockpit cockpit-storaged
 apt-get install -y cockpit-networkmanager || true
 install -d -m 0755 /etc/apt/keyrings
 curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
@@ -24,6 +24,9 @@ systemctl enable --now NetworkManager || true
 install -D -m 0644 /opt/admin98-xcache/sysctl/99-admin98-xcache.conf /etc/sysctl.d/99-admin98-xcache.conf
 sysctl --system
 install -d -m 0755 /opt/lancache/hooks /opt/lancache-manager /opt/xcache /var/lib/admin98-xcache
+install -m 0755 /opt/admin98-xcache/admin98-xcache-console.sh /usr/local/sbin/admin98-xcache-console
+install -m 0644 /opt/admin98-xcache/admin98-xcache-console.profile /etc/profile.d/admin98-xcache-console.sh
+install -m 0644 /opt/admin98-xcache/VERSION /opt/admin98-xcache/VERSION
 install -m 0644 /opt/admin98-xcache/docker-compose-lancache.yml /opt/lancache/docker-compose.yml
 install -m 0644 /opt/admin98-xcache/docker-compose-xcc.yml /opt/lancache-manager/docker-compose.yml
 install -m 0755 /opt/admin98-xcache/hooks/12_worker_tuning.sh /opt/lancache/hooks/12_worker_tuning.sh
