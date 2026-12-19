@@ -2,7 +2,8 @@
 Description=XCache Appliance LAN-only management firewall
 Documentation=https://github.com/babakghafouri/Xcache/tree/feature/xcache-appliance-lan-separate-storage/scripts/appliance
 Wants=network-online.target
-After=network-online.target nftables.service
+Requires=xcache-appliance-network-setup.service
+After=network-online.target nftables.service xcache-appliance-network-setup.service
 Before=docker.service
 
 [Service]
