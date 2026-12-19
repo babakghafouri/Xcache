@@ -63,3 +63,18 @@ Mount paths are stable and derived from filesystem UUID, not /dev/sdX enumeratio
 - An in-use disk cannot be unmounted.
 - Every destructive operation is explicitly confirmed and revalidated server-side.
 - Automated tests cover device identity changes, duplicate UUIDs, mount conflicts, system-disk exclusion, authorization, CSRF, and firewall/bind behavior.
+
+
+## First-boot LAN selection and firewall enforcement
+
+The appliance image must automatically select the unique private address on the unique default-route interface. Prefer exactly one RFC1918 IPv4 address; if none exists, accept exactly one IPv6 ULA. If the interface or address is ambiguous, setup fails closed rather than binding to all interfaces.
+
+The selected address and CIDR are stored in /etc/xcache-appliance/network.env, owned by root with mode 0600. The first-boot service must never overwrite an existing network configuration automatically.
+
+A dedicated nftables table restricts the published management port (TCP/8080) for both direct host-proxy input and Docker DNAT forwarding. The Docker systemd service is ordered after and requires the LAN firewall service on the dedicated appliance image. If LAN discovery or firewall setup fails, Docker must not start on the appliance image. Other host/container traffic is outside the XCache management-port rules.
+
+## Cache volume helper boundary
+
+A privileged host helper may mount or unmount only an explicitly selected existing XFS/ext4 partition. It requires the filesystem UUID and matching /dev/disk/by-id alias, rejects duplicate UUIDs, checks root/boot ancestry, and derives the only mount path from the UUID. It must block unmount when any Docker container or host process uses the volume. The browser never invokes this helper directly; only authenticated and authorized backend endpoints may broker fixed operations over a restricted local IPC channel.
+
+Formatting, wiping, partitioning, filesystem repair, force-unmount, and lazy-unmount remain disabled until a separately reviewed destructive-operation design is approved.
