@@ -6,7 +6,7 @@ MOUNT="/mnt/lancache"
 command -v whiptail >/dev/null || { echo "Install whiptail"; exit 1; }
 msg(){ whiptail --title "$APP" --msgbox "$1" 20 78; }
 yes(){ whiptail --title "$APP" --yesno "$1" 12 78; }
-menu(){ whiptail --title "$APP" --menu "$1" 22 78 12 "$@" 3>&1 1>&2 2>&3; }
+menu(){ local prompt="$1"; shift; whiptail --title "$APP" --menu "$prompt" 22 78 12 "$@" 3>&1 1>&2 2>&3; }
 info(){
   printf 'Version: %s\nIP: %s\nSystem disk: %s\nRAM: %s\nCPU: %s\nCache: %s\n' \
   "$(cat /opt/admin98-xcache/VERSION 2>/dev/null || echo Debian 13)" \
