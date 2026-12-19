@@ -66,7 +66,6 @@ def resolve_selected_partition(uuid: str, expected_id: str) -> tuple[Path, dict[
     block = run_json([
         "lsblk", "--json", "--output",
         "PATH,TYPE,FSTYPE,UUID,SERIAL,WWN,RO,PKNAME",
-        str(uuid_device),
     ])
     nodes = block.get("blockdevices") or []
     matches = [
@@ -74,8 +73,10 @@ def resolve_selected_partition(uuid: str, expected_id: str) -> tuple[Path, dict[
         if str(item.get("uuid") or "").lower() == uuid.lower()
     ]
     if len(matches) != 1:
-        raise ValueError("filesystem UUID is missing or ambiguous in block-device inventory")
+        raise ValueError("filesystem UUID is missing or duplicated in block-device inventory")
     device = matches[0]
+    if os.path.realpath(str(device.get("path") or "")) != os.path.realpath(str(uuid_device)):
+        raise ValueError("UUID inventory entry does not match the selected stable device alias")
     if device.get("type") != "part":
         raise ValueError("only a dedicated partition can be mounted as a cache volume")
     filesystem = str(device.get("fstype") or "").lower()
