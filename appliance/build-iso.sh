@@ -62,7 +62,7 @@ done < <(find "$WORK/iso-root" -type f \( -name txt.cfg -o -name isolinux.cfg -o
 args+=(-boot_image any replay -end)
 xorriso "${args[@]}" >/dev/null
 echo "[5/5] Verifying preseed path, boot catalog and output"
-xorriso -indev "$OUT_ISO" -find / -name preseed.cfg -print 2>&1 | tee "$WORK/preseed-check.txt"
+xorriso -indev "$OUT_ISO" -ls / 2>&1 | tee "$WORK/preseed-check.txt"
 grep -qi 'preseed.cfg' "$WORK/preseed-check.txt" || { echo "ERROR: preseed.cfg missing from ISO root" >&2; exit 1; }
 xorriso -indev "$OUT_ISO" -report_el_torito plain 2>&1 | grep -E "El Torito|Boot img|Platform|Bootable" || true
 test -s "$OUT_ISO"
