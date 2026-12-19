@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-export const pages=[['overview','Traffic overview','▦'],['apps','Apps Usage','◷'],['cdns','Gaming CDN','◫'],['users','Clients','◎'],['geo','Geography / ASN','◉'],['live','Live logs','≋'],['collector','Collector health','◈'],['reports','30-day report','▤'],['settings','Alert settings','⚙']];
+export const pages=[['overview','Traffic overview','▦'],['apps','Apps Usage','◷'],['cdns','Gaming CDN','◫'],['users','Clients','◎'],['geo','Geography / ASN','◉'],['live','Live logs','≋'],['collector','Collector health','◈'],['control','Control Center','⌘'],['reports','30-day report','▤'],['settings','Alert settings','⚙']];
 export function Topbar({tab,onNavigate,theme,toggleTheme,onRefresh,auto,setAuto,error}){
  const [nav,setNav]=useState(false),[now,setNow]=useState(new Date());
  useEffect(()=>{const t=setInterval(()=>setNow(new Date()),1000);return()=>clearInterval(t)},[]);
