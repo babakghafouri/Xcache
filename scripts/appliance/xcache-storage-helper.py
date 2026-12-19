@@ -171,7 +171,7 @@ def device_is_mounted(uuid: str) -> bool:
 def docker_uses_path(target: Path) -> bool:
     if not shutil.which("docker"):
         raise RuntimeError("Docker CLI is required to verify cache-volume use before unmount")
-    result = subprocess.run(["docker", "ps", "-q"], check=True, capture_output=True, text=True)
+    result = subprocess.run(["docker", "ps", "-aq"], check=True, capture_output=True, text=True)
     container_ids = [line.strip() for line in result.stdout.splitlines() if line.strip()]
     if not container_ids:
         return False
@@ -188,7 +188,8 @@ def docker_uses_path(target: Path) -> bool:
                 continue
             resolved = os.path.realpath(source)
             try:
-                if os.path.commonpath([root, resolved]) == root:
+                common = os.path.commonpath([root, resolved])
+                if common == root or common == resolved:
                     return True
             except ValueError:
                 continue
