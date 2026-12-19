@@ -32,11 +32,15 @@ jobs:
         run: |
           bash -n scripts/appliance/start-appliance.sh
           bash -n scripts/appliance/install-appliance-firewall.sh
+          docker compose config --quiet
       - name: Validate systemd firewall ordering
         run: |
           grep -q 'Before=docker.service' scripts/appliance/systemd/xcache-appliance-firewall.service
           grep -q 'Before=xcache-appliance-firewall.service docker.service' scripts/appliance/systemd/xcache-appliance-network-setup.service
           grep -q 'Requires=xcache-appliance-network-setup.service' scripts/appliance/systemd/xcache-appliance-firewall.service
+          grep -q 'SocketMode=0660' scripts/appliance/systemd/xcache-storage-agent.socket
+          grep -q 'SocketGroup=www-data' scripts/appliance/systemd/xcache-storage-agent.socket
+          grep -q 'Requires=xcache-appliance-firewall.service xcache-storage-agent.socket' scripts/appliance/install-appliance-firewall.sh
           grep -q 'Requires=xcache-appliance-firewall.service' scripts/appliance/install-appliance-firewall.sh
       - name: Run unit tests
         run: python -m unittest discover -s scripts/appliance/tests -v
@@ -45,3 +49,4 @@ jobs:
           ! grep -En '(^|[[:space:]])(mkfs|wipefs|fdisk|parted|mount|umount|dd)([[:space:]]|$)' scripts/appliance/xcache-disk-inventory.py
           ! grep -En '(^|["[:space:]])(mkfs|wipefs|fdisk|sfdisk|parted|dd|fsck)(["[:space:]]|$)' scripts/appliance/xcache-storage-helper.py
           ! grep -En 'umount[[:space:]]+-[fl]' scripts/appliance/xcache-storage-helper.py
+          ! grep -En 'shell[[:space:]]*=[[:space:]]*True' scripts/appliance/xcache-storage-agent.py
