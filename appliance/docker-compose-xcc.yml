@@ -1,0 +1,19 @@
+services:
+  lancache-manager:
+    image: ghcr.io/regix1/lancache-manager:latest
+    container_name: lancache-manager
+    restart: unless-stopped
+    ports:
+      - "\${XCC_BIND_IP:-0.0.0.0}:8080:80"
+    volumes:
+      - ./data:/data
+      - /mnt/lancache/logs:/logs:ro
+      - /mnt/lancache/cache:/cache:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      POSTGRES_USER: lancache
+      POSTGRES_PASSWORD: \${XCC_DB_PASSWORD}
+      PUID: 33
+      PGID: 33
+      TZ: Asia/Tehran
+      ASPNETCORE_URLS: http://+:80
