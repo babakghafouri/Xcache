@@ -170,8 +170,8 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
           <div className="xcache-noc__panel-heading">
             <div>
               <span className="xcache-noc__panel-kicker">
-                  {t('dashboard.xcacheNoc.storage.section')}
-                </span>
+                {t('dashboard.xcacheNoc.storage.section')}
+              </span>
               <h3>{t('dashboard.xcacheNoc.storage.capacity')}</h3>
             </div>
             <HardDrive size={19} />
@@ -222,8 +222,8 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
           <div className="xcache-noc__panel-heading">
             <div>
               <span className="xcache-noc__panel-kicker">
-                  {t('dashboard.xcacheNoc.services.section')}
-                </span>
+                {t('dashboard.xcacheNoc.services.section')}
+              </span>
               <h3>{t('dashboard.xcacheNoc.services.title')}</h3>
             </div>
             <Server size={19} />
@@ -259,8 +259,8 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
           <div className="xcache-noc__panel-heading">
             <div>
               <span className="xcache-noc__panel-kicker">
-                  {t('dashboard.xcacheNoc.clients.section')}
-                </span>
+                {t('dashboard.xcacheNoc.clients.section')}
+              </span>
               <h3>{t('dashboard.xcacheNoc.clients.title')}</h3>
             </div>
             <Users size={19} />
