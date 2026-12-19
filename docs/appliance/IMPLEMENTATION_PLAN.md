@@ -60,3 +60,19 @@ Architecture decision: docs/appliance/ARCHITECTURE_DECISIONS.md
 - Never combine independent cache disks into a single filesystem.
 - Never expose management outside configured LAN CIDRs.
 - Never declare production readiness from a successful build alone.
+
+
+## Progress log
+
+### 2026-12-19 — Appliance branch bootstrap
+- [x] Created isolated branch from `feature/xcache-infrastructure-v1`; no changes were pushed to the infrastructure branch.
+- [x] Recorded accepted LAN-only management and independent-disk architecture decisions.
+- [x] Added a read-only Linux block-device inventory utility using `lsblk` and `findmnt`.
+- [x] Added unit tests for system-disk ancestry and mount metadata normalization.
+- [x] Added a dedicated GitHub Actions workflow for syntax checks, unit tests, and a read-only command-surface guard.
+- [x] Added operator documentation and explicit limitations.
+- [ ] Await the first CI run; no test pass is claimed until GitHub reports success.
+- [ ] Extend inventory with stable `/dev/disk/by-id` identity mapping, duplicate UUID detection, and richer system-device protection tests.
+- [ ] Implement authenticated, audited LAN-only inventory API; no disk mutation endpoints in this milestone.
+
+Current branch comparison: 8 commits ahead of `feature/xcache-infrastructure-v1`, 0 behind. The branch is isolated and has not been merged or deployed.
