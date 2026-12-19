@@ -1,0 +1,52 @@
+name: Build Admin98 XCache Appliance ISO
+
+on:
+  push:
+    branches:
+      - feature/admin98-xcache-appliance-iso
+    paths:
+      - "appliance/**"
+      - "analytics/**"
+      - ".github/workflows/build-xcache-appliance-iso.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install ISO tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso wget ca-certificates
+
+      - name: Download official Debian 13 netboot mini ISO
+        run: |
+          mkdir -p dist
+          wget -q --show-progress \
+            https://deb.debian.org/debian/dists/trixie/main/installer-amd64/current/images/netboot/mini.iso \
+            -O /tmp/debian-mini.iso
+          test -s /tmp/debian-mini.iso
+          file /tmp/debian-mini.iso
+
+      - name: Build bootable appliance ISO
+        run: |
+          chmod +x appliance/build-iso.sh
+          appliance/build-iso.sh /tmp/debian-mini.iso dist/Admin98-XCache-Appliance-amd64.iso
+          sha256sum dist/Admin98-XCache-Appliance-amd64.iso > dist/SHA256SUMS
+          ls -lh dist/
+
+      - name: Upload ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Admin98-XCache-Appliance-ISO
+          path: |
+            dist/Admin98-XCache-Appliance-amd64.iso
+            dist/SHA256SUMS
+          retention-days: 30
