@@ -138,11 +138,12 @@ def source_is_selected(source: str, uuid: str) -> bool:
 
 def ensure_mount_target_empty(target: Path) -> None:
     BASE_MOUNT.mkdir(parents=True, exist_ok=True, mode=0o755)
-    if BASE_MOUNT.is_symlink() or BASE_MOUNT.resolve(strict=True) != BASE_MOUNT:
-        raise ValueError("managed cache mount base must not be a symlink")
-    base_stat = BASE_MOUNT.stat()
-    if base_stat.st_uid != 0 or (base_stat.st_mode & 0o022):
-        raise ValueError("managed cache mount base must be root-owned and not group/world writable")
+    for directory in (BASE_MOUNT.parent, BASE_MOUNT):
+        if directory.is_symlink() or directory.resolve(strict=True) != directory:
+            raise ValueError("managed cache mount directories must not be symlinks")
+        directory_stat = directory.stat()
+        if directory_stat.st_uid != 0 or (directory_stat.st_mode & 0o022):
+            raise ValueError("managed cache mount directories must be root-owned and not group/world writable")
     if target.is_symlink():
         raise ValueError("managed mount target must not be a symlink")
     target.mkdir(mode=0o755, exist_ok=True)
