@@ -98,17 +98,16 @@ archive = cpio_archive([
     ("preseed.cfg", preseed),
     ("admin98-xcache-payload.tar.gz", payload),
 ])
+embedded_archive = cpio_files(archive)
+if embedded_archive.get("preseed.cfg") != preseed or embedded_archive.get("admin98-xcache-payload.tar.gz") != payload:
+    raise SystemExit("ERROR: generated initrd cpio archive failed content verification")
+
 updated = []
 for path, compressed in candidates:
     try:
         raw = gzip.decompress(compressed)
     except OSError as exc:
         raise SystemExit(f"ERROR: cannot decompress installer initrd {path}: {exc}")
-    rebuilt = gzip.compress(raw + archive, compresslevel=9, mtime=0)
-    # Verify the exact bytes and both root-level cpio entries before writing.
-    embedded_archive = cpio_files(archive)
-if embedded_archive.get("preseed.cfg") != preseed or embedded_archive.get("admin98-xcache-payload.tar.gz") != payload:
-    raise SystemExit("ERROR: generated initrd cpio archive failed content verification")
     padded_raw = raw + b"\0" * ((-len(raw)) % 4)
     rebuilt = gzip.compress(padded_raw + archive, compresslevel=9, mtime=0)
     if not gzip.decompress(rebuilt).endswith(archive):
