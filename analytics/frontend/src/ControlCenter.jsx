@@ -2,47 +2,54 @@ import React,{useCallback,useEffect,useState} from 'react';
 import {get} from './api';
 import './control-center.css';
 
-const sections=[
-  ['cache','Cache inventory','Read-only cache summary from LANCache Manager.'],
-  ['persistent_prefill','Persistent Prefill','Existing persistent prefill sessions.'],
-  ['scheduled_prefill','Scheduled Prefill','Existing schedules and configuration.'],
-  ['operations_waiting','Waiting operations','Operations currently waiting in the manager queue.'],
-  ['operations_runs','Recent operations','Recent operation records from the manager.'],
+const resources=[
+  {id:'resources',title:'Host resources',description:'CPU, memory and system resource telemetry.'},
+  {id:'network',title:'Network interfaces',description:'Measured host network throughput and interface counters.'},
+  {id:'storage-io',title:'Storage I/O',description:'Observed disk I/O telemetry; not cache-disk inventory.'},
+  {id:'cache-capacity',title:'Cache capacity probe',description:'Capacity data only when an explicitly configured probe is available.'},
+  {id:'storage-capacity',title:'Analytics storage',description:'ClickHouse filesystem capacity, not the LANCache content volume.'},
+  {id:'collector',title:'Log collector',description:'Collector health, queue and ingestion state.'},
+  {id:'alerts',title:'Active alerts',description:'Current alert evaluation from available telemetry.'},
 ];
-function safeText(value){
-  if(value==null)return '—';
-  if(typeof value==='string'||typeof value==='number'||typeof value==='boolean')return String(value);
+const endpoints={
+  resources:'resources',network:'network', 'storage-io':'storage-io',
+  'cache-capacity':'cache-capacity','storage-capacity':'storage-capacity',
+  collector:'collector',alerts:'alerts',
+};
+function pretty(value){
+  if(value===null||value===undefined)return 'No data returned.';
   return JSON.stringify(value,null,2);
 }
-function Resource({id,title,description,resource}){
+function ResourceCard({item,value,error,loading}){
+  const available=value!==undefined&&value!==null;
   return <section className="md-card xcc-control-card">
-    <header className="md-card-header"><div><h2 className="card-title">{title}</h2><p className="xcc-control-sub">{description}</p></div><span className={'xcc-control-state '+(resource?.available?'ok':'unknown')}>{resource?.available?'AVAILABLE':'UNAVAILABLE'}</span></header>
+    <header className="md-card-header"><div><h2 className="card-title">{item.title}</h2><p className="xcc-control-sub">{item.description}</p></div><span className={'xcc-control-state '+(error?'unknown':available?'ok':'unknown')}>{error?'ERROR':available?'LIVE':'NO DATA'}</span></header>
     <div className="md-card-body">
-      {resource?.available?<pre className="xcc-control-json">{safeText(resource.data)}</pre>:<p className="dash-note" role="status">{resource?.error||'No verified data is available.'}</p>}
+      {loading&&!available?<p className="dash-note">Loading…</p>:error?<p className="dash-note" role="status">{error}</p>:<pre className="xcc-control-json">{pretty(value)}</pre>}
     </div>
   </section>;
 }
 export function ControlCenter(){
-  const [data,setData]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[refresh,setRefresh]=useState(0);
+  const [data,setData]=useState({}),[errors,setErrors]=useState({}),[loading,setLoading]=useState(true),[refresh,setRefresh]=useState(0);
   const load=useCallback(async(signal)=>{
-    try{const result=await get('control-plane/summary',{},signal);setData(result);setError('');}
-    catch(e){if(e.name!=='AbortError')setError(e.message||'Unable to load Control Center.');}
-    finally{if(!signal.aborted)setLoading(false);}
+    const entries=await Promise.all(resources.map(async item=>{
+      try{return [item.id,await get(endpoints[item.id],{},signal),null];}
+      catch(e){return [item.id,undefined,e.name==='AbortError'?'':(e.message||'Resource unavailable.')];}
+    }));
+    if(signal.aborted)return;
+    const next={},failed={};
+    for(const [id,value,error] of entries){if(value!==undefined)next[id]=value;if(error)failed[id]=error;}
+    setData(next);setErrors(failed);setLoading(false);
   },[]);
   useEffect(()=>{const controller=new AbortController();setLoading(true);load(controller.signal);return()=>controller.abort();},[load,refresh]);
-  const connected=data?.connected===true;
   return <div className="xcc-control-page">
     <section className="md-card xcc-control-hero">
-      <header className="md-card-header"><div><span className="xcc-eyebrow">XCC / CONTROL PLANE</span><h1 className="card-title">XCache Control Center</h1><p className="xcc-control-sub">Operational visibility, integrated into the existing MikroDash interface.</p></div><button type="button" onClick={()=>setRefresh(v=>v+1)} disabled={loading}>↻ Refresh</button></header>
+      <header className="md-card-header"><div><span className="xcc-eyebrow">XCC / LOCAL CONTROL PLANE</span><h1 className="card-title">XCache Control Center</h1><p className="xcc-control-sub">Built on this XCache instance’s own telemetry and health APIs. No external Manager service is required.</p></div><button type="button" onClick={()=>setRefresh(v=>v+1)} disabled={loading}>↻ Refresh</button></header>
       <div className="md-card-body">
-        <div className="xcc-control-connection"><span className={'xcc-control-dot '+(connected?'connected':'')}/><strong>{loading?'Checking connection…':connected?'Manager connected':'Manager not connected'}</strong><span className="xcc-control-mode">READ-ONLY</span></div>
-        <p className="dash-note" role="status">{data?.message||error||(loading?'Checking configured Manager connection…':'No connection status received.')}</p>
-        <p className="xcc-control-warning">This page performs read-only requests. No cache deletion, prefill start/stop, schedule changes, or other write operation is exposed.</p>
+        <div className="xcc-control-connection"><span className={'xcc-control-dot '+(!loading?'connected':'')}/><strong>{loading?'Refreshing local telemetry…':'Local XCache API responding'}</strong><span className="xcc-control-mode">LOCAL API</span></div>
+        <p className="xcc-control-warning">This view reports only data the current collectors and probes actually provide. It does not yet manage cache objects, prefill jobs, DNS, or remote nodes. Analytics storage capacity is not the LANCache cache-volume capacity.</p>
       </div>
     </section>
-    {error&&<p className="error" role="alert">{error}</p>}
-    <div className="xcc-control-grid">
-      {sections.map(([id,title,description])=><Resource key={id} id={id} title={title} description={description} resource={data?.resources?.[id]}/>)}
-    </div>
+    <div className="xcc-control-grid">{resources.map(item=><ResourceCard key={item.id} item={item} value={data[item.id]} error={errors[item.id]} loading={loading}/>)}</div>
   </div>;
 }
