@@ -267,18 +267,11 @@ Configure warning/critical percentages with \`ALERT_DISK_WARN_PCT\`, \`ALERT_DIS
 
 Alerts do not restart services, delete cache, change retention or send external notifications. During an active replay, do not restart the Collector or change its rate in response to an alert without operator approval. Threshold changes require recreating only the Backend service so the new environment is loaded; the ClickHouse and Collector services and their data volumes do not need to be recreated.
 
-## XCache Control Center · read-only Manager integration
 
-The Control Center adds a read-only view of the existing LANCache Manager API inside the current MikroDash shell. It does not expose cache deletion, prefill start/stop, schedule mutation, or other write actions.
+## XCache Control Center
 
-The integration is disabled by default. To enable it:
+The Control Center is part of this repository's own Analytics application. It calls the local FastAPI endpoints through the existing same-origin Nginx route and does not depend on a separately installed LANCache Manager.
 
-1. Create a dedicated ordinary account in LANCache Manager for XCache integration. Do not use the installation owner account.
-2. Ensure the Manager is configured for account sign-in. Anonymous/shared-session mode is deliberately refused.
-3. Configure the optional variables in the deployment `.env` file: `MANAGER_CONTROL_ENABLED=true`, `MANAGER_BASE_URL=https://...`, `MANAGER_USERNAME`, and `MANAGER_PASSWORD`. Set `MANAGER_API_KEY` only if this Manager installation requires the installation key for password login.
-4. Keep the `.env` file owner-readable only (for example, `chmod 600 .env`). Never commit real credentials.
-5. Keep `MANAGER_ALLOW_INSECURE_HTTP=false`. HTTPS is required unless an operator explicitly opts into HTTP on a trusted isolated private network.
+Current cards report only available local telemetry: host resources, network interfaces, storage I/O, configured cache-capacity probe, ClickHouse filesystem capacity, collector health, and active alerts. These sources have distinct scopes. In particular, ClickHouse capacity must not be presented as LANCache content-cache capacity, and storage I/O counters must not be presented as cache inventory.
 
-The backend logs in server-side, keeps the session cookie in memory, verifies that the session belongs to a non-owner account, and only performs GET requests for the Cache summary, persistent Prefill sessions, scheduled Prefill configuration, and operation queues/history. Credential-like fields and filesystem path fields are removed from returned payloads. If the account is unavailable or not authorized, the affected resource is shown as unavailable rather than guessed.
-
-The browser never receives the Manager username, password, installation API key, or Manager session cookie. The frontend-to-analytics API remains behind the existing Nginx Basic Auth boundary. The integration does not change LANCache, Unbound, DNS, firewall, or host networking.
+Cache-object inventory, prefill scheduling/execution, cache integrity verification, cache-volume placement, DNS/Unbound controls, and remote-node management are roadmap items. They are not shipped by this read-only telemetry page. Do not expose destructive controls until the underlying operation, authorization, audit trail, idempotency, confirmation, and recovery tests exist.
