@@ -124,9 +124,7 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
         <div>
           <div className="xcache-noc__eyebrow">{t('dashboard.xcacheNoc.eyebrow')}</div>
           <h2 className="xcache-noc__title">{t('dashboard.xcacheNoc.title')}</h2>
-          <p className="xcache-noc__subtitle">
-            {t('dashboard.xcacheNoc.subtitle')}
-          </p>
+          <p className="xcache-noc__subtitle">{t('dashboard.xcacheNoc.subtitle')}</p>
         </div>
         <div className="xcache-noc__actions">
           <span className={`xcache-noc__status ${connected ? 'is-online' : 'is-idle'}`}>
@@ -171,7 +169,9 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
         <article className="xcache-noc__panel xcache-noc__storage">
           <div className="xcache-noc__panel-heading">
             <div>
-              <span className="xcache-noc__panel-kicker">{t('dashboard.xcacheNoc.storage.section')}</span>
+              <span className="xcache-noc__panel-kicker">
+                  {t('dashboard.xcacheNoc.storage.section')}
+                </span>
               <h3>{t('dashboard.xcacheNoc.storage.capacity')}</h3>
             </div>
             <HardDrive size={19} />
@@ -179,9 +179,11 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
           <div className="xcache-noc__storage-value">
             <strong>{cacheInfo ? formatBytes(cacheInfo.usedCacheSize) : '—'}</strong>
             <span>
-              {cacheInfo ? t('dashboard.xcacheNoc.storage.ofTotal', {
-                total: formatBytes(cacheInfo.totalCacheSize)
-              }) : t('dashboard.xcacheNoc.storage.unavailable')}
+              {cacheInfo
+                ? t('dashboard.xcacheNoc.storage.ofTotal', {
+                    total: formatBytes(cacheInfo.totalCacheSize)
+                  })
+                : t('dashboard.xcacheNoc.storage.unavailable')}
             </span>
           </div>
           <div
@@ -195,12 +197,20 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
             <span style={{ width: cacheInfo ? `${cacheFill}%` : '0%' }} />
           </div>
           <div className="xcache-noc__storage-meta">
-            <span>{cacheInfo
-              ? t('dashboard.xcacheNoc.storage.used', { value: formatPercent(cacheInfo.usagePercent) })
-              : '—'}</span>
-            <span>{cacheInfo
-              ? t('dashboard.xcacheNoc.storage.free', { value: formatBytes(cacheInfo.freeCacheSize) })
-              : '—'}</span>
+            <span>
+              {cacheInfo
+                ? t('dashboard.xcacheNoc.storage.used', {
+                    value: formatPercent(cacheInfo.usagePercent)
+                  })
+                : '—'}
+            </span>
+            <span>
+              {cacheInfo
+                ? t('dashboard.xcacheNoc.storage.free', {
+                    value: formatBytes(cacheInfo.freeCacheSize)
+                  })
+                : '—'}
+            </span>
           </div>
           <div className="xcache-noc__storage-foot">
             <span>{t('dashboard.xcacheNoc.storage.filesInCache')}</span>
@@ -211,7 +221,9 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
         <article className="xcache-noc__panel">
           <div className="xcache-noc__panel-heading">
             <div>
-              <span className="xcache-noc__panel-kicker">{t('dashboard.xcacheNoc.services.section')}</span>
+              <span className="xcache-noc__panel-kicker">
+                  {t('dashboard.xcacheNoc.services.section')}
+                </span>
               <h3>{t('dashboard.xcacheNoc.services.title')}</h3>
             </div>
             <Server size={19} />
@@ -246,7 +258,9 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
         <article className="xcache-noc__panel">
           <div className="xcache-noc__panel-heading">
             <div>
-              <span className="xcache-noc__panel-kicker">{t('dashboard.xcacheNoc.clients.section')}</span>
+              <span className="xcache-noc__panel-kicker">
+                  {t('dashboard.xcacheNoc.clients.section')}
+                </span>
               <h3>{t('dashboard.xcacheNoc.clients.title')}</h3>
             </div>
             <Users size={19} />
