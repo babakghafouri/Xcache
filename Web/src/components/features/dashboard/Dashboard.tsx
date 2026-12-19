@@ -54,6 +54,7 @@ import { HelpSection, HelpDefinition, HelpNote } from '@components/ui/HelpPopove
 import ServiceAnalyticsChart from './ServiceAnalyticsChart';
 import RecentDownloadsPanel from './RecentDownloadsPanel';
 import TopClientsTable from './TopClientsTable';
+import XcacheNocOverview from './XcacheNocOverview';
 // Widget imports
 import PeakUsageHours from './widgets/PeakUsageHours';
 import CacheGrowthTrend from './widgets/CacheGrowthTrend';
@@ -1073,6 +1074,18 @@ const Dashboard: React.FC = () => {
           </div>
         </div>
       )}
+
+      <XcacheNocOverview
+        cacheInfo={cacheInfo}
+        dashboardStats={dashboardStats}
+        serviceStats={serviceStats}
+        clientStats={clientStats}
+        speedSnapshot={speedSnapshot}
+        activeDownloadCount={activeDownloadCount}
+        isHistoricalView={isHistoricalView}
+        loading={loading}
+        onRefresh={() => refreshStats(true)}
+      />
 
       {batchFailed && error !== null && (
         <ErrorBlock
