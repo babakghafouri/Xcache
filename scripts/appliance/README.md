@@ -37,7 +37,9 @@ The wrapper validates that the selected address is a private RFC1918 IPv4 or IPv
 
 The Compose port mapping is parameterized as `${XCACHE_BIND_ADDRESS:-0.0.0.0}:8080:80` to preserve the existing standalone upstream deployment behavior. For the appliance, always use the validated startup wrapper. The default fallback is not the appliance security mode.
 
-**Firewall gate still outstanding:** binding to a private LAN address limits the listening interface but does not, by itself, prevent routed clients on other networks from reaching that address. The appliance firewall allow-list for the selected LAN CIDR must be implemented and validated before calling the management plane fully LAN-only.
+The firewall helper applies a dedicated nftables table with narrow input and Docker-forward rules for TCP/8080. It permits only the selected LAN CIDR and drops other sources for that management port without changing unrelated host/container traffic. The rule generator and startup wrapper are covered by CI. This helper has not yet been exercised on the user's VMware host, so the real Docker/nftables packet path still requires appliance integration testing.
+
+For reboot persistence, run `sudo bash scripts/appliance/install-appliance-firewall.sh` after first-boot setup has written `/etc/xcache-appliance/network.env` with `XCACHE_LAN_ADDRESS` and `XCACHE_LAN_CIDR`. The installer stages a systemd oneshot unit and a Docker service drop-in requiring the firewall unit to succeed before Docker starts. If the LAN config is not yet present, it stages the files but does not enable the Docker gate; rerun it after the first-boot wizard writes the config.
 
 
 The LAN address validator can be tested independently:
