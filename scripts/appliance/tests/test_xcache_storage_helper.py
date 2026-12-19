@@ -30,13 +30,13 @@ class StorageHelperContractTests(unittest.TestCase):
         self.assertTrue(callable(MODULE.source_is_selected))
 
     def test_system_disk_ancestor_is_protected(self):
-        findmnt = {"filesystems": [{"source": "/dev/mapper/vg-root", "target": "/"}]}
+        findmnt = {"filesystems": [{"source": "UUID=rootfs-uuid", "uuid": "rootfs-uuid", "target": "/"}]}
         lsblk = {"blockdevices": [{
             "name": "sda", "path": "/dev/sda", "type": "disk",
             "children": [{
                 "name": "sda3", "path": "/dev/sda3", "type": "part",
                 "children": [{
-                    "name": "dm-0", "path": "/dev/mapper/vg-root", "type": "lvm",
+                    "name": "dm-0", "path": "/dev/mapper/vg-root", "type": "lvm", "uuid": "rootfs-uuid",
                     "children": [],
                 }],
             }],
