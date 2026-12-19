@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate a LAN-only management bind address and subnet.
+"""Validate a LAN-only management bind address and subnet.\n\nThis check is a prerequisite for appliance Compose startup.
 
 Only RFC1918 IPv4 and IPv6 unique-local addresses are accepted.
 No network or firewall changes are performed by this validator.
