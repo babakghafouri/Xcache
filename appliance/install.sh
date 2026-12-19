@@ -26,7 +26,6 @@ sysctl --system
 install -d -m 0755 /opt/lancache/hooks /opt/lancache-manager /opt/xcache /var/lib/admin98-xcache
 install -m 0755 /opt/admin98-xcache/admin98-xcache-console.sh /usr/local/sbin/admin98-xcache-console
 install -m 0644 /opt/admin98-xcache/admin98-xcache-console.profile /etc/profile.d/admin98-xcache-console.sh
-install -m 0644 /opt/admin98-xcache/VERSION /opt/admin98-xcache/VERSION
 install -m 0644 /opt/admin98-xcache/docker-compose-lancache.yml /opt/lancache/docker-compose.yml
 install -m 0644 /opt/admin98-xcache/docker-compose-xcc.yml /opt/lancache-manager/docker-compose.yml
 install -m 0755 /opt/admin98-xcache/hooks/12_worker_tuning.sh /opt/lancache/hooks/12_worker_tuning.sh
