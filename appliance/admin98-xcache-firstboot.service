@@ -1,0 +1,14 @@
+[Unit]
+Description=Admin98 XCache Appliance first-boot provisioning
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=!/var/lib/admin98-xcache/installed
+
+[Service]
+Type=oneshot
+ExecStart=/opt/admin98-xcache/install.sh
+RemainAfterExit=yes
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target
