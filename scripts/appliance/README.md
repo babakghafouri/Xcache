@@ -1,0 +1,25 @@
+# XCache Appliance
+
+This folder contains appliance-specific tooling and tests.
+
+## Disk inventory (read-only milestone)
+
+Run on Ubuntu 24.04/26.04 or another Linux host with util-linux installed:
+
+```bash
+sudo python3 scripts/appliance/xcache-disk-inventory.py
+```
+
+The utility reads `lsblk` and `findmnt` metadata and prints JSON. It does not mount, format, partition, wipe, or otherwise mutate disks. All mutation capability flags are deliberately disabled in this milestone.
+
+The inventory includes disk model, serial/WWN when available, size, transport, read-only status, filesystem/UUID/label, mount points, child partitions, and a conservative system-disk protection indicator based on the current root/boot mount sources.
+
+Important limitations:
+- This is discovery metadata, not a complete authorization decision for future privileged operations.
+- USB bridges and virtual disks may omit serial/WWN; missing identifiers must remain explicitly unknown.
+- Device paths such as /dev/sda are informational only and must never be persisted as stable identities.
+- Before implementing mount/format operations, add a root-owned narrow helper, revalidate device identity immediately before execution, and test race/device replacement scenarios.
+- Existing filesystems must be mounted non-destructively; formatting remains an explicit, separately confirmed administrator workflow.
+- Independent cache disks remain separate filesystems. No RAID/LVM/mergerfs/union pooling is permitted by the accepted architecture.
+
+See [ARCHITECTURE_DECISIONS.md](../../docs/appliance/ARCHITECTURE_DECISIONS.md) and [IMPLEMENTATION_PLAN.md](../../docs/appliance/IMPLEMENTATION_PLAN.md).
