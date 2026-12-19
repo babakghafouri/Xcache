@@ -124,11 +124,15 @@ def find_mountpoint(path: Path) -> dict[str, Any] | None:
         ["findmnt", "--json", "--mountpoint", str(path), "--output", "SOURCE,TARGET,FSTYPE"],
         capture_output=True, text=True,
     )
-    if result.returncode != 0:
+    if result.returncode == 1:
         return None
+    if result.returncode != 0:
+        raise RuntimeError(f"findmnt failed while checking managed mount path (exit {result.returncode})")
     data = json.loads(result.stdout or "{}")
     entries = data.get("filesystems") or []
-    return entries[0] if len(entries) == 1 else None
+    if len(entries) > 1:
+        raise RuntimeError("findmnt returned ambiguous mount records for the managed mount path")
+    return entries[0] if entries else None
 
 
 def source_is_selected(source: str, uuid: str) -> bool:
