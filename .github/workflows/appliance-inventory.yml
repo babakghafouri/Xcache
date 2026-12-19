@@ -4,12 +4,17 @@ on:
   push:
     branches:
       - feature/xcache-appliance-lan-separate-storage
+      - feature/xcache-appliance-productization
     paths:
       - "scripts/appliance/**"
+      - "Api/LancacheManager/**"
+      - "docs/appliance/**"
       - ".github/workflows/appliance-inventory.yml"
   pull_request:
     paths:
       - "scripts/appliance/**"
+      - "Api/LancacheManager/**"
+      - "docs/appliance/**"
       - ".github/workflows/appliance-inventory.yml"
   workflow_dispatch:
 
@@ -28,6 +33,12 @@ jobs:
           python-version: "3.12"
       - name: Compile inventory utility
         run: python -m py_compile scripts/appliance/*.py
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build API (Rust binaries supplied by the release pipeline)
+        run: dotnet build Api/LancacheManager/LancacheManager.csproj --configuration Release -p:SkipRustBuild=true
       - name: Validate startup wrapper syntax
         run: |
           bash -n scripts/appliance/start-appliance.sh
