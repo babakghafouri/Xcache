@@ -319,7 +319,15 @@
       "thisYear": "This Year",
       "title": "Select Date Range",
       "today": "Today",
-      "weekDays": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+      "weekDays": [
+        "Sun",
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat"
+      ]
     },
     "dateTimePicker": {
       "am": "AM",
@@ -343,7 +351,15 @@
       "selectedLabel": "Selected:",
       "timeLabel": "Time:",
       "title": "Select Date & Time",
-      "weekDays": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+      "weekDays": [
+        "Sun",
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat"
+      ]
     },
     "languageSelector": {
       "title": "Language"
@@ -996,6 +1012,57 @@
     },
     "help": {
       "prefillSeparated": "Prefill traffic is separated, so Total served no longer equals Saved plus Added to cache."
+    },
+    "xcacheNoc": {
+      "ariaLabel": "Xcache network operations overview",
+      "eyebrow": "ADMIN98 / XCACHE",
+      "title": "Xcache Control Center",
+      "subtitle": "Cache delivery, network activity and storage health",
+      "updated": "Updated {{time}}",
+      "refresh": "Refresh dashboard data",
+      "status": {
+        "live": "Live telemetry",
+        "unavailable": "Telemetry unavailable",
+        "waiting": "Waiting for telemetry",
+        "noSample": "No live sample yet"
+      },
+      "metrics": {
+        "servedFromCache": "Served from cache",
+        "servedFromCacheDetail": "Bandwidth delivered from local storage",
+        "fromInternet": "From internet",
+        "fromInternetDetail": "Bytes fetched from origin servers",
+        "cacheHitRatio": "Cache hit ratio",
+        "selectedTimeRange": "Selected time range",
+        "currentReportingPeriod": "Current reporting period",
+        "currentThroughput": "Current throughput",
+        "liveDownloadActivity": "Live download activity",
+        "activeDownloads": "Active downloads",
+        "currentlyTransferring": "Currently transferring",
+        "activeClients": "Active clients",
+        "clientsWithActiveTransfers": "Clients with active transfers"
+      },
+      "storage": {
+        "section": "STORAGE",
+        "capacity": "Cache capacity",
+        "ofTotal": "of {{total}}",
+        "unavailable": "Capacity unavailable",
+        "capacityUsed": "Cache capacity used",
+        "used": "{{value}} used",
+        "free": "{{value}} free",
+        "filesInCache": "Files in cache"
+      },
+      "services": {
+        "section": "TRAFFIC BREAKDOWN",
+        "title": "Top services",
+        "loading": "Loading service data…",
+        "empty": "No service traffic in this range"
+      },
+      "clients": {
+        "section": "CLIENT ACTIVITY",
+        "title": "Top clients",
+        "loading": "Loading client data…",
+        "empty": "No client traffic in this range"
+      }
     }
   },
   "widgets": {
@@ -3357,23 +3424,23 @@
         "capacity": "{{used}} used of {{total}} · {{available}} available",
         "unavailable": "Filesystem capacity unavailable",
         "usedPercent": "{{percent}}% used",
-      "mount": "Containing mount: {{path}}",
-      "mountRoot": "Datasource root is the mount point",
-      "mountAncestor": "Datasource root is inside this mount",
-      "inodes": "{{available}} of {{total}} inodes available",
-      "inodeUsage": "{{percent}}% inode usage",
-      "health": {
-        "healthy": "Healthy",
-        "warning": "Capacity warning",
-        "critical": "Critical capacity",
-        "readOnly": "Read-only filesystem",
-        "missing": "Path missing",
-        "permissionDenied": "Permission denied",
-        "stale": "Mount stale or unavailable",
-        "unsupported": "Detailed health unsupported",
-        "invalidPath": "Path is not a directory",
-        "unknown": "Health unknown"
-      }
+        "mount": "Containing mount: {{path}}",
+        "mountRoot": "Datasource root is the mount point",
+        "mountAncestor": "Datasource root is inside this mount",
+        "inodes": "{{available}} of {{total}} inodes available",
+        "inodeUsage": "{{percent}}% inode usage",
+        "health": {
+          "healthy": "Healthy",
+          "warning": "Capacity warning",
+          "critical": "Critical capacity",
+          "readOnly": "Read-only filesystem",
+          "missing": "Path missing",
+          "permissionDenied": "Permission denied",
+          "stale": "Mount stale or unavailable",
+          "unsupported": "Detailed health unsupported",
+          "invalidPath": "Path is not a directory",
+          "unknown": "Health unknown"
+        }
       },
       "sourceSet": "{{count}} log source",
       "sourceSet_other": "{{count}} log sources",
@@ -6011,142 +6078,249 @@
         "primaryColor": {
           "label": "Primary Brand Color",
           "description": "Main brand color used throughout",
-          "affects": ["Primary buttons", "Links", "Active states", "Focus rings"]
+          "affects": [
+            "Primary buttons",
+            "Links",
+            "Active states",
+            "Focus rings"
+          ]
         },
         "secondaryColor": {
           "label": "Secondary Brand Color",
           "description": "Second brand color paired with the primary",
-          "affects": ["Theme cards", "Gradient accents", "Secondary highlights"]
+          "affects": [
+            "Theme cards",
+            "Gradient accents",
+            "Secondary highlights"
+          ]
         },
         "accentColor": {
           "label": "Accent Color",
           "description": "Tertiary accent for special elements",
-          "affects": ["Special badges", "Tooltips", "Info elements"]
+          "affects": [
+            "Special badges",
+            "Tooltips",
+            "Info elements"
+          ]
         },
         "textPrimary": {
           "label": "Primary Text",
           "description": "Main content text color",
-          "affects": ["Headings", "Body text", "Labels"]
+          "affects": [
+            "Headings",
+            "Body text",
+            "Labels"
+          ]
         },
         "textSecondary": {
           "label": "Secondary Text",
           "description": "Supporting content text",
-          "affects": ["Descriptions", "Subtitles", "Help text"]
+          "affects": [
+            "Descriptions",
+            "Subtitles",
+            "Help text"
+          ]
         },
         "textMuted": {
           "label": "Muted Text",
           "description": "De-emphasized text",
-          "affects": ["Disabled text", "Timestamps", "Minor labels"]
+          "affects": [
+            "Disabled text",
+            "Timestamps",
+            "Minor labels"
+          ]
         },
         "textAccent": {
           "label": "Accent Text",
           "description": "Highlighted or linked text",
-          "affects": ["Links", "Highlighted values", "Active menu items"]
+          "affects": [
+            "Links",
+            "Highlighted values",
+            "Active menu items"
+          ]
         },
         "textPlaceholder": {
           "label": "Placeholder Text",
           "description": "Input placeholder text color",
-          "affects": ["Form placeholders", "Search hints", "Empty states"]
+          "affects": [
+            "Form placeholders",
+            "Search hints",
+            "Empty states"
+          ]
         },
         "bgPrimary": {
           "label": "Base Background",
           "description": "Main application background",
-          "affects": ["Body", "Main container", "Base layer"]
+          "affects": [
+            "Body",
+            "Main container",
+            "Base layer"
+          ]
         },
         "bgSecondary": {
           "label": "Surface Background",
           "description": "Elevated surface backgrounds",
-          "affects": ["Cards", "Panels", "Modals", "Dialogs"]
+          "affects": [
+            "Cards",
+            "Panels",
+            "Modals",
+            "Dialogs"
+          ]
         },
         "bgTertiary": {
           "label": "Recessed Background",
           "description": "Sunken or nested elements",
-          "affects": ["Input fields", "Wells", "Code blocks"]
+          "affects": [
+            "Input fields",
+            "Wells",
+            "Code blocks"
+          ]
         },
         "bgHover": {
           "label": "Hover State",
           "description": "Interactive hover backgrounds",
-          "affects": ["Button hovers", "List hovers", "Menu hovers"]
+          "affects": [
+            "Button hovers",
+            "List hovers",
+            "Menu hovers"
+          ]
         },
         "bgElevated": {
           "label": "Elevated Background",
           "description": "Floating panels, drawers, and modals",
-          "affects": ["Drawers", "Modals", "Floating panels", "Popovers"]
+          "affects": [
+            "Drawers",
+            "Modals",
+            "Floating panels",
+            "Popovers"
+          ]
         },
         "bgSurface": {
           "label": "Surface Background",
           "description": "Sections within elevated containers",
-          "affects": ["Panel sections", "Card inner areas", "Surface layers"]
+          "affects": [
+            "Panel sections",
+            "Card inner areas",
+            "Surface layers"
+          ]
         },
         "bgSurfaceHover": {
           "label": "Surface Hover",
           "description": "Hover state on elevated surfaces",
-          "affects": ["List item hovers", "Surface hover states", "Menu item hovers"]
+          "affects": [
+            "List item hovers",
+            "Surface hover states",
+            "Menu item hovers"
+          ]
         },
         "bgSurfaceActive": {
           "label": "Surface Active",
           "description": "Active or pressed state on surfaces",
-          "affects": ["Pressed items", "Active selections", "Selected rows"]
+          "affects": [
+            "Pressed items",
+            "Active selections",
+            "Selected rows"
+          ]
         },
         "bgOverlay": {
           "label": "Overlay Backdrop",
           "description": "Semi-transparent backdrop behind modals",
-          "affects": ["Modal backdrops", "Drawer overlays", "Dialog dimming"]
+          "affects": [
+            "Modal backdrops",
+            "Drawer overlays",
+            "Dialog dimming"
+          ]
         },
         "cardBg": {
           "label": "Card Background",
           "description": "Card component background",
-          "affects": ["Stat cards", "Content cards", "Widget backgrounds"]
+          "affects": [
+            "Stat cards",
+            "Content cards",
+            "Widget backgrounds"
+          ]
         },
         "cardBorder": {
           "label": "Card Border",
           "description": "Card component borders",
-          "affects": ["Card outlines", "Panel borders"]
+          "affects": [
+            "Card outlines",
+            "Panel borders"
+          ]
         },
         "cardOutline": {
           "label": "Card Focus Outline",
           "description": "Outline color when cards are clicked/focused",
-          "affects": ["Download cards focus outline", "Interactive card selection"]
+          "affects": [
+            "Download cards focus outline",
+            "Interactive card selection"
+          ]
         },
         "buttonBg": {
           "label": "Button Background",
           "description": "Primary button fill color",
-          "affects": ["Primary buttons", "Submit buttons", "CTAs"]
+          "affects": [
+            "Primary buttons",
+            "Submit buttons",
+            "CTAs"
+          ]
         },
         "buttonHover": {
           "label": "Button Hover",
           "description": "Button hover state color",
-          "affects": ["Button hover effects", "Active button states"]
+          "affects": [
+            "Button hover effects",
+            "Active button states"
+          ]
         },
         "buttonText": {
           "label": "Button Text",
           "description": "Button label color",
-          "affects": ["Button labels", "Button icons"]
+          "affects": [
+            "Button labels",
+            "Button icons"
+          ]
         },
         "inputBg": {
           "label": "Input Background",
           "description": "Form input background",
-          "affects": ["Text inputs", "Textareas", "Select boxes"]
+          "affects": [
+            "Text inputs",
+            "Textareas",
+            "Select boxes"
+          ]
         },
         "inputBorder": {
           "label": "Input Border",
           "description": "Form input border",
-          "affects": ["Input outlines", "Field borders"]
+          "affects": [
+            "Input outlines",
+            "Field borders"
+          ]
         },
         "inputFocus": {
           "label": "Input Focus",
           "description": "Focused input indicator",
-          "affects": ["Active input borders", "Focus rings"]
+          "affects": [
+            "Active input borders",
+            "Focus rings"
+          ]
         },
         "selectedBg": {
           "label": "Selected Highlight",
           "description": "Background tint on selected rows and options",
-          "affects": ["Dropdown selected option", "Active filter pills", "Selected list rows"]
+          "affects": [
+            "Dropdown selected option",
+            "Active filter pills",
+            "Selected list rows"
+          ]
         },
         "selectedBgHover": {
           "label": "Selected Highlight Hover",
           "description": "Deepened tint when hovering a selected row",
-          "affects": ["Dropdown selected option hover"]
+          "affects": [
+            "Dropdown selected option hover"
+          ]
         },
         "selectedText": {
           "label": "Selected Text",
@@ -6160,97 +6334,154 @@
         "checkboxAccent": {
           "label": "Checkbox Accent",
           "description": "Checkbox checked state color",
-          "affects": ["Checkbox checkmarks", "Checkbox backgrounds"]
+          "affects": [
+            "Checkbox checkmarks",
+            "Checkbox backgrounds"
+          ]
         },
         "checkboxBorder": {
           "label": "Checkbox Border",
           "description": "Checkbox border color when unchecked",
-          "affects": ["Checkbox borders", "Unchecked state"]
+          "affects": [
+            "Checkbox borders",
+            "Unchecked state"
+          ]
         },
         "checkboxBg": {
           "label": "Checkbox Background",
           "description": "Background color of unchecked checkboxes",
-          "affects": ["Checkbox background when unchecked"]
+          "affects": [
+            "Checkbox background when unchecked"
+          ]
         },
         "checkboxCheckmark": {
           "label": "Checkbox Checkmark",
           "description": "Color of the checkmark symbol",
-          "affects": ["Checkbox checkmark color"]
+          "affects": [
+            "Checkbox checkmark color"
+          ]
         },
         "checkboxShadow": {
           "label": "Checkbox Shadow",
           "description": "Shadow effect for checkboxes",
-          "affects": ["Checkbox shadow"]
+          "affects": [
+            "Checkbox shadow"
+          ]
         },
         "checkboxHoverShadow": {
           "label": "Checkbox Hover Shadow",
           "description": "Shadow effect when hovering checkboxes",
-          "affects": ["Checkbox hover shadow"]
+          "affects": [
+            "Checkbox hover shadow"
+          ]
         },
         "checkboxHoverBg": {
           "label": "Checkbox Hover Background",
           "description": "Background color when hovering unchecked checkboxes",
-          "affects": ["Checkbox hover background"]
+          "affects": [
+            "Checkbox hover background"
+          ]
         },
         "checkboxFocus": {
           "label": "Checkbox Focus",
           "description": "Outline color when checkbox is focused",
-          "affects": ["Checkbox focus outline"]
+          "affects": [
+            "Checkbox focus outline"
+          ]
         },
         "sliderAccent": {
           "label": "Slider Accent",
           "description": "Range slider accent color",
-          "affects": ["Slider thumbs", "Slider filled tracks"]
+          "affects": [
+            "Slider thumbs",
+            "Slider filled tracks"
+          ]
         },
         "sliderThumb": {
           "label": "Slider Thumb",
           "description": "Range slider thumb/handle",
-          "affects": ["Slider drag handles"]
+          "affects": [
+            "Slider drag handles"
+          ]
         },
         "sliderTrack": {
           "label": "Slider Track",
           "description": "Range slider track background",
-          "affects": ["Slider backgrounds", "Progress tracks"]
+          "affects": [
+            "Slider backgrounds",
+            "Progress tracks"
+          ]
         },
         "dragHandleColor": {
           "label": "Drag Handle",
           "description": "Drag and reorder controls",
-          "affects": ["Drag grips", "Reorder handles", "Move indicators"]
+          "affects": [
+            "Drag grips",
+            "Reorder handles",
+            "Move indicators"
+          ]
         },
         "dragHandleHover": {
           "label": "Drag Handle Hover",
           "description": "Active drag handle state",
-          "affects": ["Drag grip hover", "Active dragging"]
+          "affects": [
+            "Drag grip hover",
+            "Active dragging"
+          ]
         },
         "borderPrimary": {
           "label": "Primary Border",
           "description": "Main divider and border color",
-          "affects": ["Card borders", "Dividers", "Separators"]
+          "affects": [
+            "Card borders",
+            "Dividers",
+            "Separators"
+          ]
         },
         "borderSecondary": {
           "label": "Secondary Border",
           "description": "Subtle borders and dividers",
-          "affects": ["Input borders", "Section dividers", "Subtle lines"]
+          "affects": [
+            "Input borders",
+            "Section dividers",
+            "Subtle lines"
+          ]
         },
         "borderFocus": {
           "label": "Focus Border",
           "description": "Active focus indicators",
-          "affects": ["Focus rings", "Active borders", "Selected outlines"]
+          "affects": [
+            "Focus rings",
+            "Active borders",
+            "Selected outlines"
+          ]
         },
         "borderElevated": {
           "label": "Elevated Border",
           "description": "Borders within elevated panels and drawers",
-          "affects": ["Panel borders", "Drawer dividers", "Modal section borders"]
+          "affects": [
+            "Panel borders",
+            "Drawer dividers",
+            "Modal section borders"
+          ]
         },
         "borderHover": {
           "label": "Border Hover",
           "description": "Border color when a control is hovered",
-          "affects": ["Hovered cards", "Hovered inputs", "Hovered rows"]
+          "affects": [
+            "Hovered cards",
+            "Hovered inputs",
+            "Hovered rows"
+          ]
         },
         "borderWell": {
           "label": "Well Border",
           "description": "Border around inset well surfaces",
-          "affects": ["Detail wells", "Inset panels", "Nested surfaces"]
+          "affects": [
+            "Detail wells",
+            "Inset panels",
+            "Nested surfaces"
+          ]
         },
         "success": {
           "label": "Success Primary",
@@ -6277,22 +6508,42 @@
         "successText": {
           "label": "Success Text",
           "description": "Success state text color (alert text)",
-          "affects": ["Success messages", "Positive values", "Alert text", "Success notifications"]
+          "affects": [
+            "Success messages",
+            "Positive values",
+            "Alert text",
+            "Success notifications"
+          ]
         },
         "warning": {
           "label": "Warning Primary",
           "description": "Warning state primary color (border for alerts)",
-          "affects": ["Warning icons", "Caution buttons", "Alert borders", "Warning notifications"]
+          "affects": [
+            "Warning icons",
+            "Caution buttons",
+            "Alert borders",
+            "Warning notifications"
+          ]
         },
         "warningBg": {
           "label": "Warning Background",
           "description": "Warning state background (alert background)",
-          "affects": ["Warning alerts", "Warning badges", "Alert backgrounds", "Caution banners"]
+          "affects": [
+            "Warning alerts",
+            "Warning badges",
+            "Alert backgrounds",
+            "Caution banners"
+          ]
         },
         "warningText": {
           "label": "Warning Text",
           "description": "Warning state text color (alert text)",
-          "affects": ["Warning messages", "Caution text", "Alert text", "Warning notifications"]
+          "affects": [
+            "Warning messages",
+            "Caution text",
+            "Alert text",
+            "Warning notifications"
+          ]
         },
         "error": {
           "label": "Error Primary",
@@ -6319,12 +6570,22 @@
         "errorText": {
           "label": "Error Text",
           "description": "Error state text color (alert text)",
-          "affects": ["Error messages", "Validation errors", "Alert text", "Error notifications"]
+          "affects": [
+            "Error messages",
+            "Validation errors",
+            "Alert text",
+            "Error notifications"
+          ]
         },
         "info": {
           "label": "Info Primary",
           "description": "Information state primary color (border for alerts)",
-          "affects": ["Info icons", "Info buttons", "Alert borders", "Info notifications"]
+          "affects": [
+            "Info icons",
+            "Info buttons",
+            "Alert borders",
+            "Info notifications"
+          ]
         },
         "infoBg": {
           "label": "Info Background",
@@ -6340,697 +6601,1071 @@
         "infoText": {
           "label": "Info Text",
           "description": "Information state text color (alert text)",
-          "affects": ["Info messages", "Help content", "Alert text", "Notification text"]
+          "affects": [
+            "Info messages",
+            "Help content",
+            "Alert text",
+            "Notification text"
+          ]
         },
         "waiting": {
           "label": "Waiting Primary",
           "description": "Waiting state primary color (border for waiting items)",
-          "affects": ["Waiting icons", "Waiting badges", "Waiting borders"]
+          "affects": [
+            "Waiting icons",
+            "Waiting badges",
+            "Waiting borders"
+          ]
         },
         "waitingBg": {
           "label": "Waiting Background",
           "description": "Waiting state background (waiting item background)",
-          "affects": ["Waiting badges", "Waiting rows", "Waiting banners"]
+          "affects": [
+            "Waiting badges",
+            "Waiting rows",
+            "Waiting banners"
+          ]
         },
         "waitingText": {
           "label": "Waiting Text",
           "description": "Waiting state text color",
-          "affects": ["Waiting messages", "Queue position text", "Waiting badge text"]
+          "affects": [
+            "Waiting messages",
+            "Queue position text",
+            "Waiting badge text"
+          ]
         },
         "repairing": {
           "label": "Repairing Primary",
           "description": "Repairing state primary color (a finished job whose cache repair still runs)",
-          "affects": ["Repairing notification borders", "Repairing icons", "Compact strip segments"]
+          "affects": [
+            "Repairing notification borders",
+            "Repairing icons",
+            "Compact strip segments"
+          ]
         },
         "repairingText": {
           "label": "Repairing Text",
           "description": "Repairing state text color",
-          "affects": ["Repairing badge text"]
+          "affects": [
+            "Repairing badge text"
+          ]
         },
         "publicAccessBg": {
           "label": "Public Access Background",
           "description": "Background of the public access badge",
-          "affects": ["Public access badge"]
+          "affects": [
+            "Public access badge"
+          ]
         },
         "publicAccessText": {
           "label": "Public Access Text",
           "description": "Text color of the public access badge",
-          "affects": ["Public access badge text"]
+          "affects": [
+            "Public access badge text"
+          ]
         },
         "publicAccessBorder": {
           "label": "Public Access Border",
           "description": "Border of the public access badge",
-          "affects": ["Public access badge border"]
+          "affects": [
+            "Public access badge border"
+          ]
         },
         "securedAccessBg": {
           "label": "Secured Access Background",
           "description": "Background of the secured access badge",
-          "affects": ["Secured access badge"]
+          "affects": [
+            "Secured access badge"
+          ]
         },
         "securedAccessText": {
           "label": "Secured Access Text",
           "description": "Text color of the secured access badge",
-          "affects": ["Secured access badge text"]
+          "affects": [
+            "Secured access badge text"
+          ]
         },
         "securedAccessBorder": {
           "label": "Secured Access Border",
           "description": "Border of the secured access badge",
-          "affects": ["Secured access badge border"]
+          "affects": [
+            "Secured access badge border"
+          ]
         },
         "navBg": {
           "label": "Navigation Background",
           "description": "Navigation bar background (header background)",
-          "affects": ["Header", "Nav bar", "Menu background", "Top bar", "App header"]
+          "affects": [
+            "Header",
+            "Nav bar",
+            "Menu background",
+            "Top bar",
+            "App header"
+          ]
         },
         "navBorder": {
           "label": "Navigation Border",
           "description": "Navigation separators (header border)",
-          "affects": ["Nav borders", "Menu dividers", "Header separator", "Top bar border"]
+          "affects": [
+            "Nav borders",
+            "Menu dividers",
+            "Header separator",
+            "Top bar border"
+          ]
         },
         "navTabActive": {
           "label": "Active Tab",
           "description": "Active navigation item",
-          "affects": ["Current page", "Active tab"]
+          "affects": [
+            "Current page",
+            "Active tab"
+          ]
         },
         "navTabInactive": {
           "label": "Inactive Tab",
           "description": "Inactive navigation items",
-          "affects": ["Unselected tabs", "Inactive menu items"]
+          "affects": [
+            "Unselected tabs",
+            "Inactive menu items"
+          ]
         },
         "navTabHover": {
           "label": "Tab Hover",
           "description": "Navigation hover state",
-          "affects": ["Tab hovers", "Menu hovers"]
+          "affects": [
+            "Tab hovers",
+            "Menu hovers"
+          ]
         },
         "navTabActiveBorder": {
           "label": "Active Tab Indicator",
           "description": "Active tab underline/border",
-          "affects": ["Tab indicators", "Active borders"]
+          "affects": [
+            "Tab indicators",
+            "Active borders"
+          ]
         },
         "navMobileMenuBg": {
           "label": "Mobile Menu Background",
           "description": "Mobile navigation background",
-          "affects": ["Mobile menu", "Dropdown menus"]
+          "affects": [
+            "Mobile menu",
+            "Dropdown menus"
+          ]
         },
         "navMobileItemHover": {
           "label": "Mobile Menu Hover",
           "description": "Mobile menu item hover",
-          "affects": ["Mobile hovers", "Dropdown hovers"]
+          "affects": [
+            "Mobile hovers",
+            "Dropdown hovers"
+          ]
         },
         "floatingIconColor": {
           "label": "Floating Icon Color",
           "description": "Header floating controller icon body color (defaults to primary)",
-          "affects": ["Header logo icon"]
+          "affects": [
+            "Header logo icon"
+          ]
         },
         "rocketFlameColor": {
           "label": "Rocket Flame",
           "description": "Outer flame under the rocket in the header projects popover",
-          "affects": ["Rocket exhaust", "Flame tip"]
+          "affects": [
+            "Rocket exhaust",
+            "Flame tip"
+          ]
         },
         "rocketFlameCoreColor": {
           "label": "Rocket Flame Core",
           "description": "Hotter core inside the rocket flame",
-          "affects": ["Rocket flame core"]
+          "affects": [
+            "Rocket flame core"
+          ]
         },
         "progressBg": {
           "label": "Progress Track",
           "description": "Progress bar background",
-          "affects": ["Progress tracks", "Empty progress state"]
+          "affects": [
+            "Progress tracks",
+            "Empty progress state"
+          ]
         },
         "chartColor1": {
           "label": "Chart Primary",
           "description": "Primary chart color",
-          "affects": ["First data series", "Main chart color"]
+          "affects": [
+            "First data series",
+            "Main chart color"
+          ]
         },
         "chartColor2": {
           "label": "Chart Series 2",
           "description": "Second chart series color",
-          "affects": ["Second data series"]
+          "affects": [
+            "Second data series"
+          ]
         },
         "chartColor3": {
           "label": "Chart Series 3",
           "description": "Third chart series color",
-          "affects": ["Third data series"]
+          "affects": [
+            "Third data series"
+          ]
         },
         "chartColor4": {
           "label": "Chart Series 4",
           "description": "Fourth chart series color",
-          "affects": ["Fourth data series"]
+          "affects": [
+            "Fourth data series"
+          ]
         },
         "chartColor5": {
           "label": "Chart Series 5",
           "description": "Fifth chart series color",
-          "affects": ["Fifth data series"]
+          "affects": [
+            "Fifth data series"
+          ]
         },
         "chartColor6": {
           "label": "Chart Series 6",
           "description": "Sixth chart series color",
-          "affects": ["Sixth data series"]
+          "affects": [
+            "Sixth data series"
+          ]
         },
         "chartColor7": {
           "label": "Chart Series 7",
           "description": "Seventh chart series color",
-          "affects": ["Seventh data series"]
+          "affects": [
+            "Seventh data series"
+          ]
         },
         "chartColor8": {
           "label": "Chart Series 8",
           "description": "Eighth chart series color",
-          "affects": ["Eighth data series"]
+          "affects": [
+            "Eighth data series"
+          ]
         },
         "chartCacheHitColor": {
           "label": "Cache Hit Color",
           "description": "Cache hit visualization",
-          "affects": ["Hit rate charts", "Success indicators"]
+          "affects": [
+            "Hit rate charts",
+            "Success indicators"
+          ]
         },
         "chartCacheMissColor": {
           "label": "Cache Miss Color",
           "description": "Cache miss visualization",
-          "affects": ["Miss rate charts", "Warning indicators"]
+          "affects": [
+            "Miss rate charts",
+            "Warning indicators"
+          ]
         },
         "chartGridColor": {
           "label": "Chart Grid",
           "description": "Chart grid lines",
-          "affects": ["Grid lines", "Axes"]
+          "affects": [
+            "Grid lines",
+            "Axes"
+          ]
         },
         "chartTextColor": {
           "label": "Chart Text",
           "description": "Chart labels and legends",
-          "affects": ["Axis labels", "Legends"]
+          "affects": [
+            "Axis labels",
+            "Legends"
+          ]
         },
         "chartBorderColor": {
           "label": "Chart Border",
           "description": "Border color for chart elements",
-          "affects": ["Chart borders", "Chart separators"]
+          "affects": [
+            "Chart borders",
+            "Chart separators"
+          ]
         },
         "gameColor1": {
           "label": "Game Color 1",
           "description": "First game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColor2": {
           "label": "Game Color 2",
           "description": "Second game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColor3": {
           "label": "Game Color 3",
           "description": "Third game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColor4": {
           "label": "Game Color 4",
           "description": "Fourth game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColor5": {
           "label": "Game Color 5",
           "description": "Fifth game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColor6": {
           "label": "Game Color 6",
           "description": "Sixth game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColor7": {
           "label": "Game Color 7",
           "description": "Seventh game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColor8": {
           "label": "Game Color 8",
           "description": "Eighth game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColor9": {
           "label": "Game Color 9",
           "description": "Ninth game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColor10": {
           "label": "Game Color 10",
           "description": "Tenth game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColor11": {
           "label": "Game Color 11",
           "description": "Eleventh game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColor12": {
           "label": "Game Color 12",
           "description": "Twelfth game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColor13": {
           "label": "Game Color 13",
           "description": "Thirteenth game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColor14": {
           "label": "Game Color 14",
           "description": "Fourteenth game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColor15": {
           "label": "Game Color 15",
           "description": "Fifteenth game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColor16": {
           "label": "Game Color 16",
           "description": "Sixteenth game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColor17": {
           "label": "Game Color 17",
           "description": "Seventeenth game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColor18": {
           "label": "Game Color 18",
           "description": "Eighteenth game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColor19": {
           "label": "Game Color 19",
           "description": "Nineteenth game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColor20": {
           "label": "Game Color 20",
           "description": "Twentieth game chart slice",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "gameColorOther": {
           "label": "Game Other",
           "description": "Remaining games grouped together",
-          "affects": ["Games on Disk chart"]
+          "affects": [
+            "Games on Disk chart"
+          ]
         },
         "eventColor1": {
           "label": "Event Color 1",
           "description": "First event color option",
-          "affects": ["Event calendar dots", "Event cards", "Event list items"]
+          "affects": [
+            "Event calendar dots",
+            "Event cards",
+            "Event list items"
+          ]
         },
         "eventColor2": {
           "label": "Event Color 2",
           "description": "Second event color option",
-          "affects": ["Event calendar dots", "Event cards", "Event list items"]
+          "affects": [
+            "Event calendar dots",
+            "Event cards",
+            "Event list items"
+          ]
         },
         "eventColor3": {
           "label": "Event Color 3",
           "description": "Third event color option",
-          "affects": ["Event calendar dots", "Event cards", "Event list items"]
+          "affects": [
+            "Event calendar dots",
+            "Event cards",
+            "Event list items"
+          ]
         },
         "eventColor4": {
           "label": "Event Color 4",
           "description": "Fourth event color option",
-          "affects": ["Event calendar dots", "Event cards", "Event list items"]
+          "affects": [
+            "Event calendar dots",
+            "Event cards",
+            "Event list items"
+          ]
         },
         "eventColor5": {
           "label": "Event Color 5",
           "description": "Fifth event color option",
-          "affects": ["Event calendar dots", "Event cards", "Event list items"]
+          "affects": [
+            "Event calendar dots",
+            "Event cards",
+            "Event list items"
+          ]
         },
         "eventColor6": {
           "label": "Event Color 6",
           "description": "Sixth event color option",
-          "affects": ["Event calendar dots", "Event cards", "Event list items"]
+          "affects": [
+            "Event calendar dots",
+            "Event cards",
+            "Event list items"
+          ]
         },
         "eventColor7": {
           "label": "Event Color 7",
           "description": "Seventh event color option",
-          "affects": ["Event calendar dots", "Event cards", "Event list items"]
+          "affects": [
+            "Event calendar dots",
+            "Event cards",
+            "Event list items"
+          ]
         },
         "eventColor8": {
           "label": "Event Color 8",
           "description": "Eighth event color option",
-          "affects": ["Event calendar dots", "Event cards", "Event list items"]
+          "affects": [
+            "Event calendar dots",
+            "Event cards",
+            "Event list items"
+          ]
         },
         "steamColor": {
           "label": "Steam",
           "description": "Steam platform color",
-          "affects": ["Steam badges", "Steam charts", "Steam Prefill branding"]
+          "affects": [
+            "Steam badges",
+            "Steam charts",
+            "Steam Prefill branding"
+          ]
         },
         "epicColor": {
           "label": "Epic Games",
           "description": "Epic Games platform color",
-          "affects": ["Epic badges", "Epic charts"]
+          "affects": [
+            "Epic badges",
+            "Epic charts"
+          ]
         },
         "originColor": {
           "label": "Origin/EA",
           "description": "EA/Origin platform color",
-          "affects": ["Origin badges", "EA charts"]
+          "affects": [
+            "Origin badges",
+            "EA charts"
+          ]
         },
         "blizzardColor": {
           "label": "Blizzard",
           "description": "Blizzard platform color",
-          "affects": ["Blizzard badges", "Battle.net charts"]
+          "affects": [
+            "Blizzard badges",
+            "Battle.net charts"
+          ]
         },
         "wsusColor": {
           "label": "Windows Update",
           "description": "Windows Update service color",
-          "affects": ["Wsus badges", "Update charts"]
+          "affects": [
+            "Wsus badges",
+            "Update charts"
+          ]
         },
         "riotColor": {
           "label": "Riot Games",
           "description": "Riot Games platform color",
-          "affects": ["Riot badges", "Riot charts"]
+          "affects": [
+            "Riot badges",
+            "Riot charts"
+          ]
         },
         "steamFaint": {
           "label": "Steam Faint",
           "description": "Steam faint accent for subtle backgrounds and glows",
-          "affects": ["Prefill Steam card glow", "Prefill Steam card shadow"]
+          "affects": [
+            "Prefill Steam card glow",
+            "Prefill Steam card shadow"
+          ]
         },
         "steamOnBorder": {
           "label": "Steam Border",
           "description": "Steam accent color for hover borders",
-          "affects": ["Prefill Steam card hover border"]
+          "affects": [
+            "Prefill Steam card hover border"
+          ]
         },
         "steamStrong": {
           "label": "Steam Strong",
           "description": "Steam stronger accent for icon shadows",
-          "affects": ["Prefill Steam icon shadow"]
+          "affects": [
+            "Prefill Steam icon shadow"
+          ]
         },
         "epicFaint": {
           "label": "Epic Faint",
           "description": "Epic faint accent for subtle backgrounds and glows",
-          "affects": ["Prefill Epic card glow", "Prefill Epic card shadow"]
+          "affects": [
+            "Prefill Epic card glow",
+            "Prefill Epic card shadow"
+          ]
         },
         "epicOnBorder": {
           "label": "Epic Border",
           "description": "Epic accent color for hover borders",
-          "affects": ["Prefill Epic card hover border"]
+          "affects": [
+            "Prefill Epic card hover border"
+          ]
         },
         "epicStrong": {
           "label": "Epic Strong",
           "description": "Epic stronger accent for icon shadows",
-          "affects": ["Prefill Epic icon shadow"]
+          "affects": [
+            "Prefill Epic icon shadow"
+          ]
         },
         "xboxColor": {
           "label": "Xbox Live",
           "description": "Xbox Live platform color",
-          "affects": ["Xbox badges", "Xbox charts"]
+          "affects": [
+            "Xbox badges",
+            "Xbox charts"
+          ]
         },
         "ubisoftColor": {
           "label": "Ubisoft",
           "description": "Ubisoft platform color",
-          "affects": ["Ubisoft badges", "Ubisoft charts"]
+          "affects": [
+            "Ubisoft badges",
+            "Ubisoft charts"
+          ]
         },
         "gogColor": {
           "label": "GOG",
           "description": "GOG platform color",
-          "affects": ["GOG badges", "GOG charts"]
+          "affects": [
+            "GOG badges",
+            "GOG charts"
+          ]
         },
         "rockstarColor": {
           "label": "Rockstar Games",
           "description": "Rockstar Games platform color",
-          "affects": ["Rockstar badges", "Rockstar charts"]
+          "affects": [
+            "Rockstar badges",
+            "Rockstar charts"
+          ]
         },
         "arenanetColor": {
           "label": "ArenaNet",
           "description": "ArenaNet platform color",
-          "affects": ["ArenaNet badges", "ArenaNet charts"]
+          "affects": [
+            "ArenaNet badges",
+            "ArenaNet charts"
+          ]
         },
         "bsgColor": {
           "label": "BSG",
           "description": "BSG platform color",
-          "affects": ["BSG badges", "BSG charts"]
+          "affects": [
+            "BSG badges",
+            "BSG charts"
+          ]
         },
         "cityofheroesColor": {
           "label": "City of Heroes",
           "description": "City of Heroes platform color",
-          "affects": ["City of Heroes badges", "City of Heroes charts"]
+          "affects": [
+            "City of Heroes badges",
+            "City of Heroes charts"
+          ]
         },
         "codColor": {
           "label": "Call of Duty",
           "description": "Call of Duty platform color",
-          "affects": ["Call of Duty badges", "Call of Duty charts"]
+          "affects": [
+            "Call of Duty badges",
+            "Call of Duty charts"
+          ]
         },
         "daybreakColor": {
           "label": "Daybreak",
           "description": "Daybreak platform color",
-          "affects": ["Daybreak badges", "Daybreak charts"]
+          "affects": [
+            "Daybreak badges",
+            "Daybreak charts"
+          ]
         },
         "frontierColor": {
           "label": "Frontier",
           "description": "Frontier platform color",
-          "affects": ["Frontier badges", "Frontier charts"]
+          "affects": [
+            "Frontier badges",
+            "Frontier charts"
+          ]
         },
         "neverwinterColor": {
           "label": "Neverwinter",
           "description": "Neverwinter platform color",
-          "affects": ["Neverwinter badges", "Neverwinter charts"]
+          "affects": [
+            "Neverwinter badges",
+            "Neverwinter charts"
+          ]
         },
         "nexusmodsColor": {
           "label": "Nexus Mods",
           "description": "Nexus Mods platform color",
-          "affects": ["Nexus Mods badges", "Nexus Mods charts"]
+          "affects": [
+            "Nexus Mods badges",
+            "Nexus Mods charts"
+          ]
         },
         "nintendoColor": {
           "label": "Nintendo",
           "description": "Nintendo platform color",
-          "affects": ["Nintendo badges", "Nintendo charts"]
+          "affects": [
+            "Nintendo badges",
+            "Nintendo charts"
+          ]
         },
         "pathofexileColor": {
           "label": "Path of Exile",
           "description": "Path of Exile platform color",
-          "affects": ["Path of Exile badges", "Path of Exile charts"]
+          "affects": [
+            "Path of Exile badges",
+            "Path of Exile charts"
+          ]
         },
         "renegadexColor": {
           "label": "Renegade X",
           "description": "Renegade X platform color",
-          "affects": ["Renegade X badges", "Renegade X charts"]
+          "affects": [
+            "Renegade X badges",
+            "Renegade X charts"
+          ]
         },
         "sonyColor": {
           "label": "Sony",
           "description": "Sony platform color",
-          "affects": ["Sony badges", "Sony charts"]
+          "affects": [
+            "Sony badges",
+            "Sony charts"
+          ]
         },
         "squareColor": {
           "label": "Square Enix",
           "description": "Square Enix platform color",
-          "affects": ["Square Enix badges", "Square Enix charts"]
+          "affects": [
+            "Square Enix badges",
+            "Square Enix charts"
+          ]
         },
         "tesoColor": {
           "label": "Elder Scrolls Online",
           "description": "Elder Scrolls Online platform color",
-          "affects": ["Elder Scrolls Online badges", "Elder Scrolls Online charts"]
+          "affects": [
+            "Elder Scrolls Online badges",
+            "Elder Scrolls Online charts"
+          ]
         },
         "testColor": {
           "label": "Test",
           "description": "Test platform color",
-          "affects": ["Test badges", "Test charts"]
+          "affects": [
+            "Test badges",
+            "Test charts"
+          ]
         },
         "warframeColor": {
           "label": "Warframe",
           "description": "Warframe platform color",
-          "affects": ["Warframe badges", "Warframe charts"]
+          "affects": [
+            "Warframe badges",
+            "Warframe charts"
+          ]
         },
         "wargamingColor": {
           "label": "Wargaming",
           "description": "Wargaming platform color",
-          "affects": ["Wargaming badges", "Wargaming charts"]
+          "affects": [
+            "Wargaming badges",
+            "Wargaming charts"
+          ]
         },
         "hitRateHighBg": {
           "label": "High Hit Rate Background",
           "description": "Background for high cache hit rates",
-          "affects": ["90%+ hit rate badges", "Success indicators"]
+          "affects": [
+            "90%+ hit rate badges",
+            "Success indicators"
+          ]
         },
         "hitRateHighText": {
           "label": "High Hit Rate Text",
           "description": "Text color for high hit rates",
-          "affects": ["High hit rate labels"]
+          "affects": [
+            "High hit rate labels"
+          ]
         },
         "hitRateMediumBg": {
           "label": "Medium Hit Rate Background",
           "description": "Background for medium cache hit rates",
-          "affects": ["50-89% hit rate badges"]
+          "affects": [
+            "50-89% hit rate badges"
+          ]
         },
         "hitRateMediumText": {
           "label": "Medium Hit Rate Text",
           "description": "Text color for medium hit rates",
-          "affects": ["Medium hit rate labels"]
+          "affects": [
+            "Medium hit rate labels"
+          ]
         },
         "hitRateLowBg": {
           "label": "Low Hit Rate Background",
           "description": "Background for low cache hit rates",
-          "affects": ["0-49% hit rate badges"]
+          "affects": [
+            "0-49% hit rate badges"
+          ]
         },
         "hitRateLowText": {
           "label": "Low Hit Rate Text",
           "description": "Text color for low hit rates",
-          "affects": ["Low hit rate labels"]
+          "affects": [
+            "Low hit rate labels"
+          ]
         },
         "hitRateWarningBg": {
           "label": "Warning Hit Rate Background",
           "description": "Background for warning hit rates",
-          "affects": ["Critical performance warnings"]
+          "affects": [
+            "Critical performance warnings"
+          ]
         },
         "hitRateWarningText": {
           "label": "Warning Hit Rate Text",
           "description": "Text color for warning hit rates",
-          "affects": ["Warning labels"]
+          "affects": [
+            "Warning labels"
+          ]
         },
         "actionResetBg": {
           "label": "Reset Button Background",
           "description": "Reset action button background",
-          "affects": ["Reset buttons", "Clear actions"]
+          "affects": [
+            "Reset buttons",
+            "Clear actions"
+          ]
         },
         "actionResetHover": {
           "label": "Reset Button Hover",
           "description": "Reset button hover state",
-          "affects": ["Reset button hover"]
+          "affects": [
+            "Reset button hover"
+          ]
         },
         "actionProcessBg": {
           "label": "Run Button Background",
           "description": "Run action button background",
-          "affects": ["Run buttons", "Start actions", "Scan actions"]
+          "affects": [
+            "Run buttons",
+            "Start actions",
+            "Scan actions"
+          ]
         },
         "actionProcessHover": {
           "label": "Run Button Hover",
           "description": "Run button hover state",
-          "affects": ["Run button hover"]
+          "affects": [
+            "Run button hover"
+          ]
         },
         "actionStopBg": {
           "label": "Stop Button Background",
           "description": "Stop and cancel action button background",
-          "affects": ["Stop buttons", "Cancel downloads"]
+          "affects": [
+            "Stop buttons",
+            "Cancel downloads"
+          ]
         },
         "actionStopHover": {
           "label": "Stop Button Hover",
           "description": "Stop button hover state",
-          "affects": ["Stop button hover"]
+          "affects": [
+            "Stop button hover"
+          ]
         },
         "actionDeleteBg": {
           "label": "Destructive Button Background",
           "description": "Destructive action button background",
-          "affects": ["Delete buttons", "Remove actions", "Clear actions"]
+          "affects": [
+            "Delete buttons",
+            "Remove actions",
+            "Clear actions"
+          ]
         },
         "actionDeleteHover": {
           "label": "Destructive Button Hover",
           "description": "Destructive button hover state",
-          "affects": ["Destructive button hover"]
+          "affects": [
+            "Destructive button hover"
+          ]
         },
         "scrollbarTrack": {
           "label": "Scrollbar Track",
           "description": "Scrollbar background track",
-          "affects": ["Scrollbar tracks", "Scroll gutters"]
+          "affects": [
+            "Scrollbar tracks",
+            "Scroll gutters"
+          ]
         },
         "scrollbarThumb": {
           "label": "Scrollbar Thumb",
           "description": "Scrollbar draggable element",
-          "affects": ["Scrollbar handles"]
+          "affects": [
+            "Scrollbar handles"
+          ]
         },
         "scrollbarHover": {
           "label": "Scrollbar Hover",
           "description": "Scrollbar hover state",
-          "affects": ["Scrollbar hover effects"]
+          "affects": [
+            "Scrollbar hover effects"
+          ]
         },
         "iconBgBlue": {
           "label": "Database Icon (Total Cache)",
           "description": "Background for database/storage icons",
-          "affects": ["Total Cache card icon", "Database indicators"]
+          "affects": [
+            "Total Cache card icon",
+            "Database indicators"
+          ]
         },
         "iconBgGreen": {
           "label": "Hard Drive Icon (Used Space)",
           "description": "Background for hard drive/storage icons",
-          "affects": ["Used Space card icon", "Storage indicators"]
+          "affects": [
+            "Used Space card icon",
+            "Storage indicators"
+          ]
         },
         "iconBgEmerald": {
           "label": "Trending Icon (Bandwidth Saved)",
           "description": "Background for trending/growth icons",
-          "affects": ["Bandwidth Saved card icon", "Growth indicators"]
+          "affects": [
+            "Bandwidth Saved card icon",
+            "Growth indicators"
+          ]
         },
         "iconBgPurple": {
           "label": "Zap Icon (Added to Cache)",
           "description": "Background for lightning/zap icons",
-          "affects": ["Added to Cache card icon", "Speed indicators"]
+          "affects": [
+            "Added to Cache card icon",
+            "Speed indicators"
+          ]
         },
         "iconBgIndigo": {
           "label": "Server Icon (Total Served)",
           "description": "Background for server icons",
-          "affects": ["Total Served card icon", "Server indicators"]
+          "affects": [
+            "Total Served card icon",
+            "Server indicators"
+          ]
         },
         "iconBgOrange": {
           "label": "Download Icon (Active Downloads)",
           "description": "Background for download icons",
-          "affects": ["Active Downloads card icon", "Download indicators"]
+          "affects": [
+            "Active Downloads card icon",
+            "Download indicators"
+          ]
         },
         "iconBgYellow": {
           "label": "Users Icon (Active Clients)",
           "description": "Background for user icons",
-          "affects": ["Active Clients card icon", "Client indicators"]
+          "affects": [
+            "Active Clients card icon",
+            "Client indicators"
+          ]
         },
         "iconBgCyan": {
           "label": "Activity Icon (Cache Hit Ratio)",
           "description": "Background for activity/performance icons",
-          "affects": ["Cache Hit Ratio card icon", "Performance indicators"]
+          "affects": [
+            "Cache Hit Ratio card icon",
+            "Performance indicators"
+          ]
         },
         "iconBgTeal": {
           "label": "Teal Icon Background",
           "description": "Background for teal section icons",
-          "affects": ["Teal stat card icons", "Teal section icons"]
+          "affects": [
+            "Teal stat card icons",
+            "Teal section icons"
+          ]
         },
         "iconBgRed": {
           "label": "Error Icon (Critical States)",
           "description": "Background for error/critical icons",
-          "affects": ["Error indicators", "Critical state icons"]
+          "affects": [
+            "Error indicators",
+            "Critical state icons"
+          ]
         },
         "iconBlueMuted": {
           "label": "Blue Icon Glow",
           "description": "Shadow glow behind blue section icons when expanded",
-          "affects": ["Expanded accordion icon glow (blue)"]
+          "affects": [
+            "Expanded accordion icon glow (blue)"
+          ]
         },
         "iconGreenMuted": {
           "label": "Green Icon Glow",
           "description": "Shadow glow behind green section icons when expanded",
-          "affects": ["Expanded accordion icon glow (green)"]
+          "affects": [
+            "Expanded accordion icon glow (green)"
+          ]
         },
         "iconEmeraldMuted": {
           "label": "Emerald Icon Glow",
           "description": "Shadow glow behind emerald section icons when expanded",
-          "affects": ["Expanded accordion icon glow (emerald)"]
+          "affects": [
+            "Expanded accordion icon glow (emerald)"
+          ]
         },
         "iconPurpleMuted": {
           "label": "Purple Icon Glow",
           "description": "Shadow glow behind purple section icons when expanded",
-          "affects": ["Expanded accordion icon glow (purple)"]
+          "affects": [
+            "Expanded accordion icon glow (purple)"
+          ]
         },
         "iconIndigoMuted": {
           "label": "Indigo Icon Glow",
           "description": "Shadow glow behind indigo section icons when expanded",
-          "affects": ["Expanded accordion icon glow (indigo)"]
+          "affects": [
+            "Expanded accordion icon glow (indigo)"
+          ]
         },
         "iconOrangeMuted": {
           "label": "Orange Icon Glow",
           "description": "Shadow glow behind orange section icons when expanded",
-          "affects": ["Expanded accordion icon glow (orange)"]
+          "affects": [
+            "Expanded accordion icon glow (orange)"
+          ]
         },
         "iconYellowMuted": {
           "label": "Yellow Icon Glow",
           "description": "Shadow glow behind yellow section icons when expanded",
-          "affects": ["Expanded accordion icon glow (yellow)"]
+          "affects": [
+            "Expanded accordion icon glow (yellow)"
+          ]
         },
         "iconCyanMuted": {
           "label": "Cyan Icon Glow",
           "description": "Shadow glow behind cyan section icons when expanded",
-          "affects": ["Expanded accordion icon glow (cyan)"]
+          "affects": [
+            "Expanded accordion icon glow (cyan)"
+          ]
         },
         "iconTealMuted": {
           "label": "Teal Icon Glow",
           "description": "Shadow glow behind teal section icons when expanded",
-          "affects": ["Expanded accordion icon glow (teal)"]
+          "affects": [
+            "Expanded accordion icon glow (teal)"
+          ]
         },
         "iconRedMuted": {
           "label": "Red Icon Glow",
           "description": "Shadow glow behind red section icons when expanded",
-          "affects": ["Expanded accordion icon glow (red)"]
+          "affects": [
+            "Expanded accordion icon glow (red)"
+          ]
         },
         "iconGrayMuted": {
           "label": "Gray Icon Glow",
           "description": "Shadow glow behind gray section icons when expanded",
-          "affects": ["Expanded accordion icon glow (gray)"]
+          "affects": [
+            "Expanded accordion icon glow (gray)"
+          ]
         }
       }
     }
