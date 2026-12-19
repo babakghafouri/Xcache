@@ -8,35 +8,26 @@ if [[ "$ID" != debian || "$VERSION_CODENAME" != trixie ]]; then
   echo "This appliance build targets Debian 13 (trixie); found $PRETTY_NAME"
   exit 1
 fi
-
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y ca-certificates curl gnupg git jq xfsprogs lvm2 mdadm smartmontools nvme-cli ethtool \
-  sysstat htop vim rsync openssl network-manager cockpit cockpit-storaged
-
-# The NetworkManager Cockpit page is optional on mirrors where the plugin is packaged separately.
+apt-get install -y ca-certificates curl gnupg git jq xfsprogs lvm2 mdadm smartmontools nvme-cli ethtool sysstat htop vim rsync openssl network-manager cockpit cockpit-storaged
 apt-get install -y cockpit-networkmanager || true
 install -d -m 0755 /etc/apt/keyrings
 curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
 chmod a+r /etc/apt/keyrings/docker.asc
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian trixie stable" \
-  > /etc/apt/sources.list.d/docker.list
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian trixie stable" > /etc/apt/sources.list.d/docker.list
 apt-get update
 apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 systemctl enable --now docker
 systemctl enable --now cockpit.socket
 systemctl enable --now NetworkManager || true
-
-# Apply the production-derived kernel/network baseline.
 install -D -m 0644 /opt/admin98-xcache/sysctl/99-admin98-xcache.conf /etc/sysctl.d/99-admin98-xcache.conf
 sysctl --system
-
-# Stage service files without copying any production data or secrets.
 install -d -m 0755 /opt/lancache/hooks /opt/lancache-manager /opt/xcache /var/lib/admin98-xcache
 install -m 0644 /opt/admin98-xcache/docker-compose-lancache.yml /opt/lancache/docker-compose.yml
 install -m 0644 /opt/admin98-xcache/docker-compose-xcc.yml /opt/lancache-manager/docker-compose.yml
 install -m 0755 /opt/admin98-xcache/hooks/12_worker_tuning.sh /opt/lancache/hooks/12_worker_tuning.sh
-install -m 0755 /opt/admin98-xcache/start-stack.sh /opt/admin98-xcache/start-stack.sh
+chmod 0755 /opt/admin98-xcache/start-stack.sh
 install -m 0644 /opt/admin98-xcache/admin98-xcache-stack.service /etc/systemd/system/admin98-xcache-stack.service
 install -d -m 0755 /opt/xcache/analytics
 cp -a /opt/admin98-xcache/analytics/. /opt/xcache/analytics/
@@ -44,15 +35,12 @@ mkdir -p /opt/lancache/cachedomains
 if [[ ! -d /opt/lancache/cachedomains/.git ]]; then
   git clone --depth 1 https://github.com/babakghafouri/cache-domains.git /opt/lancache/cachedomains
 fi
-
-# Generate independent credentials on this host. Nothing secret is embedded in the ISO.
 CH_PASSWORD="$(openssl rand -hex 32)"
 DASHBOARD_PASSWORD="$(openssl rand -hex 24)"
 XCC_DB_PASSWORD="$(openssl rand -hex 32)"
 CACHE_BIND_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')"
 if [[ -z "$CACHE_BIND_IP" ]]; then CACHE_BIND_IP="$(hostname -I | awk '{print $1}')"; fi
 if [[ -z "$CACHE_BIND_IP" ]]; then echo "No IPv4 address detected; configure networking and rerun install."; exit 1; fi
-
 cat > /opt/lancache/.env <<EOF
 CACHE_BIND_IP=$CACHE_BIND_IP
 CACHE_ROOT=/mnt/lancache
@@ -65,13 +53,11 @@ CACHE_INDEX_SIZE=2000m
 MIN_FREE_DISK=200g
 EOF
 chmod 0600 /opt/lancache/.env
-
 cat > /opt/lancache-manager/.env <<EOF
 XCC_BIND_IP=0.0.0.0
 XCC_DB_PASSWORD=$XCC_DB_PASSWORD
 EOF
 chmod 0600 /opt/lancache-manager/.env
-
 cat > /opt/xcache/analytics/.env <<EOF
 CLICKHOUSE_PASSWORD=$CH_PASSWORD
 DASHBOARD_USER=admin
@@ -106,7 +92,6 @@ ALERT_SWAP_CRITICAL_PCT=95
 ALERT_RESOURCE_SUSTAINED_SECONDS=10
 EOF
 chmod 0600 /opt/xcache/analytics/.env
-
 cat > /root/admin98-xcache-credentials.txt <<EOF
 Admin98 XCache Appliance credentials
 Generated: $(date -Is)
@@ -121,12 +106,9 @@ Cockpit: https://$CACHE_BIND_IP:9090
 Cockpit login: use the Debian system account created during installation.
 EOF
 chmod 0600 /root/admin98-xcache-credentials.txt
-
-# Validate Compose syntax without starting workloads.
 docker compose --project-directory /opt/lancache -f /opt/lancache/docker-compose.yml config -q
 docker compose --project-directory /opt/lancache-manager --env-file /opt/lancache-manager/.env -f /opt/lancache-manager/docker-compose.yml config -q
 docker compose --project-directory /opt/xcache/analytics --env-file /opt/xcache/analytics/.env -f /opt/xcache/analytics/docker-compose.yml config -q
-
 systemctl daemon-reload
 systemctl enable admin98-xcache-stack.service
 touch /var/lib/admin98-xcache/installed
