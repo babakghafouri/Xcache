@@ -8,7 +8,7 @@ ConditionPathExists=/var/lib/admin98-xcache/installed
 [Service]
 Type=oneshot
 ExecStart=/opt/admin98-xcache/start-stack.sh
-RemainAfterExit=yes
+RemainAfterExit=no
 TimeoutStartSec=0
 
 [Install]
