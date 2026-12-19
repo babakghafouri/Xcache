@@ -45,9 +45,9 @@ def cpio_entry(name: str, data: bytes, ino: int) -> bytes:
     fields = [ino, 0o100644, 0, 0, 1, 0, len(data), 0, 0, 0, 0, len(name_b), 0]
     header = b"070701" + b"".join(f"{v:08x}".encode("ascii") for v in fields)
     out = header + name_b
-    out += b"\\0" * ((-len(out)) % 4)
+    out += b"\0" * ((-len(out)) % 4)
     out += data
-    out += b"\\0" * ((-len(out)) % 4)
+    out += b"\0" * ((-len(out)) % 4)
     return out
 
 def cpio_archive(entries) -> bytes:
