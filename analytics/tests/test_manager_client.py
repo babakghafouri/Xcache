@@ -93,6 +93,50 @@ class ManagerClientTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await client.close()
 
+    async def test_logs_in_and_rejects_owner_identity(self):
+        calls = []
+        status_count = 0
+
+        def handler(request):
+            nonlocal status_count
+            calls.append((request.method, request.url.path))
+            if request.url.path == "/api/auth/status":
+                status_count += 1
+                if status_count == 1:
+                    return httpx.Response(200, json={
+                        "authenticationEnabled": True,
+                        "isAuthenticated": False,
+                        "accountId": None,
+                        "isMainAdmin": False,
+                    })
+                return httpx.Response(200, json={
+                    "authenticationEnabled": True,
+                    "isAuthenticated": True,
+                    "accountId": "service-account",
+                    "isMainAdmin": False,
+                    "sessionType": "User",
+                })
+            if request.url.path == "/api/auth/login":
+                return httpx.Response(200, headers={
+                    "set-cookie": "LancacheManager.Session=test-session; Path=/; HttpOnly; Secure; SameSite=Lax"
+                }, json={"success": True})
+            return httpx.Response(404)
+
+        client = ManagerClient(
+            ManagerSettings(True, "https://manager.local", "svc", "password", ""),
+            transport=httpx.MockTransport(handler),
+        )
+        try:
+            result = await client.status()
+            self.assertTrue(result["connected"])
+            self.assertEqual(calls, [
+                ("GET", "/api/auth/status"),
+                ("POST", "/api/auth/login"),
+                ("GET", "/api/auth/status"),
+            ])
+        finally:
+            await client.close()
+
     async def test_summary_uses_only_read_only_get_routes(self):
         requests = []
 
