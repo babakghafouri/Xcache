@@ -19,7 +19,7 @@ command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 2; }
 
 install -d -m 0755 "$TARGET_DIR" "$CONFIG_DIR"
 install -m 0755 "$ROOT_DIR/scripts/appliance/xcache-lan-firewall.py" "$TARGET_DIR/xcache-lan-firewall.py"
-install -m 0755 "$ROOT_DIR/scripts/appliance/xcache-firstboot-network.py" "$TARGET_DIR/xcache-firstboot-network.py"
+install -m 0755 "$ROOT_DIR/scripts/appliance/xcache-firstboot-network.py" "$TARGET_DIR/xcache-firstboot-network.py"\ninstall -m 0755 "$ROOT_DIR/scripts/appliance/xcache-storage-helper.py" "$TARGET_DIR/xcache-storage-helper.py"
 install -m 0644 "$ROOT_DIR/scripts/appliance/systemd/xcache-appliance-network-setup.service" "$UNIT_DIR/xcache-appliance-network-setup.service"
 install -m 0644 "$ROOT_DIR/scripts/appliance/systemd/xcache-appliance-firewall.service" "$UNIT_DIR/xcache-appliance-firewall.service"
 
