@@ -23,3 +23,18 @@ Important limitations:
 - Independent cache disks remain separate filesystems. No RAID/LVM/mergerfs/union pooling is permitted by the accepted architecture.
 
 See [ARCHITECTURE_DECISIONS.md](../../docs/appliance/ARCHITECTURE_DECISIONS.md) and [IMPLEMENTATION_PLAN.md](../../docs/appliance/IMPLEMENTATION_PLAN.md).
+
+
+## LAN-only management bind
+
+The appliance Compose startup path must use the wrapper below, not a direct `docker compose up`:
+
+```bash
+sudo scripts/appliance/start-appliance.sh 192.168.10.5 192.168.10.0/24
+```
+
+The wrapper validates that the selected address is a private RFC1918 IPv4 or IPv6 unique-local address inside the supplied LAN CIDR. It fails closed if either argument is missing or invalid, exports `XCACHE_BIND_ADDRESS`, validates the rendered Compose configuration, and then starts the stack.
+
+The Compose port mapping is parameterized as `${XCACHE_BIND_ADDRESS:-0.0.0.0}:8080:80` to preserve the existing standalone upstream deployment behavior. For the appliance, always use the validated startup wrapper. The default fallback is not the appliance security mode.
+
+**Firewall gate still outstanding:** binding to a private LAN address limits the listening interface but does not, by itself, prevent routed clients on other networks from reaching that address. The appliance firewall allow-list for the selected LAN CIDR must be implemented and validated before calling the management plane fully LAN-only.
