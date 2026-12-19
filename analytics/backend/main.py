@@ -20,6 +20,7 @@ from backend.alerts import (
     evaluate_alerts, load_thresholds, load_resource_sustained_seconds,
 )
 from backend.alert_store import AlertStore
+from backend.manager_client import ManagerClient
 from contextlib import asynccontextmanager
 
 LOG=logging.getLogger('analytics')
@@ -142,6 +143,7 @@ network=NetworkSampler()
 resources=ResourceSampler()
 storage_io=StorageSampler()
 alert_store=AlertStore()
+manager_client=ManagerClient()
 _saved_alert_settings=None
 _alert_store_ready=False
 
@@ -259,8 +261,17 @@ async def lifespan(app):
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks,return_exceptions=True)
+        await manager_client.close()
 
 app=FastAPI(title='XCache Analytics',version='1.0.0',docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
+
+@app.get('/api/control-plane/status')
+async def control_plane_status():
+    return await manager_client.status()
+
+@app.get('/api/control-plane/summary')
+async def control_plane_summary():
+    return await manager_client.summary()
 
 @app.get('/api/network')
 def network_stats(interface:str=Query('',max_length=128)):
