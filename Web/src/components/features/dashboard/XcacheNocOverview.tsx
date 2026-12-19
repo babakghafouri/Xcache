@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Activity,
   ArrowDownToLine,
@@ -44,6 +45,7 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
   loading,
   onRefresh
 }) => {
+  const { t } = useTranslation();
   const period = dashboardStats?.period;
   const servedFromCache = period?.bandwidthSaved;
   const totalServed = period?.totalServed;
@@ -57,13 +59,13 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
   const cacheFill = Number.isFinite(cacheUsage) ? Math.min(100, Math.max(0, cacheUsage ?? 0)) : 0;
   const connected = speedSnapshot?.isAvailable === true;
   const statusLabel = connected
-    ? 'Live telemetry'
+    ? t('dashboard.xcacheNoc.status.live')
     : speedSnapshot
-      ? 'Telemetry unavailable'
-      : 'Waiting for telemetry';
+      ? t('dashboard.xcacheNoc.status.unavailable')
+      : t('dashboard.xcacheNoc.status.waiting');
   const lastUpdated = speedSnapshot?.timestampUtc
     ? new Date(speedSnapshot.timestampUtc).toLocaleTimeString()
-    : 'No live sample yet';
+    : t('dashboard.xcacheNoc.status.noSample');
   const topServices = [...serviceStats].sort((a, b) => b.totalBytes - a.totalBytes).slice(0, 5);
   const topClients = [...clientStats].sort((a, b) => b.totalBytes - a.totalBytes).slice(0, 5);
   const maxServiceBytes = Math.max(1, ...topServices.map((item) => item.totalBytes));
@@ -71,57 +73,59 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
 
   const metrics = [
     {
-      label: 'Served from cache',
+      label: t('dashboard.xcacheNoc.metrics.servedFromCache'),
       value: displayBytes(servedFromCache),
-      detail: 'Bandwidth delivered from local storage',
+      detail: t('dashboard.xcacheNoc.metrics.servedFromCacheDetail'),
       icon: ArrowDownToLine,
       accent: 'success'
     },
     {
-      label: 'From internet',
+      label: t('dashboard.xcacheNoc.metrics.fromInternet'),
       value: displayBytes(fromInternet),
-      detail: 'Bytes fetched from origin servers',
+      detail: t('dashboard.xcacheNoc.metrics.fromInternetDetail'),
       icon: ArrowUpFromLine,
       accent: 'neutral'
     },
     {
-      label: 'Cache hit ratio',
+      label: t('dashboard.xcacheNoc.metrics.cacheHitRatio'),
       value: hitRatio === undefined ? '—' : formatPercent(hitRatio),
-      detail: isHistoricalView ? 'Selected time range' : 'Current reporting period',
+      detail: isHistoricalView
+        ? t('dashboard.xcacheNoc.metrics.selectedTimeRange')
+        : t('dashboard.xcacheNoc.metrics.currentReportingPeriod'),
       icon: Zap,
       accent: 'primary'
     },
     {
-      label: 'Current throughput',
+      label: t('dashboard.xcacheNoc.metrics.currentThroughput'),
       value: speedSnapshot?.isAvailable ? formatSpeed(speedSnapshot.totalBytesPerSecond) : '—',
-      detail: 'Live download activity',
+      detail: t('dashboard.xcacheNoc.metrics.liveDownloadActivity'),
       icon: Activity,
       accent: 'primary'
     },
     {
-      label: 'Active downloads',
+      label: t('dashboard.xcacheNoc.metrics.activeDownloads'),
       value: speedSnapshot?.isAvailable ? formatCount(activeDownloadCount) : '—',
-      detail: 'Currently transferring',
+      detail: t('dashboard.xcacheNoc.metrics.currentlyTransferring'),
       icon: Server,
       accent: 'neutral'
     },
     {
-      label: 'Active clients',
+      label: t('dashboard.xcacheNoc.metrics.activeClients'),
       value: speedSnapshot?.isAvailable ? formatCount(activeClients) : '—',
-      detail: 'Clients with active transfers',
+      detail: t('dashboard.xcacheNoc.metrics.clientsWithActiveTransfers'),
       icon: Users,
       accent: 'neutral'
     }
   ];
 
   return (
-    <section className="xcache-noc" aria-label="Xcache network operations overview">
+    <section className="xcache-noc" aria-label={t('dashboard.xcacheNoc.ariaLabel')}>
       <div className="xcache-noc__heading">
         <div>
-          <div className="xcache-noc__eyebrow">ADMIN98 / XCACHE</div>
-          <h2 className="xcache-noc__title">Xcache Control Center</h2>
+          <div className="xcache-noc__eyebrow">{t('dashboard.xcacheNoc.eyebrow')}</div>
+          <h2 className="xcache-noc__title">{t('dashboard.xcacheNoc.title')}</h2>
           <p className="xcache-noc__subtitle">
-            Cache delivery, network activity and storage health
+            {t('dashboard.xcacheNoc.subtitle')}
           </p>
         </div>
         <div className="xcache-noc__actions">
@@ -129,14 +133,16 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
             <span className="xcache-noc__status-dot" />
             {statusLabel}
           </span>
-          <span className="xcache-noc__updated">Updated {lastUpdated}</span>
+          <span className="xcache-noc__updated">
+            {t('dashboard.xcacheNoc.updated', { time: lastUpdated })}
+          </span>
           <button
             type="button"
             className="xcache-noc__refresh"
             onClick={() => void onRefresh()}
             disabled={loading}
-            aria-label="Refresh dashboard data"
-            title="Refresh dashboard data"
+            aria-label={t('dashboard.xcacheNoc.refresh')}
+            title={t('dashboard.xcacheNoc.refresh')}
           >
             <RefreshCw size={16} className={loading ? 'xcache-noc__spin' : ''} />
           </button>
@@ -165,21 +171,23 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
         <article className="xcache-noc__panel xcache-noc__storage">
           <div className="xcache-noc__panel-heading">
             <div>
-              <span className="xcache-noc__panel-kicker">STORAGE</span>
-              <h3>Cache capacity</h3>
+              <span className="xcache-noc__panel-kicker">{t('dashboard.xcacheNoc.storage.section')}</span>
+              <h3>{t('dashboard.xcacheNoc.storage.capacity')}</h3>
             </div>
             <HardDrive size={19} />
           </div>
           <div className="xcache-noc__storage-value">
             <strong>{cacheInfo ? formatBytes(cacheInfo.usedCacheSize) : '—'}</strong>
             <span>
-              {cacheInfo ? `of ${formatBytes(cacheInfo.totalCacheSize)}` : 'Capacity unavailable'}
+              {cacheInfo ? t('dashboard.xcacheNoc.storage.ofTotal', {
+                total: formatBytes(cacheInfo.totalCacheSize)
+              }) : t('dashboard.xcacheNoc.storage.unavailable')}
             </span>
           </div>
           <div
             className="xcache-noc__progress"
             role="progressbar"
-            aria-label="Cache capacity used"
+            aria-label={t('dashboard.xcacheNoc.storage.capacityUsed')}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={cacheInfo ? cacheFill : 0}
@@ -187,11 +195,15 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
             <span style={{ width: cacheInfo ? `${cacheFill}%` : '0%' }} />
           </div>
           <div className="xcache-noc__storage-meta">
-            <span>{cacheInfo ? formatPercent(cacheInfo.usagePercent) + ' used' : '—'}</span>
-            <span>{cacheInfo ? formatBytes(cacheInfo.freeCacheSize) + ' free' : '—'}</span>
+            <span>{cacheInfo
+              ? t('dashboard.xcacheNoc.storage.used', { value: formatPercent(cacheInfo.usagePercent) })
+              : '—'}</span>
+            <span>{cacheInfo
+              ? t('dashboard.xcacheNoc.storage.free', { value: formatBytes(cacheInfo.freeCacheSize) })
+              : '—'}</span>
           </div>
           <div className="xcache-noc__storage-foot">
-            <span>Files in cache</span>
+            <span>{t('dashboard.xcacheNoc.storage.filesInCache')}</span>
             <strong>{cacheInfo ? formatCount(cacheInfo.totalFiles) : '—'}</strong>
           </div>
         </article>
@@ -199,14 +211,16 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
         <article className="xcache-noc__panel">
           <div className="xcache-noc__panel-heading">
             <div>
-              <span className="xcache-noc__panel-kicker">TRAFFIC BREAKDOWN</span>
-              <h3>Top services</h3>
+              <span className="xcache-noc__panel-kicker">{t('dashboard.xcacheNoc.services.section')}</span>
+              <h3>{t('dashboard.xcacheNoc.services.title')}</h3>
             </div>
             <Server size={19} />
           </div>
           {topServices.length === 0 ? (
             <p className="xcache-noc__empty">
-              {loading ? 'Loading service data…' : 'No service traffic in this range'}
+              {loading
+                ? t('dashboard.xcacheNoc.services.loading')
+                : t('dashboard.xcacheNoc.services.empty')}
             </p>
           ) : (
             <div className="xcache-noc__rank-list">
@@ -232,14 +246,16 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
         <article className="xcache-noc__panel">
           <div className="xcache-noc__panel-heading">
             <div>
-              <span className="xcache-noc__panel-kicker">CLIENT ACTIVITY</span>
-              <h3>Top clients</h3>
+              <span className="xcache-noc__panel-kicker">{t('dashboard.xcacheNoc.clients.section')}</span>
+              <h3>{t('dashboard.xcacheNoc.clients.title')}</h3>
             </div>
             <Users size={19} />
           </div>
           {topClients.length === 0 ? (
             <p className="xcache-noc__empty">
-              {loading ? 'Loading client data…' : 'No client traffic in this range'}
+              {loading
+                ? t('dashboard.xcacheNoc.clients.loading')
+                : t('dashboard.xcacheNoc.clients.empty')}
             </p>
           ) : (
             <div className="xcache-noc__rank-list">
