@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/admin98-xcache-appliance-iso
+      - feature/admin98-xcache-admin-console
     paths:
       - "appliance/**"
       - "analytics/**"
@@ -24,6 +25,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Validate appliance shell scripts
+        run: |
+          bash -n appliance/install.sh appliance/start-stack.sh appliance/storage-setup.sh appliance/admin98-xcache-console.sh
 
       - name: Install ISO tools
         run: |
