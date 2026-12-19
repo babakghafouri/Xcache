@@ -47,8 +47,8 @@ storage(){
       mountpoint -q "$MOUNT" && { msg "$MOUNT already mounted."; return; }
       local -a opts=()
       while read -r dev fs uuid; do [[ -n "$fs" && "$fs" != swap ]] && opts+=("$dev" "$fs UUID:$uuid"); done < <(lsblk -lnpo NAME,FSTYPE,UUID)
-      (("\${#opts[@]}")) || { msg "No formatted partitions found. This tool never formats disks."; return; }
-      dev="$(whiptail --title "$APP" --menu "Choose an existing filesystem; no formatting occurs." 20 78 10 "\${opts[@]}" 3>&1 1>&2 2>&3)" || return
+      (("${#opts[@]}")) || { msg "No formatted partitions found. This tool never formats disks."; return; }
+      dev="$(whiptail --title "$APP" --menu "Choose an existing filesystem; no formatting occurs." 20 78 10 "${opts[@]}" 3>&1 1>&2 2>&3)" || return
       fs="$(blkid -o value -s TYPE "$dev")"; uuid="$(blkid -o value -s UUID "$dev")"
       [[ -n "$fs" && -n "$uuid" ]] || { msg "Cannot verify filesystem."; return; }
       yes "Mount $dev ($fs) at $MOUNT? No data will be erased." || return
