@@ -51,6 +51,21 @@ class ManagerSettings:
         return None
 
 
+def _safe_payload(value):
+    """Remove filesystem paths and credential-like fields from manager responses."""
+    if isinstance(value, dict):
+        cleaned = {}
+        for key, item in value.items():
+            normalized = str(key).replace("_", "").replace("-", "").lower()
+            if any(part in normalized for part in ("password", "secret", "token", "apikey", "credential", "privatekey", "filepath", "rootpath")):
+                continue
+            cleaned[key] = _safe_payload(item)
+        return cleaned
+    if isinstance(value, list):
+        return [_safe_payload(item) for item in value[:200]]
+    return value
+
+
 class ManagerClient:
     """Small async client. It only issues GET requests after establishing an account session."""
 
@@ -147,7 +162,7 @@ class ManagerClient:
     async def _resource(self, path: str) -> dict:
         try:
             value = await self._get_json(path)
-            return {"available": True, "data": value}
+            return {"available": True, "data": _safe_payload(value)}
         except PermissionError as exc:
             return {"available": False, "error": str(exc)}
         except LookupError as exc:
