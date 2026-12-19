@@ -22,7 +22,7 @@ python3 - "$WORK/iso-root" <<'PY'
 from pathlib import Path
 import sys
 root = Path(sys.argv[1])
-old = "preseed/file=/cdrom/preseed.cfg"
+old = "preseed/file=/cdrom/admin98-xcache/preseed.cfg"
 new = "preseed/file=/cdrom/preseed.cfg"
 patched = 0
 for path in root.rglob("*"):
@@ -66,6 +66,9 @@ echo "[5/5] Verifying exact preseed content, boot parameters, and boot catalog"
 xorriso -osirrox on -indev "$OUT_ISO" -extract /preseed.cfg "$WORK/verified-preseed.cfg" >/dev/null 2>&1
 cmp -s "$ROOT_DIR/appliance/preseed.cfg" "$WORK/verified-preseed.cfg" || {
   echo "ERROR: ISO root /preseed.cfg is missing or differs from source" >&2; exit 1;
+grep -Fq "cp -a /cdrom/admin98-xcache/." "$WORK/verified-preseed.cfg" || {
+  echo "ERROR: preseed late_command does not use the mounted ISO payload path" >&2; exit 1;
+}
 }
 xorriso -osirrox on -indev "$OUT_ISO" -extract /boot/grub/grub.cfg "$WORK/verified-grub.cfg" >/dev/null 2>&1
 grep -Eq 'preseed/file=/cdrom/preseed\.cfg' "$WORK/verified-grub.cfg" || {
