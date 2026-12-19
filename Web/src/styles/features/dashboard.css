@@ -1339,7 +1339,7 @@
 .xcache-noc__progress span,
 .xcache-noc__rank-track span { display: block; height: 100%; border-radius: inherit; background: var(--theme-text-accent, #60a5fa); transition: width .35s ease; }
 .xcache-noc__storage-meta { margin-top: .4rem; }
-.xcache-noc__storage-foot { margin-top: 1rem; padding-top: .7rem; border-top: 1px solid var(--theme-border-primary, rgba(148,163,184,.18)); }
+.xcache-noc__storage-foot { margin-top: 1rem; }
 .xcache-noc__storage-foot strong { color: var(--theme-text-primary, #fff); }
 .xcache-noc__rank-list { display: grid; gap: .72rem; }
 .xcache-noc__rank-label { margin-bottom: .28rem; color: var(--theme-text-secondary, #cbd5e1); font-size: .72rem; }
