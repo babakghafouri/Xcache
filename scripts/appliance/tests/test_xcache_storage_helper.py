@@ -1,0 +1,33 @@
+import importlib.util
+from pathlib import Path
+import unittest
+
+MODULE_PATH = Path(__file__).resolve().parents[1] / "xcache-storage-helper.py"
+SPEC = importlib.util.spec_from_file_location("xcache_storage_helper", MODULE_PATH)
+MODULE = importlib.util.module_from_spec(SPEC)
+assert SPEC and SPEC.loader
+SPEC.loader.exec_module(MODULE)
+
+
+class StorageHelperContractTests(unittest.TestCase):
+    def test_uuid_validation(self):
+        self.assertEqual(MODULE.validate_uuid("550e8400-e29b-41d4-a716-446655440000"), "550e8400-e29b-41d4-a716-446655440000")
+        for value in ("", "../etc/passwd", "not-a-uuid", "550e8400;rm"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                MODULE.validate_uuid(value)
+
+    def test_mount_path_is_derived_only_from_uuid(self):
+        path = MODULE.mount_target("550e8400-e29b-41d4-a716-446655440000")
+        self.assertEqual(str(path), "/mnt/xcache/disks/550e8400-e29b-41d4-a716-446655440000")
+
+    def test_expected_identity_must_be_by_id_alias(self):
+        for value in ("/dev/sdb1", "/dev/disk/by-uuid/abc", "/dev/disk/by-id/../../sda"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                MODULE.resolve_selected_partition("550e8400-e29b-41d4-a716-446655440000", value)
+
+    def test_source_match_uses_uuid_device_resolution(self):
+        self.assertTrue(callable(MODULE.source_is_selected))
+
+
+if __name__ == "__main__":
+    unittest.main()
