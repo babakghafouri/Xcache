@@ -57,30 +57,26 @@ def cpio_archive(entries) -> bytes:
     out.extend(cpio_entry("TRAILER!!!", b"", len(entries) + 1))
     return bytes(out)
 
-def cpio_names(raw: bytes):
-    names = set()
+def cpio_files(raw: bytes):
+    files = {}
     pos = 0
     while pos + 110 <= len(raw):
         if raw[pos:pos+6] != b"070701":
-            nxt = raw.find(b"070701", pos + 1)
-            if nxt < 0:
-                break
-            pos = nxt
-        try:
-            values = [int(raw[pos+6+i*8:pos+14+i*8], 16) for i in range(13)]
-            filesize, namesize = values[6], values[11]
-            name_start = pos + 110
-            name_end = name_start + namesize
-            name = raw[name_start:name_end-1].decode("utf-8", "replace")
-            data_start = (name_end + 3) & ~3
-            data_end = data_start + filesize
-            pos = (data_end + 3) & ~3
-            if name == "TRAILER!!!":
-                continue
-            names.add(name)
-        except (ValueError, IndexError):
-            break
-    return names
+            raise ValueError(f"invalid newc header at offset {pos}")
+        values = [int(raw[pos+6+i*8:pos+14+i*8], 16) for i in range(13)]
+        filesize, namesize = values[6], values[11]
+        name_start = pos + 110
+        name_end = name_start + namesize
+        name = raw[name_start:name_end-1].decode("utf-8", "replace")
+        data_start = (name_end + 3) & ~3
+        data_end = data_start + filesize
+        if data_end > len(raw):
+            raise ValueError(f"truncated newc entry {name}")
+        if name == "TRAILER!!!":
+            return files
+        files[name] = raw[data_start:data_end]
+        pos = (data_end + 3) & ~3
+    raise ValueError("newc archive has no TRAILER!!! entry")
 
 # The official mini.iso is a netboot installer. Its installer does not rely on
 # mounting the ISO as /cdrom, so both the preseed and payload are put in initrd.
@@ -110,9 +106,13 @@ for path, compressed in candidates:
         raise SystemExit(f"ERROR: cannot decompress installer initrd {path}: {exc}")
     rebuilt = gzip.compress(raw + archive, compresslevel=9, mtime=0)
     # Verify the exact bytes and both root-level cpio entries before writing.
-    names = cpio_names(gzip.decompress(rebuilt))
-    if "preseed.cfg" not in names or "admin98-xcache-payload.tar.gz" not in names:
-        raise SystemExit(f"ERROR: initrd verification failed for {path}")
+    embedded_archive = cpio_files(archive)
+if embedded_archive.get("preseed.cfg") != preseed or embedded_archive.get("admin98-xcache-payload.tar.gz") != payload:
+    raise SystemExit("ERROR: generated initrd cpio archive failed content verification")
+    padded_raw = raw + b"\0" * ((-len(raw)) % 4)
+    rebuilt = gzip.compress(padded_raw + archive, compresslevel=9, mtime=0)
+    if not gzip.decompress(rebuilt).endswith(archive):
+        raise SystemExit(f"ERROR: appended cpio archive verification failed for {path}")
     path.write_bytes(rebuilt)
     updated.append(path.relative_to(root).as_posix())
 
@@ -170,40 +170,35 @@ root, list_path, preseed_path, payload_path = map(Path, sys.argv[1:])
 expected_preseed = preseed_path.read_bytes()
 expected_payload = payload_path.read_bytes()
 
-def cpio_files(raw: bytes):
-    files = {}
-    pos = 0
-    while pos + 110 <= len(raw):
-        if raw[pos:pos+6] != b"070701":
-            nxt = raw.find(b"070701", pos + 1)
-            if nxt < 0:
-                break
-            pos = nxt
-        try:
-            v = [int(raw[pos+6+i*8:pos+14+i*8], 16) for i in range(13)]
-            size, namesize = v[6], v[11]
-            ns, ne = pos + 110, pos + 110 + namesize
-            name = raw[ns:ne-1].decode("utf-8", "replace")
-            ds = (ne + 3) & ~3
-            de = ds + size
-            pos = (de + 3) & ~3
-            if name != "TRAILER!!!":
-                files[name] = raw[ds:de]
-        except (ValueError, IndexError):
-            break
-    return files
+def cpio_entry(name: str, data: bytes, ino: int) -> bytes:
+    name_b = name.encode("ascii") + b"\0"
+    fields = [ino, 0o100644, 0, 0, 1, 0, len(data), 0, 0, 0, 0, len(name_b), 0]
+    out = b"070701" + b"".join(f"{v:08x}".encode("ascii") for v in fields) + name_b
+    out += b"\0" * ((-len(out)) % 4)
+    out += data
+    out += b"\0" * ((-len(out)) % 4)
+    return out
+
+def cpio_archive(entries) -> bytes:
+    out = bytearray()
+    for ino, (name, data) in enumerate(entries, start=1):
+        out.extend(cpio_entry(name, data, ino))
+    out.extend(cpio_entry("TRAILER!!!", b"", len(entries) + 1))
+    return bytes(out)
 
 paths = [x for x in list_path.read_text().splitlines() if x]
 if not paths:
     raise SystemExit("ERROR: initrd verification list is empty")
+expected_archive = cpio_archive([
+    ("preseed.cfg", expected_preseed),
+    ("admin98-xcache-payload.tar.gz", expected_payload),
+])
 for rel in paths:
     initrd = root / rel
-    files = cpio_files(gzip.decompress(initrd.read_bytes()))
-    if files.get("preseed.cfg") != expected_preseed:
-        raise SystemExit(f"ERROR: embedded preseed mismatch in /{rel}")
-    if files.get("admin98-xcache-payload.tar.gz") != expected_payload:
-        raise SystemExit(f"ERROR: embedded payload mismatch in /{rel}")
-print("Verified exact preseed.cfg and appliance payload in: " + ", ".join(paths))
+    raw = gzip.decompress(initrd.read_bytes())
+    if not raw.endswith(expected_archive):
+        raise SystemExit(f"ERROR: embedded preseed/payload archive mismatch in /{rel}")
+print("Verified exact appended preseed.cfg and appliance payload archive in: " + ", ".join(paths))
 PY
 xorriso -indev "$OUT_ISO" -report_el_torito plain > "$WORK/eltorito.txt" 2>&1
 grep -qi 'El Torito' "$WORK/eltorito.txt" || {
