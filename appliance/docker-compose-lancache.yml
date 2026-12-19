@@ -10,11 +10,11 @@ services:
         soft: 1048576
         hard: 1048576
     ports:
-      - "\${CACHE_BIND_IP}:80:80/tcp"
-      - "\${CACHE_BIND_IP}:443:443/tcp"
+      - "${CACHE_BIND_IP}:80:80/tcp"
+      - "${CACHE_BIND_IP}:443:443/tcp"
     volumes:
-      - "\${CACHE_ROOT}/cache:/data/cache"
-      - "\${CACHE_ROOT}/logs:/data/logs"
+      - "${CACHE_ROOT}/cache:/data/cache"
+      - "${CACHE_ROOT}/logs:/data/logs"
       - /opt/lancache/cachedomains:/data/cachedomains:ro
       - wwwdata:/var/www
       - /opt/lancache/hooks/12_worker_tuning.sh:/hooks/entrypoint-pre.d/12_worker_tuning.sh:ro
