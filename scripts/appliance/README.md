@@ -18,7 +18,7 @@ Important limitations:
 - This is discovery metadata, not a complete authorization decision for future privileged operations.
 - USB bridges and virtual disks may omit serial/WWN; missing identifiers must remain explicitly unknown.
 - Device paths such as /dev/sda are informational only and must never be persisted as stable identities.
-- Before implementing mount/format operations, add a root-owned narrow helper, revalidate device identity immediately before execution, and test race/device replacement scenarios.
+- A root-owned narrow mount/unmount helper exists for existing XFS/ext4 partitions; it revalidates UUID plus by-id identity. It is not yet exposed through authenticated backend endpoints, and real device race/mount integration tests remain outstanding.
 - Existing filesystems must be mounted non-destructively; formatting remains an explicit, separately confirmed administrator workflow.
 - Independent cache disks remain separate filesystems. No RAID/LVM/mergerfs/union pooling is permitted by the accepted architecture.
 
