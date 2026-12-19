@@ -18,6 +18,7 @@ import type {
   ServiceStat
 } from '../../../types';
 import { formatBytes, formatCount, formatPercent, formatSpeed } from '@utils/formatters';
+import { useFormattedDateTime } from '@hooks/useFormattedDateTime';
 
 interface XcacheNocOverviewProps {
   cacheInfo: CacheInfo | null;
@@ -64,7 +65,7 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
       ? t('dashboard.xcacheNoc.status.unavailable')
       : t('dashboard.xcacheNoc.status.waiting');
   const lastUpdated = speedSnapshot?.timestampUtc
-    ? new Date(speedSnapshot.timestampUtc).toLocaleTimeString()
+    ? useFormattedDateTime(speedSnapshot.timestampUtc)
     : t('dashboard.xcacheNoc.status.noSample');
   const topServices = [...serviceStats].sort((a, b) => b.totalBytes - a.totalBytes).slice(0, 5);
   const topClients = [...clientStats].sort((a, b) => b.totalBytes - a.totalBytes).slice(0, 5);
