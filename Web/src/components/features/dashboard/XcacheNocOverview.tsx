@@ -64,8 +64,9 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
     : speedSnapshot
       ? t('dashboard.xcacheNoc.status.unavailable')
       : t('dashboard.xcacheNoc.status.waiting');
+  const formattedLastUpdated = useFormattedDateTime(speedSnapshot?.timestampUtc);
   const lastUpdated = speedSnapshot?.timestampUtc
-    ? useFormattedDateTime(speedSnapshot.timestampUtc)
+    ? formattedLastUpdated
     : t('dashboard.xcacheNoc.status.noSample');
   const topServices = [...serviceStats].sort((a, b) => b.totalBytes - a.totalBytes).slice(0, 5);
   const topClients = [...clientStats].sort((a, b) => b.totalBytes - a.totalBytes).slice(0, 5);
