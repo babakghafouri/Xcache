@@ -49,3 +49,12 @@ python3 scripts/appliance/xcache-lan-validate.py --address 192.168.10.5 --cidr 1
 ```
 
 It accepts only RFC1918 IPv4 or IPv6 unique-local addresses that belong to the supplied subnet. The appliance startup wrapper requires both values and fails closed before starting Compose.
+
+
+## Independent cache-volume helper (guarded milestone)
+
+The root-only `xcache-storage-helper.py` now supports explicit mount/unmount of an existing XFS or ext4 **partition** only. It requires both the filesystem UUID and the exact `/dev/disk/by-id/` alias returned by inventory, rechecks that they resolve to the same block device, rejects duplicate UUIDs, checks root/boot ancestry, and derives the only permitted target as `/mnt/xcache/disks/<UUID>`.
+
+Mount is non-formatting and uses a stable UUID path. Unmount is blocked when Docker containers bind the volume or `fuser` reports host processes using it. It refuses arbitrary target paths, raw whole-disk mounts, unsupported filesystems, read-only devices, duplicate mounts, symlinked mount paths, and non-root-owned/writable mount directories.
+
+This helper is **not yet exposed through the Web API** and must not be called directly from browser code. The authenticated API/action broker and VMware mount/unmount integration tests are still required. Formatting, wiping, partitioning, repair, lazy unmount and force unmount are not implemented.
