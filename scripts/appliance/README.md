@@ -30,7 +30,7 @@ See [ARCHITECTURE_DECISIONS.md](../../docs/appliance/ARCHITECTURE_DECISIONS.md) 
 The appliance Compose startup path must use the wrapper below, not a direct `docker compose up`:
 
 ```bash
-sudo scripts/appliance/start-appliance.sh 192.168.10.5 192.168.10.0/24
+sudo bash scripts/appliance/start-appliance.sh 192.168.10.5 192.168.10.0/24
 ```
 
 The wrapper validates that the selected address is a private RFC1918 IPv4 or IPv6 unique-local address inside the supplied LAN CIDR. It fails closed if either argument is missing or invalid, exports `XCACHE_BIND_ADDRESS`, validates the rendered Compose configuration, and then starts the stack.
