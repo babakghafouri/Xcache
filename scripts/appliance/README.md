@@ -33,7 +33,7 @@ The appliance Compose startup path must use the wrapper below, not a direct `doc
 sudo bash scripts/appliance/start-appliance.sh 192.168.10.5 192.168.10.0/24
 ```
 
-The wrapper validates that the selected address is a private RFC1918 IPv4 or IPv6 unique-local address inside the supplied LAN CIDR. It fails closed if either argument is missing or invalid, exports `XCACHE_BIND_ADDRESS`, validates the rendered Compose configuration, and then starts the stack.
+The wrapper validates that the selected address is a private RFC1918 IPv4 or IPv6 unique-local address inside the supplied LAN CIDR. It applies a narrowly scoped nftables allow-list for TCP/8080 before starting Compose: direct host-proxy traffic and Docker DNAT traffic are allowed only from the selected subnet; other host/container traffic is untouched. It fails closed if arguments, address assignment, root privileges, nftables, or Compose validation are missing. It then exports `XCACHE_BIND_ADDRESS` and starts the stack.
 
 The Compose port mapping is parameterized as `${XCACHE_BIND_ADDRESS:-0.0.0.0}:8080:80` to preserve the existing standalone upstream deployment behavior. For the appliance, always use the validated startup wrapper. The default fallback is not the appliance security mode.
 
