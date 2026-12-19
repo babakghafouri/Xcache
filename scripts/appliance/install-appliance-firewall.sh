@@ -19,9 +19,9 @@ command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 2; }
 
 install -d -m 0755 "$TARGET_DIR" "$CONFIG_DIR"
 install -m 0755 "$ROOT_DIR/scripts/appliance/xcache-lan-firewall.py" "$TARGET_DIR/xcache-lan-firewall.py"
-install -m 0755 "$ROOT_DIR/scripts/appliance/xcache-firstboot-network.py" "$TARGET_DIR/xcache-firstboot-network.py"\ninstall -m 0755 "$ROOT_DIR/scripts/appliance/xcache-storage-helper.py" "$TARGET_DIR/xcache-storage-helper.py"
+install -m 0755 "$ROOT_DIR/scripts/appliance/xcache-firstboot-network.py" "$TARGET_DIR/xcache-firstboot-network.py"\ninstall -m 0755 "$ROOT_DIR/scripts/appliance/xcache-storage-helper.py" "$TARGET_DIR/xcache-storage-helper.py"\ninstall -m 0755 "$ROOT_DIR/scripts/appliance/xcache-disk-inventory.py" "$TARGET_DIR/xcache-disk-inventory.py"\ninstall -m 0755 "$ROOT_DIR/scripts/appliance/xcache-storage-agent.py" "$TARGET_DIR/xcache-storage-agent.py"
 install -m 0644 "$ROOT_DIR/scripts/appliance/systemd/xcache-appliance-network-setup.service" "$UNIT_DIR/xcache-appliance-network-setup.service"
-install -m 0644 "$ROOT_DIR/scripts/appliance/systemd/xcache-appliance-firewall.service" "$UNIT_DIR/xcache-appliance-firewall.service"
+install -m 0644 "$ROOT_DIR/scripts/appliance/systemd/xcache-appliance-firewall.service" "$UNIT_DIR/xcache-appliance-firewall.service"\ninstall -m 0644 "$ROOT_DIR/scripts/appliance/systemd/xcache-storage-agent.service" "$UNIT_DIR/xcache-storage-agent.service"
 
 # On the dedicated appliance, Docker must not start before LAN discovery and firewall.
 install -d -m 0755 "$DOCKER_DROPIN_DIR"
@@ -32,7 +32,7 @@ After=xcache-appliance-firewall.service
 DROPIN
 
 systemctl daemon-reload
-systemctl enable xcache-appliance-network-setup.service xcache-appliance-firewall.service
+systemctl enable xcache-appliance-network-setup.service xcache-appliance-firewall.service xcache-storage-agent.service
 
 # Discover the primary private LAN address if first-boot setup has not stored one.
 systemctl start xcache-appliance-network-setup.service
