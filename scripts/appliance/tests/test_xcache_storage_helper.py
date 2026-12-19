@@ -29,6 +29,19 @@ class StorageHelperContractTests(unittest.TestCase):
     def test_source_match_uses_uuid_device_resolution(self):
         self.assertTrue(callable(MODULE.source_is_selected))
 
+    def test_find_mountpoint_treats_only_exit_one_as_not_mounted(self):
+        with patch.object(MODULE.subprocess, "run", return_value=MODULE.subprocess.CompletedProcess([], 1, "", "")):
+            self.assertIsNone(MODULE.find_mountpoint(Path("/mnt/xcache/disks/test")))
+        with patch.object(MODULE.subprocess, "run", return_value=MODULE.subprocess.CompletedProcess([], 2, "", "permission denied")):
+            with self.assertRaises(RuntimeError):
+                MODULE.find_mountpoint(Path("/mnt/xcache/disks/test"))
+
+    def test_find_mountpoint_rejects_ambiguous_mount_records(self):
+        payload = '{"filesystems":[{"source":"/dev/a","target":"/mnt/x"},{"source":"/dev/b","target":"/mnt/x"}]}'
+        with patch.object(MODULE.subprocess, "run", return_value=MODULE.subprocess.CompletedProcess([], 0, payload, "")):
+            with self.assertRaises(RuntimeError):
+                MODULE.find_mountpoint(Path("/mnt/x"))
+
     def test_system_disk_ancestor_is_protected(self):
         findmnt = {"filesystems": [{"source": "UUID=rootfs-uuid", "uuid": "rootfs-uuid", "target": "/"}]}
         lsblk = {"blockdevices": [{
