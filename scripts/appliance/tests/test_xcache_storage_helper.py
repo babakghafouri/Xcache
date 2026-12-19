@@ -1,7 +1,6 @@
 import importlib.util
 from pathlib import Path
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "xcache-storage-helper.py"
