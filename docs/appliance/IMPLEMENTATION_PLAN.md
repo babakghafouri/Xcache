@@ -94,3 +94,22 @@ Current branch comparison: 8 commits ahead of `feature/xcache-infrastructure-v1`
 - [x] Corrected the Compose YAML port mapping so the LAN bind expression remains an active `ports` entry (not part of a comment).
 - [ ] The later LAN-related GitHub Actions run has not yet been confirmed green; do not mark the LAN CI gate complete.
 - [ ] Host firewall allow-list, first-boot persistence, and full appliance integration remain outstanding.
+
+### 2026-12-19 — LAN boot safety and guarded storage lifecycle
+
+- [x] Added read-only disk inventory with /dev/disk/by-id aliases, filesystem UUID collision reporting, and stable device metadata.
+- [x] Added fail-closed LAN bind validation for RFC1918 IPv4 and IPv6 ULA addresses.
+- [x] Added scoped nftables rules for direct host-proxy and Docker DNAT management traffic on TCP/8080.
+- [x] Added first-boot default-route LAN discovery. It chooses one unambiguous private address, writes root-only mode-0600 configuration, and refuses to overwrite an existing configuration.
+- [x] Added systemd ordering and a Docker service dependency so the firewall must succeed before Docker starts on the dedicated appliance image.
+- [x] Added a root-only storage helper for explicit mount/unmount of existing XFS/ext4 partitions. It requires UUID plus a matching /dev/disk/by-id alias, rejects duplicate UUIDs, protects root/boot ancestry, uses a fixed UUID-derived mount path, and checks Docker/fuser use before unmount.
+- [x] Created draft PR #10 against feature/xcache-infrastructure-v1; it remains unmerged and undeployed.
+- [x] Appliance workflow run 50518646990 passed all current LAN, inventory, systemd-ordering, and unit-test steps for commit a36c238.
+- [ ] Confirm the latest workflow run for the storage-helper commits and the full XCache baseline CI on the PR head.
+- [ ] Expose inventory and mount/unmount through authenticated, authorized, audited backend endpoints. The root helper is not callable from browser code.
+- [ ] Add robust tests for block-device identity races, duplicate UUID devices, Docker bind-mount edge cases, and real mount/unmount behavior.
+- [ ] Test nftables rules against the actual Docker networking mode on the VMware appliance; no target-host packet-path test has been performed.
+- [ ] Build and test the single installable ISO, first-boot onboarding, cache-disk discovery after installation, and reboot/rollback behavior.
+- [ ] Prove multi-root cache-engine compatibility before enabling more than one cache disk in the active Cache configuration.
+
+**Current safety status:** no formatting, wiping, partitioning, repair, force-unmount, lazy-unmount, production deployment, or ISO release has been performed. The new storage helper is a guarded privileged CLI only; it is not yet wired to the Web API. CI success is not a substitute for VMware integration validation.
