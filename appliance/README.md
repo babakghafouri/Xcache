@@ -1,11 +1,11 @@
 # Admin98 XCache Appliance
 
-This is a small network-installer ISO, not an offline image bundle. It boots Debian 13's official netboot installer and carries the Admin98 post-install payload. Docker images and Debian packages are downloaded during installation; the multi-terabyte cache data is never included.
+This is a small network-installer ISO, not an offline image bundle. It boots Debian 13's official netboot mini ISO. The preseed file and compressed Admin98 post-install payload are embedded in the installer initrd (not loaded from /cdrom), because the netboot mini ISO does not provide the mounted-CD-ROM preseeding path. Docker images and Debian packages are downloaded during installation; the multi-terabyte cache data is never included.
 
 ## Install flow
 
 1. Boot the ISO on x86_64 hardware or a VM.
-2. Select the Debian install option. The preseed handoff copies this payload into /opt/admin98-xcache.
+2. Select the standard text-based Debian install option. The preseed is auto-loaded from the installer initrd and its late_command extracts the embedded Admin98 payload into /opt/admin98-xcache.
 3. Debian's partitioner remains interactive. Select the OS disk yourself and review the final partition summary before confirming. No disk is selected or formatted automatically by this project.
 4. On first boot, the provisioning service installs Docker/Compose, Cockpit, the production-derived sysctl profile, and the XCache services.
 5. If the cache disk is not mounted at /mnt/lancache, Lancache and Analytics are intentionally not started. Mount an existing formatted cache partition with:
