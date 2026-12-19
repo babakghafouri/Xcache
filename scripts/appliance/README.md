@@ -38,3 +38,12 @@ The wrapper validates that the selected address is a private RFC1918 IPv4 or IPv
 The Compose port mapping is parameterized as `${XCACHE_BIND_ADDRESS:-0.0.0.0}:8080:80` to preserve the existing standalone upstream deployment behavior. For the appliance, always use the validated startup wrapper. The default fallback is not the appliance security mode.
 
 **Firewall gate still outstanding:** binding to a private LAN address limits the listening interface but does not, by itself, prevent routed clients on other networks from reaching that address. The appliance firewall allow-list for the selected LAN CIDR must be implemented and validated before calling the management plane fully LAN-only.
+
+
+The LAN address validator can be tested independently:
+
+```bash
+python3 scripts/appliance/xcache-lan-validate.py --address 192.168.10.5 --cidr 192.168.10.0/24
+```
+
+It accepts only RFC1918 IPv4 or IPv6 unique-local addresses that belong to the supplied subnet. The appliance startup wrapper requires both values and fails closed before starting Compose.
