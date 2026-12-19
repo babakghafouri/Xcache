@@ -64,8 +64,8 @@ def resolve_selected_partition(uuid: str, expected_id: str) -> tuple[Path, dict[
         raise ValueError("selected path is not a block device")
 
     block = run_json([
-        "lsblk", "--json", "--output",
-        "PATH,TYPE,FSTYPE,UUID,SERIAL,WWN,RO,PKNAME",
+        "lsblk", "--json", "--tree", "--output",
+        "NAME,PATH,TYPE,FSTYPE,UUID,SERIAL,WWN,RO,PKNAME",
     ])
     nodes = block.get("blockdevices") or []
     matches = [
@@ -94,7 +94,7 @@ def ensure_not_system_disk(device_path: Path) -> None:
         for item in mounts.get("filesystems") or []
         if item.get("target") in ("/", "/boot", "/boot/efi", "/efi") and item.get("source")
     }
-    block = run_json(["lsblk", "--json", "--output", "PATH,TYPE,PKNAME"])
+    block = run_json(["lsblk", "--json", "--tree", "--output", "NAME,PATH,TYPE,PKNAME"])
     protected: set[str] = set()
     canonical_sources = {os.path.realpath(source) for source in system_sources}
 
