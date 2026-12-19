@@ -18,7 +18,7 @@ public sealed class ApplianceStorageController : ControllerBase
 {
     private const string DefaultSocketPath = "/run/xcache-appliance/storage.sock";
     private const int MaxResponseBytes = 1_048_576;
-    private static readonly Regex FilesystemUuid = new("^[A-Fa-f0-9-]{8,64}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex _filesystemUuid = new("^[A-Fa-f0-9-]{8,64}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private readonly ILogger<ApplianceStorageController> _logger;
     private readonly string _socketPath;
 
@@ -54,7 +54,7 @@ public sealed class ApplianceStorageController : ControllerBase
     {
         if (request is null ||
             string.IsNullOrWhiteSpace(request.Uuid) ||
-            !FilesystemUuid.IsMatch(request.Uuid.Trim()) ||
+            !_filesystemUuid.IsMatch(request.Uuid.Trim()) ||
             string.IsNullOrWhiteSpace(request.ExpectedId) ||
             !request.ExpectedId.StartsWith("/dev/disk/by-id/", StringComparison.Ordinal) ||
             request.ExpectedId.Length > 512 ||
