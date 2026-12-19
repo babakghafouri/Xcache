@@ -120,22 +120,37 @@ def main() -> int:
     if os.geteuid() != 0:
         print("xcache-storage-agent: must run as root", file=sys.stderr)
         return 2
+    server = None
+    owns_socket_path = False
     try:
-        prepare_socket()
-        with ThreadedUnixServer(str(SOCKET_PATH), StorageRequestHandler) as server:
+        listen_fds = int(os.environ.get("LISTEN_FDS", "0"))
+        listen_pid = int(os.environ.get("LISTEN_PID", "0"))
+        if listen_fds == 1 and listen_pid == os.getpid():
+            # systemd socket activation keeps the socket inode stable across
+            # agent restarts, so containers retain a valid bind-mounted socket.
+            server = ThreadedUnixServer(str(SOCKET_PATH), StorageRequestHandler, bind_and_activate=False)
+            server.socket.close()
+            server.socket = socket.fromfd(3, socket.AF_UNIX, socket.SOCK_STREAM)
+            server.server_address = str(SOCKET_PATH)
+        else:
+            prepare_socket()
+            server = ThreadedUnixServer(str(SOCKET_PATH), StorageRequestHandler)
             os.chown(SOCKET_PATH, 0, API_GID)
             os.chmod(SOCKET_PATH, 0o660)
+            owns_socket_path = True
+        with server:
             server.serve_forever(poll_interval=0.5)
         return 0
-    except (OSError, RuntimeError) as exc:
+    except (OSError, RuntimeError, ValueError) as exc:
         print(f"xcache-storage-agent: {exc}", file=sys.stderr)
         return 2
     finally:
-        try:
-            if SOCKET_PATH.is_socket():
-                SOCKET_PATH.unlink()
-        except OSError:
-            pass
+        if owns_socket_path:
+            try:
+                if SOCKET_PATH.is_socket():
+                    SOCKET_PATH.unlink()
+            except OSError:
+                pass
 
 
 if __name__ == "__main__":
