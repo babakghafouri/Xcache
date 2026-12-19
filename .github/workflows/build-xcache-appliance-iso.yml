@@ -28,7 +28,7 @@ jobs:
 
       - name: Validate appliance shell scripts
         run: |
-          bash -n appliance/install.sh appliance/start-stack.sh appliance/storage-setup.sh appliance/admin98-xcache-console.sh
+          bash -n appliance/build-iso.sh appliance/install.sh appliance/start-stack.sh appliance/storage-setup.sh appliance/admin98-xcache-console.sh
 
       - name: Install ISO tools
         run: |
