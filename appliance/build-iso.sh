@@ -41,7 +41,7 @@ preseed = preseed_path.read_bytes()
 payload = payload_path.read_bytes()
 
 def cpio_entry(name: str, data: bytes, ino: int) -> bytes:
-    name_b = name.encode("ascii") + b"\\0"
+    name_b = name.encode("ascii") + b"\0"
     fields = [ino, 0o100644, 0, 0, 1, 0, len(data), 0, 0, 0, 0, len(name_b), 0]
     header = b"070701" + b"".join(f"{v:08x}".encode("ascii") for v in fields)
     out = header + name_b
@@ -90,7 +90,7 @@ for path in root.rglob("*"):
         continue
     try:
         data = path.read_bytes()
-        if data[:2] == b"\\x1f\\x8b":
+        if data[:2] == b"\x1f\x8b":
             candidates.append((path, data))
     except OSError:
         pass
@@ -118,7 +118,7 @@ for path, compressed in candidates:
 
 if not updated:
     raise SystemExit("ERROR: no installer initrd was modified")
-Path(list_path).write_text("\\n".join(updated) + "\\n")
+Path(list_path).write_text("\n".join(updated) + "\n")
 print("Embedded into initrd(s): " + ", ".join(updated))
 print(f"Embedded preseed: {len(preseed)} bytes; payload: {len(payload)} bytes")
 PY
@@ -137,7 +137,7 @@ for path in root.rglob("*"):
         original = path.read_text()
     except (UnicodeDecodeError, OSError):
         continue
-    updated = re.sub(r"\\s+preseed/file=\\S+", "", original)
+    updated = re.sub(r"\s+preseed/file=\S+", "", original)
     if updated != original:
         path.write_text(updated)
         changed += 1
@@ -154,7 +154,7 @@ done < "$WORK/initrd-paths.txt"
 while IFS= read -r -d '' cfg; do
   rel="${cfg#"$WORK/iso-root/"}"
   args+=(-map "$cfg" "/$rel")
-done < <(find "$WORK/iso-root" -type f \\( -name txt.cfg -o -name isolinux.cfg -o -name grub.cfg \\) -print0)
+done < <(find "$WORK/iso-root" -type f \( -name txt.cfg -o -name isolinux.cfg -o -name grub.cfg \) -print0)
 args+=(-boot_image any replay -end)
 xorriso "${args[@]}" >/dev/null
 
