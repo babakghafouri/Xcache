@@ -22,7 +22,7 @@ python3 - "$WORK/iso-root" <<'PY'
 from pathlib import Path
 import sys
 root = Path(sys.argv[1])
-old = "preseed/file=/cdrom/admin98-xcache/PRESEED.CFG"
+old = "preseed/file=/cdrom/admin98-xcache/preseed.cfg"
 new = "preseed/file=/CD-ROM/PRESEED.CFG"
 patched = 0
 for path in root.rglob("*"):
@@ -54,7 +54,7 @@ PY
 echo "[4/5] Rebuilding hybrid ISO while preserving El Torito boot records"
 args=(-indev "$BASE_ISO" -outdev "$OUT_ISO"
       -map "$WORK/payload" /ADMIN98_XCACHE
-      -map "$ROOT_DIR/appliance/PRESEED.CFG" /PRESEED.CFG)
+      -map "$ROOT_DIR/appliance/preseed.cfg" /PRESEED.CFG)
 while IFS= read -r -d '' cfg; do
   iso_path="/${cfg#"$WORK/iso-root/"}"
   args+=(-map "$cfg" "$iso_path")
@@ -64,16 +64,16 @@ xorriso "${args[@]}" >/dev/null
 
 echo "[5/5] Verifying exact preseed content, boot parameters, and boot catalog"
 xorriso -osirrox on -indev "$OUT_ISO" -extract /PRESEED.CFG "$WORK/verified-preseed.cfg" >/dev/null 2>&1
-cmp -s "$ROOT_DIR/appliance/PRESEED.CFG" "$WORK/verified-preseed.cfg" || {
+cmp -s "$ROOT_DIR/appliance/preseed.cfg" "$WORK/verified-preseed.cfg" || {
   echo "ERROR: ISO root /PRESEED.CFG is missing or differs from source" >&2; exit 1;
 }
 xorriso -osirrox on -indev "$OUT_ISO" -extract /boot/grub/grub.cfg "$WORK/verified-grub.cfg" >/dev/null 2>&1
-grep -Eq 'preseed/file=/cdrom/preseed\.cfg' "$WORK/verified-grub.cfg" || {
-  echo "ERROR: UEFI/GRUB menu does not point to /cdrom/PRESEED.CFG" >&2; exit 1;
+grep -Eq 'preseed/file=/CD-ROM/PRESEED\.CFG' "$WORK/verified-grub.cfg" || {
+  echo "ERROR: UEFI/GRUB menu does not point to /CD-ROM/PRESEED.CFG" >&2; exit 1;
 }
 xorriso -osirrox on -indev "$OUT_ISO" -extract /txt.cfg "$WORK/verified-txt.cfg" >/dev/null 2>&1
-grep -Eq 'preseed/file=/cdrom/preseed\.cfg' "$WORK/verified-txt.cfg" || {
-  echo "ERROR: BIOS/ISOLINUX menu does not point to /cdrom/PRESEED.CFG" >&2; exit 1;
+grep -Eq 'preseed/file=/CD-ROM/PRESEED\.CFG' "$WORK/verified-txt.cfg" || {
+  echo "ERROR: BIOS/ISOLINUX menu does not point to /CD-ROM/PRESEED.CFG" >&2; exit 1;
 }
 xorriso -indev "$OUT_ISO" -report_el_torito plain > "$WORK/eltorito.txt" 2>&1
 grep -qi 'El Torito' "$WORK/eltorito.txt" || {
@@ -81,7 +81,7 @@ grep -qi 'El Torito' "$WORK/eltorito.txt" || {
 }
 test -s "$OUT_ISO"
 echo "Verified: /PRESEED.CFG matches source SHA256"
-sha256sum "$WORK/verified-preseed.cfg" "$ROOT_DIR/appliance/PRESEED.CFG"
+sha256sum "$WORK/verified-preseed.cfg" "$ROOT_DIR/appliance/preseed.cfg"
 cat "$WORK/eltorito.txt"
 echo "Built: $OUT_ISO"
 du -h "$OUT_ISO"
