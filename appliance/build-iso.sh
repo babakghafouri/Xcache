@@ -54,7 +54,8 @@ PY
 echo "[4/5] Rebuilding hybrid ISO while preserving El Torito boot records"
 args=(-indev "$BASE_ISO" -outdev "$OUT_ISO"
       -map "$WORK/payload" /admin98-xcache
-      -map "$ROOT_DIR/appliance/preseed.cfg" /preseed.cfg)
+      -map "$ROOT_DIR/appliance/preseed.cfg" /preseed.cfg
+      -map "$ROOT_DIR/appliance/preseed.cfg" /CD-ROM/preseed.cfg)
 while IFS= read -r -d '' cfg; do
   iso_path="/${cfg#"$WORK/iso-root/"}"
   args+=(-map "$cfg" "$iso_path")
@@ -64,6 +65,8 @@ xorriso "${args[@]}" >/dev/null
 echo "[5/5] Verifying preseed path, boot catalog and output"
 xorriso -indev "$OUT_ISO" -ls / 2>&1 | tee "$WORK/preseed-check.txt"
 grep -qi 'preseed.cfg' "$WORK/preseed-check.txt" || { echo "ERROR: preseed.cfg missing from ISO root" >&2; exit 1; }
+xorriso -indev "$OUT_ISO" -ls /CD-ROM 2>&1 | tee "$WORK/preseed-cdrom-check.txt"
+grep -qi 'preseed.cfg' "$WORK/preseed-cdrom-check.txt" || { echo "ERROR: /CD-ROM/preseed.cfg missing from ISO" >&2; exit 1; }
 xorriso -indev "$OUT_ISO" -report_el_torito plain 2>&1 | grep -E "El Torito|Boot img|Platform|Bootable" || true
 test -s "$OUT_ISO"
 echo "Built: $OUT_ISO"
