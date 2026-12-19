@@ -86,3 +86,11 @@ Current branch comparison: 8 commits ahead of `feature/xcache-infrastructure-v1`
 - [ ] Verify the latest workflow run after the workflow YAML formatting correction.
 - [ ] Implement and test a persistent host firewall allow-list for the selected LAN CIDR; until then, private-IP binding alone is not the complete LAN-only security boundary.
 - [ ] Integrate LAN selection with first-boot persistence and systemd service management.
+
+
+### Follow-up verification — 2026-12-19
+- [x] Inventory workflow run 50517217532 completed successfully: Python compile, unit tests, and read-only command-surface guard all passed.
+- [x] LAN validator's six acceptance/rejection cases were executed locally in this work session and passed.
+- [x] Corrected the Compose YAML port mapping so the LAN bind expression remains an active `ports` entry (not part of a comment).
+- [ ] The later LAN-related GitHub Actions run has not yet been confirmed green; do not mark the LAN CI gate complete.
+- [ ] Host firewall allow-list, first-boot persistence, and full appliance integration remain outstanding.
