@@ -103,7 +103,9 @@ class ManagerClientTests(unittest.IsolatedAsyncioTestCase):
             if request.url.path == "/api/auth/status":
                 status_count += 1
                 if status_count == 1:
-                    return httpx.Response(200, json={
+                    return httpx.Response(200, headers={
+                        "set-cookie": "LancacheManager.Antiforgery=anti-token; Path=/; Secure; SameSite=Lax"
+                    }, json={
                         "authenticationEnabled": True,
                         "isAuthenticated": False,
                         "accountId": None,
@@ -117,6 +119,7 @@ class ManagerClientTests(unittest.IsolatedAsyncioTestCase):
                     "sessionType": "User",
                 })
             if request.url.path == "/api/auth/login":
+                self.assertEqual(request.headers.get("x-antiforgery-token"), "anti-token")
                 return httpx.Response(200, headers={
                     "set-cookie": "LancacheManager.Session=test-session; Path=/; HttpOnly; Secure; SameSite=Lax"
                 }, json={"success": True})
