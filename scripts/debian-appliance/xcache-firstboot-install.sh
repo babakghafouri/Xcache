@@ -62,6 +62,10 @@ health(){
  docker compose -f "$INSTALL_ROOT/docker-compose.yml" ps
  docker image inspect lancachenet/lancache-dns:latest >/dev/null
  docker image inspect lancachenet/monolithic:latest >/dev/null
+ if mountpoint -q /mnt/lancache || mountpoint -q /mnt/lancache/cache; then
+   [[ "$(docker inspect -f '{{.State.Running}}' xcache-lancache 2>/dev/null)" == "true" ]]
+   [[ "$(docker inspect -f '{{.State.Running}}' xcache-lancache-dns 2>/dev/null)" == "true" ]]
+ fi
  test -s /etc/sysctl.d/90-xcache-appliance.conf
  systemctl is-active --quiet xcache-appliance-firewall.service
  systemctl is-active --quiet xcache-storage-agent.socket
