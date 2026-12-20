@@ -4,8 +4,8 @@ VERSION=13.8.0
 ARCH=amd64
 MAX_BYTES=700000000
 BASE_URL="https://cdimage.debian.org/debian-cd/$VERSION/$ARCH/iso-cd"
-WORK_DIR="@@{WORK_DIR:-$PWD/.debian-appliance-build}"
-OUTPUT="@@{OUTPUT:-$PWD/XCache-Debian-13.8-Online-amd64.iso}"
+WORK_DIR="${WORK_DIR:-$PWD/.debian-appliance-build}"
+OUTPUT="${OUTPUT:-$PWD/XCache-Debian-13.8-Online-amd64.iso}"
 BASE_ISO="$WORK_DIR/debian-$VERSION-$ARCH-netinst.iso"
 for cmd in curl xorriso python3 sha256sum; do command -v "$cmd" >/dev/null || { echo "$cmd required" >&2; exit 2; }; done
 mkdir -p "$WORK_DIR"
@@ -37,6 +37,6 @@ xorriso -indev "$BASE_ISO" -outdev "$OUTPUT" \
  -map scripts/debian-appliance/xcache-firstboot.service /xcache/xcache-firstboot.service \
  -boot_image any replay -commit
 SIZE="$(stat -c %s "$OUTPUT")"
-if (( SIZE > MAX_BYTES )); then echo "ISO exceeds 700 MiB: $SIZE bytes" >&2; rm -f "$OUTPUT"; exit 1; fi
+if (( SIZE > MAX_BYTES )); then echo "ISO exceeds 700 MB: $SIZE bytes" >&2; rm -f "$OUTPUT"; exit 1; fi
 sha256sum "$OUTPUT" > "$OUTPUT.sha256"
 printf 'ISO size: %s bytes\nSHA256: ' "$SIZE"; cut -d' ' -f1 "$OUTPUT.sha256"
