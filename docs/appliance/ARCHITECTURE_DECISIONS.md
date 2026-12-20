@@ -45,7 +45,7 @@ Mount paths are stable and derived from filesystem UUID, not /dev/sdX enumeratio
 - First boot setup and LAN address selection.
 - Read-only disk discovery and detailed disk inventory.
 - Independent mount/unmount for supported existing filesystems.
-- Explicit format workflow with two-step confirmation and device identity revalidation.
+- Formatting, repartitioning, wiping, filesystem repair, force-unmount, and lazy-unmount are deferred from the first release. They remain disabled until a separately reviewed destructive-operation design, two-step confirmation UI, serial/WWN revalidation, and recovery tests are implemented.
 - Storage health/capacity dashboard.
 - Add/remove a disk from XCache service configuration only after compatibility validation.
 - Backup/restore status and service health.
