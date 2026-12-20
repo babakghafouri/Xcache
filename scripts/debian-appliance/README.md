@@ -14,7 +14,7 @@ Outputs:
 - XCache-Debian-13.8-Online-amd64.iso
 - XCache-Debian-13.8-Online-amd64.iso.sha256
 
-The builder verifies Debian's published SHA256SUMS and enforces a hard 700 MiB cap.
+The builder verifies Debian's published SHA256SUMS and enforces a hard 700 MB cap.
 
 ## Install flow
 - Locale, network, hostname, SSH and standard package selection are preseeded.
