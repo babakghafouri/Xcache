@@ -38,3 +38,30 @@ The builder verifies Debian's published SHA256SUMS, retains Debian Installer `.u
 ## Current integration gap — not a full-stack release
 
 The current repository docker-compose.yml declares only the lancache-manager service. Therefore the first-boot installer currently pulls and starts only the images declared by that Compose file. It does not yet provision the complete XCache appliance service set (cache engine, DNS, analytics frontend/backend, collector and ClickHouse). A dedicated appliance Compose definition and explicit image/version/volume/healthcheck contracts are required before the installer can be described as installing every XCache container.
+
+
+## Post-install XCache stack and kernel setup
+
+After Debian has successfully installed and booted, the first-boot service invokes
+`xcache-postinstall-stack.sh`. This is strictly post-OS-install provisioning; it
+does not modify the Debian Installer/preseed/base installation workflow.
+
+The post-install script:
+- applies conservative persistent sysctl tuning and loads overlay, br_netfilter,
+  and nf_conntrack modules when available; BBR is enabled only if the running
+  kernel advertises support;
+- pulls the XCache Manager image from the repository Compose file;
+- generates a LAN-only LANCache Compose stack using the official
+  `lancachenet/lancache-dns` and `lancachenet/monolithic` images;
+- binds DNS, HTTP, and HTTPS services to the discovered private LAN address;
+- pulls both LANCache images on first boot;
+- starts LANCache only when an independent cache filesystem is already mounted
+  at `/mnt/lancache` or `/mnt/lancache/cache`. If storage is not mounted, images
+  are still pulled and the XCache Manager starts, but cache-writing containers
+  are deliberately held back to avoid filling the Debian OS disk.
+
+No disk is formatted, partitioned, wiped, or automatically mounted. The
+first-boot health check verifies the downloaded images and, when storage is
+mounted, verifies that both LANCache containers are running.
+
+Kernel tuning is conservative and does not replace or compile the Debian kernel.
