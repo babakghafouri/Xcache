@@ -1189,7 +1189,7 @@ public sealed class EndpointAuthorizationContractTests
         return controller switch
         {
             "AccountsController" => ["AccountsController.GetAccounts", "AccountsController.GetAccount", "AccountsController.CreateAccount", "AccountsController.EditAccount", "AccountsController.SetDisabled", "AccountsController.DeleteAccount", "AccountsController.WipeAccounts"],
-            "ApplianceStorageController" => ["ApplianceStorageController.GetDisksAsync", "ApplianceStorageController.MountAsync", "ApplianceStorageController.UnmountAsync"],
+            "ApplianceStorageController" => ["ApplianceStorageController.GetDisks", "ApplianceStorageController.Mount", "ApplianceStorageController.Unmount"],
             "ApiKeysController" => ["ApiKeysController.GetStatus", "ApiKeysController.RegenerateApiKey"],
             "DataMigrationController" => ["DataMigrationController.ImportLancacheManager", "DataMigrationController.GetImportStatus", "DataMigrationController.ValidateConnection"],
             "DatabaseController" => ["DatabaseController.ResetDatabase", "DatabaseController.ResetSelectedTables", "DatabaseController.GetDatabaseResetStatus", "DatabaseController.GetLogCount"],
