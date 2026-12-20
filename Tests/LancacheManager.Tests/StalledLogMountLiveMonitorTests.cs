@@ -55,8 +55,11 @@ public sealed class StalledLogMountLiveMonitorTests
                     await run.WaitAsync(TimeSpan.FromSeconds(30));
                 }
                 catch (LancacheManager.Middleware.ServiceUnavailableException ex)
-                    when (ex.StageKey == "errors.logs.mountNotAnswering")
                 {
+                    if (ex.StageKey != "errors.logs.mountNotAnswering")
+                    {
+                        problems.Add($"{what} ended with an unexpected service error: {ex.StageKey ?? ex.Message}");
+                    }
                     // Startup surfaces the bounded mount failure; the scheduled run logs and ends it.
                 }
                 catch (OperationCanceledException)
