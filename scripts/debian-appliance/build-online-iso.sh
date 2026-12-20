@@ -30,7 +30,7 @@ for name in sys.argv[1:]:
 PY
 mkdir -p "$(dirname "$OUTPUT")"; rm -f "$OUTPUT"
 xorriso -indev "$BASE_ISO" -outdev "$OUTPUT" \
- -rm_r /pool \
+ -rm_r /pool -- \
  -map "$WORK_DIR/txt.cfg" /isolinux/txt.cfg \
  -map "$WORK_DIR/grub.cfg" /boot/grub/grub.cfg \
  -map scripts/debian-appliance/preseed.cfg /xcache/preseed.cfg \
