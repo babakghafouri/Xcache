@@ -23,7 +23,7 @@ run_step(){ local n="$1"; shift; if done_step "$n"; then log "Already completed:
 [[ "$(dpkg --print-architecture)" == amd64 ]] || fail "only amd64 supported"
 [[ -f /etc/xcache-appliance/firstboot.env ]] || fail "configuration missing"
 . /etc/xcache-appliance/firstboot.env
-install_base(){ export DEBIAN_FRONTEND=noninteractive; apt-get update; apt-get install -y --no-install-recommends ca-certificates curl gnupg nftables python3 util-linux psmisc xz-utils; }
+install_base(){ export DEBIAN_FRONTEND=noninteractive; apt-get update; apt-get install -y --no-install-recommends ca-certificates curl gnupg nftables python3 util-linux iproute2 psmisc xz-utils; }
 install_docker(){
  install -m 0755 -d /etc/apt/keyrings
  curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
