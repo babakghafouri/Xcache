@@ -1,0 +1,15 @@
+[Unit]
+Description=XCache first-boot appliance provisioning
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=!/var/lib/xcache-appliance/complete
+ConditionPathExists=/etc/xcache-appliance/firstboot.env
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/xcache-firstboot-install
+RemainAfterExit=yes
+TimeoutStartSec=infinity
+Restart=on-failure
+RestartSec=30s
+[Install]
+WantedBy=multi-user.target

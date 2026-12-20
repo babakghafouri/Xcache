@@ -1,0 +1,73 @@
+name: XCache Debian Appliance CI
+on:
+  push:
+    branches: [feature/xcache-debian-appliance]
+    paths:
+      - "scripts/debian-appliance/**"
+      - "docs/appliance/DEBIAN_MIGRATION.md"
+      - ".github/workflows/debian-appliance-ci.yml"
+  pull_request:
+    paths:
+      - "scripts/debian-appliance/**"
+      - "docs/appliance/DEBIAN_MIGRATION.md"
+      - ".github/workflows/debian-appliance-ci.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate shell syntax
+        run: |
+          bash -n scripts/debian-appliance/build-online-iso.sh
+          bash -n scripts/debian-appliance/xcache-firstboot-install.sh
+          bash -n scripts/debian-appliance/xcache-postinstall-stack.sh
+      - name: Validate Debian target and size cap
+        run: |
+          grep -q '^VERSION=13.8.0$' scripts/debian-appliance/build-online-iso.sh
+          grep -q '^MAX_BYTES=700000000$' scripts/debian-appliance/build-online-iso.sh
+          grep -Fq 'UDEB_COUNT=' scripts/debian-appliance/build-online-iso.sh
+          grep -Fq 'find "$WORK_DIR/pool" -type f -name' scripts/debian-appliance/build-online-iso.sh
+          grep -Fq ' -map "$WORK_DIR/pool" /pool' scripts/debian-appliance/build-online-iso.sh
+          grep -q 'CODENAME=trixie' scripts/debian-appliance/xcache-firstboot-install.sh
+      - name: Validate first-boot contract
+        run: |
+          grep -q 'ConditionPathExists=!/var/lib/xcache-appliance/complete' scripts/debian-appliance/xcache-firstboot.service
+          grep -q 'Restart=on-failure' scripts/debian-appliance/xcache-firstboot.service
+          grep -q 'systemctl disable xcache-firstboot.service' scripts/debian-appliance/xcache-firstboot-install.sh
+          grep -q 'xcache-postinstall-stack.sh' scripts/debian-appliance/xcache-firstboot-install.sh
+          grep -q 'lancachenet/monolithic:latest' scripts/debian-appliance/xcache-postinstall-stack.sh
+          grep -q 'lancachenet/lancache-dns:latest' scripts/debian-appliance/xcache-postinstall-stack.sh
+          grep -q '90-xcache-appliance.conf' scripts/debian-appliance/xcache-postinstall-stack.sh
+          grep -q 'mountpoint -q /mnt/lancache' scripts/debian-appliance/xcache-postinstall-stack.sh
+      - name: Validate disk safety
+        run: |
+          ! grep -En '(^|[[:space:]])(mkfs|wipefs|fdisk|parted|dd)([[:space:]]|$)' scripts/debian-appliance/*.sh
+          grep -q 'partitioning and account credentials remain interactive' scripts/debian-appliance/README.md
+          grep -q 'MAX_BYTES' scripts/debian-appliance/build-online-iso.sh
+
+  build-online-iso:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ISO tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso
+      - name: Build Debian 13.8 online ISO (hard cap 700 MB)
+        run: bash scripts/debian-appliance/build-online-iso.sh
+      - name: Upload ISO and SHA256
+        uses: actions/upload-artifact@v4
+        with:
+          name: XCache-Debian-13.8-Online-amd64
+          path: |
+            XCache-Debian-13.8-Online-amd64.iso
+            XCache-Debian-13.8-Online-amd64.iso.sha256
+          if-no-files-found: error
+          retention-days: 14
