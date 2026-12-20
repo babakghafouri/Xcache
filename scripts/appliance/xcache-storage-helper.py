@@ -23,6 +23,7 @@ ALLOWED_FILESYSTEMS = {"xfs", "ext4"}
 BASE_MOUNT = Path("/mnt/xcache/disks")
 BY_UUID = Path("/dev/disk/by-uuid")
 BY_ID = Path("/dev/disk/by-id")
+SYSTEMD_DIR = Path("/etc/systemd/system")
 
 
 def validate_uuid(value: str) -> str:
@@ -210,6 +211,68 @@ def ensure_no_open_users(target: Path) -> None:
         raise RuntimeError("could not reliably verify whether the volume is in use")
 
 
+def mount_unit_name(uuid: str) -> str:
+    return "mnt-xcache-disks-" + validate_uuid(uuid) + ".mount"
+
+
+def mount_unit_path(uuid: str, systemd_dir: Path = SYSTEMD_DIR) -> Path:
+    return systemd_dir / mount_unit_name(uuid)
+
+
+def mount_unit_content(uuid: str, filesystem: str, target: Path) -> str:
+    uuid = validate_uuid(uuid)
+    filesystem = filesystem.lower()
+    if filesystem not in ALLOWED_FILESYSTEMS or target != mount_target(uuid):
+        raise ValueError("invalid persistent cache mount definition")
+    return (
+        "[Unit]\n"
+        "Description=XCache independent cache volume\n"
+        "After=systemd-udev-settle.service\n"
+        "Wants=systemd-udev-settle.service\n\n"
+        "[Mount]\n"
+        "What=/dev/disk/by-uuid/" + uuid + "\n"
+        "Where=" + str(target) + "\n"
+        "Type=" + filesystem + "\n"
+        "Options=noatime\n"
+        "TimeoutSec=90\n\n"
+        "[Install]\n"
+        "WantedBy=local-fs.target\n"
+    )
+
+
+def install_persistent_mount(uuid: str, filesystem: str, target: Path) -> None:
+    unit_path = mount_unit_path(uuid)
+    unit_path.parent.mkdir(parents=True, exist_ok=True)
+    desired = mount_unit_content(uuid, filesystem, target)
+    if unit_path.exists():
+        if unit_path.read_text(encoding="utf-8") != desired:
+            raise RuntimeError("a different systemd mount unit already exists for this UUID")
+    else:
+        temporary = unit_path.with_suffix(unit_path.suffix + ".tmp")
+        temporary.write_text(desired, encoding="utf-8")
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, unit_path)
+    try:
+        subprocess.run(["systemctl", "daemon-reload"], check=True, capture_output=True, text=True)
+        subprocess.run(["systemctl", "enable", "--now", mount_unit_name(uuid)], check=True, capture_output=True, text=True)
+    except Exception:
+        subprocess.run(["systemctl", "disable", "--now", mount_unit_name(uuid)], capture_output=True, text=True)
+        if unit_path.exists() and unit_path.read_text(encoding="utf-8") == desired:
+            unit_path.unlink()
+            subprocess.run(["systemctl", "daemon-reload"], capture_output=True, text=True)
+        raise
+
+
+def remove_persistent_mount(uuid: str) -> None:
+    unit_path = mount_unit_path(uuid)
+    if not unit_path.exists():
+        raise RuntimeError("persistent mount unit is missing; refusing an unmanaged unmount")
+    subprocess.run(["systemctl", "disable", "--now", mount_unit_name(uuid)], check=True, capture_output=True, text=True)
+    if unit_path.exists():
+        unit_path.unlink()
+    subprocess.run(["systemctl", "daemon-reload"], check=True, capture_output=True, text=True)
+
+
 def mount_volume(uuid: str, expected_id: str) -> dict[str, str]:
     uuid = validate_uuid(uuid)
     device_path, device = resolve_selected_partition(uuid, expected_id)
@@ -223,10 +286,7 @@ def mount_volume(uuid: str, expected_id: str) -> dict[str, str]:
     if docker_uses_path(target):
         raise ValueError("a running container already references this mount path")
     filesystem = str(device["fstype"]).lower()
-    subprocess.run(
-        ["mount", "-t", filesystem, "-o", "noatime", str(BY_UUID / uuid), str(target)],
-        check=True,
-    )
+    install_persistent_mount(uuid, filesystem, target)
     mounted = find_mountpoint(target)
     if not mounted or not source_is_selected(str(mounted.get("source") or ""), uuid):
         raise RuntimeError("mount verification failed; inspect the host before retrying")
@@ -246,7 +306,7 @@ def unmount_volume(uuid: str, expected_id: str) -> dict[str, str]:
     if docker_uses_path(target):
         raise ValueError("a running Docker container references this cache volume")
     ensure_no_open_users(target)
-    subprocess.run(["umount", str(target)], check=True)
+    remove_persistent_mount(uuid)
     if find_mountpoint(target) is not None:
         raise RuntimeError("unmount verification failed")
     return {"uuid": uuid, "mountPath": str(target), "status": "unmounted"}
