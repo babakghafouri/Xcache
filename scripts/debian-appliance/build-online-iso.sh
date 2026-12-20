@@ -15,6 +15,7 @@ curl -fL "$BASE_URL/SHA256SUMS" -o "$WORK_DIR/SHA256SUMS"
 xorriso -osirrox on -indev "$BASE_ISO" -extract /isolinux/txt.cfg "$WORK_DIR/txt.cfg" -extract /boot/grub/grub.cfg "$WORK_DIR/grub.cfg"
 # Keep Debian Installer udebs; remove only regular .deb payloads to slim the online ISO.
 xorriso -osirrox on -indev "$BASE_ISO" -extract /pool "$WORK_DIR/pool"
+chmod -R u+w "$WORK_DIR/pool"
 find "$WORK_DIR/pool" -type f -name '*.deb' -delete
 UDEB_COUNT="$(find "$WORK_DIR/pool" -type f -name '*.udeb' | wc -l)"
 if (( UDEB_COUNT == 0 )); then echo "Debian Installer udebs missing from source ISO" >&2; exit 1; fi
