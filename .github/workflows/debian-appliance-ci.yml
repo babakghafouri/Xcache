@@ -26,6 +26,7 @@ jobs:
         run: |
           bash -n scripts/debian-appliance/build-online-iso.sh
           bash -n scripts/debian-appliance/xcache-firstboot-install.sh
+          bash -n scripts/debian-appliance/xcache-postinstall-stack.sh
       - name: Validate Debian target and size cap
         run: |
           grep -q '^VERSION=13.8.0$' scripts/debian-appliance/build-online-iso.sh
@@ -39,6 +40,11 @@ jobs:
           grep -q 'ConditionPathExists=!/var/lib/xcache-appliance/complete' scripts/debian-appliance/xcache-firstboot.service
           grep -q 'Restart=on-failure' scripts/debian-appliance/xcache-firstboot.service
           grep -q 'systemctl disable xcache-firstboot.service' scripts/debian-appliance/xcache-firstboot-install.sh
+          grep -q 'xcache-postinstall-stack.sh' scripts/debian-appliance/xcache-firstboot-install.sh
+          grep -q 'lancachenet/monolithic:latest' scripts/debian-appliance/xcache-postinstall-stack.sh
+          grep -q 'lancachenet/lancache-dns:latest' scripts/debian-appliance/xcache-postinstall-stack.sh
+          grep -q '90-xcache-appliance.conf' scripts/debian-appliance/xcache-postinstall-stack.sh
+          grep -q 'mountpoint -q /mnt/lancache' scripts/debian-appliance/xcache-postinstall-stack.sh
       - name: Validate disk safety
         run: |
           ! grep -En '(^|[[:space:]])(mkfs|wipefs|fdisk|parted|dd)([[:space:]]|$)' scripts/debian-appliance/*.sh
