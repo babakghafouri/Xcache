@@ -31,12 +31,13 @@ install_docker(){
  printf 'deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian %s stable\n' "$CODENAME" > /etc/apt/sources.list.d/docker.list
  apt-get update
  DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
- systemctl enable --now containerd.service docker.service
+ systemctl enable --now containerd.service
+  systemctl stop docker.service || true
  docker compose version
 }
 fetch_source(){
  local sha archive tmp
- sha="$(curl -fsSL "https://api.github.com/repos/$REPO/commits/$GIT_REF" | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
+ sha="$(curl -fsSL "https://api.github.com/repos/$REPO/commits?sha=$GIT_REF&per_page=1" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["sha"])')"
  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || fail "unable to resolve immutable XCache commit"
  archive="$(mktemp)"; tmp="$(mktemp -d)"
  curl -fL "https://api.github.com/repos/$REPO/tarball/$sha" -o "$archive"
@@ -52,11 +53,16 @@ prepare_paths(){
  touch "$INSTALL_ROOT/data/.xcache-appliance-managed"
 }
 install_firewall(){ bash "$INSTALL_ROOT/scripts/appliance/install-appliance-firewall.sh"; }
-deploy(){ cd "$INSTALL_ROOT"; docker compose config --quiet; docker compose pull; docker compose up -d; }
+deploy(){
+ . /etc/xcache-appliance/network.env
+ systemctl enable --now docker.service
+ bash "$INSTALL_ROOT/scripts/appliance/start-appliance.sh" "$XCACHE_LAN_ADDRESS" "$XCACHE_LAN_CIDR"
+}
 health(){
  systemctl is-active --quiet docker.service
  docker compose -f "$INSTALL_ROOT/docker-compose.yml" ps
- curl --retry 20 --retry-delay 3 --retry-connrefused -fsS http://127.0.0.1:8080/ >/dev/null
+  . /etc/xcache-appliance/network.env
+ curl --retry 20 --retry-delay 3 --retry-connrefused -fsS "http://$XCACHE_LAN_ADDRESS:8080/" >/dev/null
 }
 run_step base-packages install_base
 run_step docker-engine install_docker
