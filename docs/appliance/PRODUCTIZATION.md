@@ -38,7 +38,7 @@ No format, wipe, partition, repair, force-unmount or lazy-unmount API is exposed
 
 ## Build strategy
 
-Use a pinned Ubuntu 26.04 LTS base and a reproducible build pipeline. GitHub-hosted Ubuntu 26.04 runners are available, but standard runners have finite disk capacity; the ISO build must measure intermediate and final artifact size and fail rather than silently omit required images. Build online and offline artifacts as distinct profiles if the complete offline image exceeds the runner's storage budget.
+Use Debian 13.8 (Trixie) amd64 as the official OS target. The first deliverable is an online netinst ISO with a hard maximum of 700 MiB; Docker Engine, Compose, the SHA-pinned XCache source snapshot, and container images are downloaded during first boot. An offline profile is a separate future deliverable and must not be conflated with this 700 MiB online ISO.
 
 ## Definition of done
 
