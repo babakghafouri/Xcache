@@ -17,7 +17,8 @@ This document is the release contract for the single-install XCache Appliance.
 - [ ] Installer explicitly protects the OS target and all non-target disks.
 - [ ] First boot is idempotent and fails closed if LAN selection/firewall configuration is ambiguous.
 - [ ] Web management binds only to the selected private LAN address and configured CIDR.
-- [ ] Storage API is AccountHolder-only and protected by the application's global antiforgery filter.
+- [x] Storage API requires `AccountHolder`; the global user-role refusal filter rejects user-role mutations and the global antiforgery filter protects state changes.
+- [ ] Persist storage mutation audit records in the application's durable audit store; current controller events are structured logs only.
 - [ ] Host storage agent accepts only fixed inventory/mount/unmount actions from the API UID.
 - [ ] No browser-facing shell, Docker socket, arbitrary paths, formatting, wiping or partitioning endpoint exists.
 - [ ] All required containers have health checks and deterministic startup ordering.
