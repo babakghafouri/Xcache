@@ -52,7 +52,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y xorriso
-      - name: Build Debian 13.8 online ISO (hard cap 700 MiB)
+      - name: Build Debian 13.8 online ISO (hard cap 700 MB)
         run: bash scripts/debian-appliance/build-online-iso.sh
       - name: Upload ISO and SHA256
         uses: actions/upload-artifact@v4
