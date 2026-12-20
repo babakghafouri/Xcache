@@ -26,6 +26,23 @@ class StorageHelperContractTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 MODULE.resolve_selected_partition("550e8400-e29b-41d4-a716-446655440000", value)
 
+    def test_persistent_mount_unit_uses_uuid_and_fixed_target(self):
+        uuid = "550e8400-e29b-41d4-a716-446655440000"
+        target = MODULE.mount_target(uuid)
+        unit = MODULE.mount_unit_content(uuid, "xfs", target)
+        self.assertIn("What=/dev/disk/by-uuid/" + uuid, unit)
+        self.assertIn("Where=" + str(target), unit)
+        self.assertIn("WantedBy=local-fs.target", unit)
+        self.assertIn("Options=noatime", unit)
+        self.assertNotIn("/dev/sd", unit)
+
+    def test_persistent_mount_unit_rejects_arbitrary_target_and_filesystem(self):
+        uuid = "550e8400-e29b-41d4-a716-446655440000"
+        with self.assertRaises(ValueError):
+            MODULE.mount_unit_content(uuid, "ntfs", MODULE.mount_target(uuid))
+        with self.assertRaises(ValueError):
+            MODULE.mount_unit_content(uuid, "xfs", Path("/mnt/elsewhere"))
+
     def test_source_match_uses_uuid_device_resolution(self):
         self.assertTrue(callable(MODULE.source_is_selected))
 
