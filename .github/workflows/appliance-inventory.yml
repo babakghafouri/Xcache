@@ -1,0 +1,64 @@
+name: XCache Appliance Inventory
+
+on:
+  push:
+    branches:
+      - feature/xcache-appliance-lan-separate-storage
+      - feature/xcache-appliance-productization
+      - feature/xcache-appliance-release-gates
+    paths:
+      - "scripts/appliance/**"
+      - "Api/LancacheManager/**"
+      - "docs/appliance/**"
+      - ".github/workflows/appliance-inventory.yml"
+  pull_request:
+    paths:
+      - "scripts/appliance/**"
+      - "Api/LancacheManager/**"
+      - "docs/appliance/**"
+      - ".github/workflows/appliance-inventory.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  read-only-inventory-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile inventory utility
+        run: python -m py_compile scripts/appliance/*.py
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build API (Rust binaries supplied by the release pipeline)
+        run: dotnet build Api/LancacheManager/LancacheManager.csproj --configuration Release -p:SkipRustBuild=true
+      - name: Validate startup and acceptance scripts
+        run: |
+          bash -n scripts/appliance/start-appliance.sh
+          bash -n scripts/appliance/install-appliance-firewall.sh
+          bash -n scripts/appliance/verify-appliance.sh
+          docker compose config --quiet
+      - name: Validate systemd firewall ordering
+        run: |
+          grep -q 'Before=docker.service' scripts/appliance/systemd/xcache-appliance-firewall.service
+          grep -q 'Before=xcache-appliance-firewall.service docker.service' scripts/appliance/systemd/xcache-appliance-network-setup.service
+          grep -q 'Requires=xcache-appliance-network-setup.service' scripts/appliance/systemd/xcache-appliance-firewall.service
+          grep -q 'SocketMode=0660' scripts/appliance/systemd/xcache-storage-agent.socket
+          grep -q 'SocketGroup=www-data' scripts/appliance/systemd/xcache-storage-agent.socket
+          grep -q 'Requires=xcache-appliance-firewall.service xcache-storage-agent.socket' scripts/appliance/install-appliance-firewall.sh
+      - name: Run unit tests
+        run: python -m unittest discover -s scripts/appliance/tests -v
+      - name: Verify read-only inventory and guarded storage command surface
+        run: |
+          ! grep -En '(^|[[:space:]])(mkfs|wipefs|fdisk|parted|mount|umount|dd)([[:space:]]|$)' scripts/appliance/xcache-disk-inventory.py
+          ! grep -En '(^|["[:space:]])(mkfs|wipefs|fdisk|sfdisk|parted|dd|fsck)(["[:space:]]|$)' scripts/appliance/xcache-storage-helper.py
+          ! grep -En 'umount[[:space:]]+-[fl]' scripts/appliance/xcache-storage-helper.py
+          ! grep -En 'shell[[:space:]]*=[[:space:]]*True' scripts/appliance/xcache-storage-agent.py

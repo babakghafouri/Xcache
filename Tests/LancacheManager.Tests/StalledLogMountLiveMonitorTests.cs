@@ -13,10 +13,10 @@ public sealed class StalledLogMountLiveMonitorTests
 {
     private static readonly TimeSpan AnswerWindow = TimeSpan.FromSeconds(15);
 
-    private static readonly (string What, Func<MonitorRuns, Task> Run)[] Runs =
+    private static readonly (string What, Func<MonitorRuns, CancellationToken, Task> Run)[] Runs =
     [
-        ("the monitor's start", monitor => monitor.RunStartupAsync()),
-        ("a run of the monitor's schedule", monitor => monitor.RunAsync())
+        ("the monitor's start", (monitor, token) => monitor.RunStartupAsync(token)),
+        ("a run of the monitor's schedule", (monitor, token) => monitor.RunAsync(token))
     ];
 
     [Fact]
@@ -29,10 +29,11 @@ public sealed class StalledLogMountLiveMonitorTests
             fixture.State.SetSetupCompleted(true);
             var monitor = new MonitorRuns(fixture);
             using var mountAnswers = new ManualResetEventSlim();
+            using var stopping = new CancellationTokenSource();
             var stalledListing = StalledLogMountRouteTests.HoldRefreshLock(
                 fixture.Datasources.GetDatasource("alpha")!,
                 mountAnswers);
-            var run = Task.Run(() => send(monitor));
+            var run = Task.Run(() => send(monitor, stopping.Token));
             try
             {
                 if (await Task.WhenAny(run, Task.Delay(AnswerWindow)) != run)
@@ -45,7 +46,30 @@ public sealed class StalledLogMountLiveMonitorTests
             {
                 mountAnswers.Set();
                 stalledListing.Join();
-                await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(30)));
+
+                // Do not dispose the fixture while a monitor continuation can still touch its
+                // temporary state directory. Cancellation is observed by the mount wait.
+                stopping.Cancel();
+                try
+                {
+                    await run.WaitAsync(TimeSpan.FromSeconds(30));
+                }
+                catch (LancacheManager.Middleware.ServiceUnavailableException ex)
+                {
+                    if (ex.StageKey != "errors.logs.mountNotAnswering")
+                    {
+                        problems.Add($"{what} ended with an unexpected service error: {ex.StageKey ?? ex.Message}");
+                    }
+                    // Startup surfaces the bounded mount failure; the scheduled run logs and ends it.
+                }
+                catch (OperationCanceledException)
+                {
+                    // Expected when cancellation releases a monitor blocked on the mount.
+                }
+                catch (TimeoutException)
+                {
+                    problems.Add($"{what} did not stop after the stalled mount was released");
+                }
             }
         }
 
@@ -64,8 +88,8 @@ public sealed class StalledLogMountLiveMonitorTests
             fixture.RustHelper,
             fixture.RepairOwner)
     {
-        public Task RunAsync() => ExecuteWorkAsync(CancellationToken.None);
+        public Task RunAsync(CancellationToken cancellationToken) => ExecuteWorkAsync(cancellationToken);
 
-        public Task RunStartupAsync() => OnStartupAsync(CancellationToken.None);
+        public Task RunStartupAsync(CancellationToken cancellationToken) => OnStartupAsync(cancellationToken);
     }
 }

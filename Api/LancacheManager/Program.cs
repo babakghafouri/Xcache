@@ -138,6 +138,7 @@ var documentedDomainByController = new Dictionary<string, string>(StringComparer
     ["Memory"] = "System",
     ["Metrics"] = "System",
     ["Operations"] = "System",
+    ["ApplianceStorage"] = "System",
     ["StatusCheck"] = "System",
     ["System"] = "System"
 };
