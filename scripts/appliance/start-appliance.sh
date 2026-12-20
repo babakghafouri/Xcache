@@ -22,7 +22,9 @@ docker compose version >/dev/null 2>&1 || { echo "Docker Compose v2 is required"
 # Fail closed: never start the appliance if the LAN address is absent or invalid.
 python3 "$VALIDATOR" --address "$LAN_IP" --cidr "$LAN_CIDR"
 
-export XCACHE_BIND_ADDRESS="$LAN_IP"\nexport XCACHE_STORAGE_SOCKET="/run/xcache-appliance/storage.sock"\nexport XCACHE_STORAGE_GID="33"
+export XCACHE_BIND_ADDRESS="$LAN_IP"
+export XCACHE_STORAGE_SOCKET="/run/xcache-appliance/storage.sock"
+export XCACHE_STORAGE_GID="33"
 cd "$ROOT_DIR"
 docker compose -f "$COMPOSE_FILE" config --quiet
 exec docker compose -f "$COMPOSE_FILE" up -d
