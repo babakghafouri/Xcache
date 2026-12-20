@@ -20,7 +20,7 @@ This is a small network-installer ISO, not an offline image bundle. It boots Deb
 - Analytics collector, backend, frontend and ClickHouse built from the checked-out source.
 - Production-derived sysctl tuning (BBR, backlog, socket buffers, dirty writeback and ClickHouse mmap limit).
 - Cockpit web administration on TCP 9090; NetworkManager and Cockpit storage/network modules are installed when available.
-- Admin98 local TUI console on tty1 with network, storage, service, logs, diagnostics, backup, update, reboot and shutdown menus. It launches only after an interactive root login on the VM console; SSH logins are not redirected.
+- Admin98 local TUI console on tty1 with network, storage, service, logs, diagnostics, backup, update, reboot and shutdown menus. The first-boot provisioner installs sudo and grants it to the initial regular installer account; the menu launches after an interactive local tty1 login and elevates through sudo when needed. SSH logins are not redirected.
 - First-boot secrets are generated locally. No production passwords, .env files, cache files, ClickHouse data, or Docker volumes are copied into the ISO.
 
 ## Network and storage safety
@@ -38,4 +38,4 @@ The build downloads the official Debian 13 netboot mini ISO, adds the Admin98 pa
 
 ## Local console
 
-After logging in as root on the VM's first virtual terminal (tty1), the Admin98 TUI opens automatically. It can also be started manually with `admin98-xcache-console`. Network changes require NetworkManager to be active and warn that remote sessions may disconnect. Cache storage mounting accepts only existing filesystems and never runs mkfs. Backup archives are root-only and contain secrets. Package updates are interactive and do not pull new Docker images.
+After logging in with the initial Debian installer account on the VM's first virtual terminal (tty1), the Admin98 TUI opens automatically using sudo elevation. Root logins are also supported. It can also be started manually with `sudo admin98-xcache-console`. Network changes require NetworkManager to be active and warn that remote sessions may disconnect. Cache storage mounting accepts only existing filesystems and never runs mkfs. Backup archives are root-only and contain secrets. Package updates are interactive and do not pull new Docker images.
