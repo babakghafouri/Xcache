@@ -32,3 +32,8 @@ The builder verifies Debian's published SHA256SUMS and enforces a hard 700 MiB c
 - Cache/log paths are empty placeholders until storage is explicitly configured.
 - The 700 MiB limit is checked against the actual ISO output.
 - BIOS/UEFI and clean VMware install remain release gates; CI cannot prove them.
+
+
+## Current integration gap — not a full-stack release
+
+The current repository docker-compose.yml declares only the lancache-manager service. Therefore the first-boot installer currently pulls and starts only the images declared by that Compose file. It does not yet provision the complete XCache appliance service set (cache engine, DNS, analytics frontend/backend, collector and ClickHouse). A dedicated appliance Compose definition and explicit image/version/volume/healthcheck contracts are required before the installer can be described as installing every XCache container.
