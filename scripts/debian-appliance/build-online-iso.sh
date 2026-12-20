@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 VERSION=13.8.0
 ARCH=amd64
-MAX_BYTES=$((700 * 1024 * 1024))
+MAX_BYTES=700000000
 BASE_URL="https://cdimage.debian.org/debian-cd/$VERSION/$ARCH/iso-cd"
 WORK_DIR="@@{WORK_DIR:-$PWD/.debian-appliance-build}"
 OUTPUT="@@{OUTPUT:-$PWD/XCache-Debian-13.8-Online-amd64.iso}"
