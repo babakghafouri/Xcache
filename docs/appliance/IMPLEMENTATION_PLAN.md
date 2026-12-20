@@ -5,7 +5,9 @@ Architecture decision: docs/appliance/ARCHITECTURE_DECISIONS.md
 ## Workstreams
 
 ### A. Appliance base and first boot
-- Reuse the validated Ubuntu 26.04 base, VMware kernel/initramfs drivers, Docker runtime and existing XCache services.
+- Use Debian 13.8 (Trixie) amd64 as the official appliance base; retain Ubuntu work only as historical development.
+- Build the online Debian netinst ISO with a strict 700 MiB maximum; install Docker, Compose, pinned XCache source, and container images during resumable first boot.
+- Keep OS disk selection interactive; never auto-select or initialize cache disks.
 - Build one installable ISO; do not require cache disks during installation.
 - First-boot service creates appliance identity, validates network, and starts the management plane.
 - Separate OS volume from all cache volumes.
@@ -146,3 +148,17 @@ Current branch comparison: 8 commits ahead of `feature/xcache-infrastructure-v1`
 - [ ] Keep PR #11 in draft and do not merge/release until all target-host gates pass.
 
 **Current verified status:** GitHub CI is green for the latest documented commit. This verifies build/unit/contract checks only; it does not establish VMware hardware, nftables packet-path, real disk mount, multi-root cache, or clean-ISO installation readiness.
+
+
+### 2026-12-20 — Debian 13.8 product direction
+- [x] Created isolated `feature/xcache-debian-appliance` from the current productization branch; existing Ubuntu branches remain untouched.
+- [x] Added Debian Trixie preseed profile with interactive disk selection and first-boot service staging.
+- [x] Added a resumable Systemd first-boot provisioning script for Docker, Compose, XCache source, LAN firewall and container deployment.
+- [x] Added an online ISO remaster builder with SHA256 verification and a hard 700 MiB output gate.
+- [x] Added a dedicated GitHub Actions validation workflow.
+- [ ] Verify the custom ISO boots in BIOS and UEFI and actually loads preseed in both menus.
+- [ ] Verify Docker installation and first-boot recovery on a clean Debian 13.8 VMware VM.
+- [ ] Verify Compose service health, LAN-only exposure, storage IPC, and reboot persistence.
+- [ ] Confirm the actual ISO output is <=700 MiB and publish its SHA256.
+
+**Important:** this milestone is the online profile only. Container images are not embedded in the ISO; they are pulled on first boot. The offline profile is not delivered by this change.
