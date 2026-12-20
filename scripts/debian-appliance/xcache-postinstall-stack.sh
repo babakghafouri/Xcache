@@ -44,9 +44,10 @@ net.ipv4.tcp_rmem = 4096 87380 67108864
 net.ipv4.tcp_wmem = 4096 65536 67108864
 net.ipv4.tcp_mtu_probing = 1
 net.ipv4.ip_local_port_range = 10240 65535
-net.bridge.bridge-nf-call-iptables = 1
-net.bridge.bridge-nf-call-ip6tables = 1
 SYSCTL
+  if [[ -r /proc/sys/net/bridge/bridge-nf-call-iptables ]]; then
+    printf '%s\n' 'net.bridge.bridge-nf-call-iptables = 1' 'net.bridge.bridge-nf-call-ip6tables = 1' >> "$KERNEL_SYSCTL"
+  fi
   if [[ -r /proc/sys/net/ipv4/tcp_available_congestion_control ]] && grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control; then
     printf '%s\n' 'net.core.default_qdisc = fq' 'net.ipv4.tcp_congestion_control = bbr' >> "$KERNEL_SYSCTL"
     log "BBR congestion control is supported and will be enabled."
