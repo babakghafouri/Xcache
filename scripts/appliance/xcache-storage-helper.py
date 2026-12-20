@@ -212,7 +212,7 @@ def ensure_no_open_users(target: Path) -> None:
 
 
 def mount_unit_name(uuid: str) -> str:
-    return "mnt-xcache-disks-" + validate_uuid(uuid) + ".mount"
+    return "mnt-xcache\\x2ddisks-" + validate_uuid(uuid).replace("-", "\\x2d") + ".mount"
 
 
 def mount_unit_path(uuid: str, systemd_dir: Path = SYSTEMD_DIR) -> Path:
