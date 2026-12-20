@@ -54,13 +54,15 @@ prepare_paths(){
 }
 install_firewall(){ bash "$INSTALL_ROOT/scripts/appliance/install-appliance-firewall.sh"; }
 deploy(){
- . /etc/xcache-appliance/network.env
  systemctl enable --now docker.service
- bash "$INSTALL_ROOT/scripts/appliance/start-appliance.sh" "$XCACHE_LAN_ADDRESS" "$XCACHE_LAN_CIDR"
+ bash "$INSTALL_ROOT/scripts/debian-appliance/xcache-postinstall-stack.sh"
 }
 health(){
  systemctl is-active --quiet docker.service
  docker compose -f "$INSTALL_ROOT/docker-compose.yml" ps
+ docker image inspect lancachenet/lancache-dns:latest >/dev/null
+ docker image inspect lancachenet/monolithic:latest >/dev/null
+ test -s /etc/sysctl.d/90-xcache-appliance.conf
  systemctl is-active --quiet xcache-appliance-firewall.service
  systemctl is-active --quiet xcache-storage-agent.socket
  . /etc/xcache-appliance/network.env
