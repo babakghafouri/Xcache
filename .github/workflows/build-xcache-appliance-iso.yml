@@ -48,7 +48,7 @@ jobs:
         run: |
           chmod +x appliance/build-iso.sh
           appliance/build-iso.sh /tmp/debian-mini.iso dist/Admin98-XCache-Appliance-amd64.iso
-          sha256sum dist/Admin98-XCache-Appliance-amd64.iso > dist/SHA256SUMS
+          (cd dist && sha256sum Admin98-XCache-Appliance-amd64.iso > SHA256SUMS)
           ls -lh dist/
 
       - name: Upload ISO artifact
