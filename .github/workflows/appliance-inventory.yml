@@ -5,6 +5,7 @@ on:
     branches:
       - feature/xcache-appliance-lan-separate-storage
       - feature/xcache-appliance-productization
+      - feature/xcache-appliance-release-gates
     paths:
       - "scripts/appliance/**"
       - "Api/LancacheManager/**"
@@ -39,10 +40,11 @@ jobs:
           dotnet-version: "10.0.x"
       - name: Build API (Rust binaries supplied by the release pipeline)
         run: dotnet build Api/LancacheManager/LancacheManager.csproj --configuration Release -p:SkipRustBuild=true
-      - name: Validate startup wrapper syntax
+      - name: Validate startup and acceptance scripts
         run: |
           bash -n scripts/appliance/start-appliance.sh
           bash -n scripts/appliance/install-appliance-firewall.sh
+          bash -n scripts/appliance/verify-appliance.sh
           docker compose config --quiet
       - name: Validate systemd firewall ordering
         run: |
@@ -52,7 +54,6 @@ jobs:
           grep -q 'SocketMode=0660' scripts/appliance/systemd/xcache-storage-agent.socket
           grep -q 'SocketGroup=www-data' scripts/appliance/systemd/xcache-storage-agent.socket
           grep -q 'Requires=xcache-appliance-firewall.service xcache-storage-agent.socket' scripts/appliance/install-appliance-firewall.sh
-          grep -q 'Requires=xcache-appliance-firewall.service' scripts/appliance/install-appliance-firewall.sh
       - name: Run unit tests
         run: python -m unittest discover -s scripts/appliance/tests -v
       - name: Verify read-only inventory and guarded storage command surface
