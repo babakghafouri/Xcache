@@ -13,6 +13,7 @@ curl -fL "$BASE_URL/debian-$VERSION-$ARCH-netinst.iso" -o "$BASE_ISO"
 curl -fL "$BASE_URL/SHA256SUMS" -o "$WORK_DIR/SHA256SUMS"
 (cd "$WORK_DIR"; grep " debian-$VERSION-$ARCH-netinst.iso$" SHA256SUMS | sha256sum -c -)
 xorriso -osirrox on -indev "$BASE_ISO" -extract /isolinux/txt.cfg "$WORK_DIR/txt.cfg" -extract /boot/grub/grub.cfg "$WORK_DIR/grub.cfg"
+chmod u+w "$WORK_DIR/txt.cfg" "$WORK_DIR/grub.cfg"
 python3 - "$WORK_DIR/txt.cfg" "$WORK_DIR/grub.cfg" <<'PY'
 from pathlib import Path
 import sys
