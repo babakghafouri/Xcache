@@ -199,6 +199,7 @@ public sealed class EndpointAuthorizationContractTests
     private static readonly HashSet<string> AdminControllers = new(StringComparer.Ordinal)
     {
         "AccountsController",
+        "ApplianceStorageController",
         "ApiKeysController",
         "DataMigrationController",
         "DatabaseController",
@@ -1188,6 +1189,7 @@ public sealed class EndpointAuthorizationContractTests
         return controller switch
         {
             "AccountsController" => ["AccountsController.GetAccounts", "AccountsController.GetAccount", "AccountsController.CreateAccount", "AccountsController.EditAccount", "AccountsController.SetDisabled", "AccountsController.DeleteAccount", "AccountsController.WipeAccounts"],
+            "ApplianceStorageController" => ["ApplianceStorageController.GetDisksAsync", "ApplianceStorageController.MountAsync", "ApplianceStorageController.UnmountAsync"],
             "ApiKeysController" => ["ApiKeysController.GetStatus", "ApiKeysController.RegenerateApiKey"],
             "DataMigrationController" => ["DataMigrationController.ImportLancacheManager", "DataMigrationController.GetImportStatus", "DataMigrationController.ValidateConnection"],
             "DatabaseController" => ["DatabaseController.ResetDatabase", "DatabaseController.ResetSelectedTables", "DatabaseController.GetDatabaseResetStatus", "DatabaseController.GetLogCount"],
