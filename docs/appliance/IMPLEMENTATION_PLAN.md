@@ -129,3 +129,20 @@ Current branch comparison: 8 commits ahead of `feature/xcache-infrastructure-v1`
 - [ ] Complete full XCache baseline CI on the current draft PR head.
 - [ ] Validate the socket bind mount and peer UID from inside the actual container on VMware.
 
+
+
+### 2026-12-20 — Productization branch reconciliation
+
+- [x] Reconciled the implementation plan against the current branch: the authenticated .NET Unix-socket client and `GET /disks`, `POST /mount`, and `POST /unmount` endpoints are implemented; the older 2026-12-19 checklist entries above are historical snapshots, not the current state.
+- [x] Confirmed the appliance inventory workflow and full baseline CI passed for commit `30c9dccbde1c35f0a4abed9526844607030e46ad`.
+- [x] Corrected the README to describe the current API/agent integration accurately.
+- [x] Deferred destructive formatting from the first-release scope; no formatting, wiping, or partitioning endpoint is available.
+- [ ] Add durable audit records (current implementation emits structured application logs only).
+- [ ] Add an appliance-specific Web UI for disk inventory, per-disk state, mount/unmount confirmation, and health; verify the existing generic StorageSection is not incorrectly presented as the appliance disk manager.
+- [ ] Test API authorization, antiforgery, IPC peer credentials, and socket permissions end-to-end inside the deployed container.
+- [ ] Validate actual mount persistence across reboot and disk re-enumeration on VMware.
+- [ ] Prove multi-root cache-engine compatibility, including write distribution, eviction, restart, and recovery, before allowing a mounted disk to become an active cache root.
+- [ ] Produce the dedicated clean-install ISO workflow and run the complete installation/first-boot acceptance test on a fresh VMware VM.
+- [ ] Keep PR #11 in draft and do not merge/release until all target-host gates pass.
+
+**Current verified status:** GitHub CI is green for the latest documented commit. This verifies build/unit/contract checks only; it does not establish VMware hardware, nftables packet-path, real disk mount, multi-root cache, or clean-ISO installation readiness.
