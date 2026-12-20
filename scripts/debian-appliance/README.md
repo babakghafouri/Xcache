@@ -14,7 +14,7 @@ Outputs:
 - XCache-Debian-13.8-Online-amd64.iso
 - XCache-Debian-13.8-Online-amd64.iso.sha256
 
-The builder verifies Debian's published SHA256SUMS and enforces a hard 700 MB cap.
+The builder verifies Debian's published SHA256SUMS, retains Debian Installer `.udeb` components, removes only regular `.deb` payloads from the ISO, and enforces a hard 700 MB cap.
 
 ## Install flow
 - Locale, network, hostname, SSH and standard package selection are preseeded.
@@ -31,6 +31,7 @@ The builder verifies Debian's published SHA256SUMS and enforces a hard 700 MB ca
 - No cache disk is formatted, wiped, partitioned, initialized, or auto-mounted.
 - Cache/log paths are empty placeholders until storage is explicitly configured.
 - The strict 700 MB (700,000,000-byte) limit is checked against the actual ISO output.
+- Debian Installer component packages (`.udeb`) are retained; removing the entire `/pool` directory is prohibited because it makes the installer unable to load components.
 - BIOS/UEFI and clean VMware install remain release gates; CI cannot prove them.
 
 
