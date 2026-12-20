@@ -29,7 +29,7 @@ jobs:
       - name: Validate Debian target and size cap
         run: |
           grep -q '^VERSION=13.8.0$' scripts/debian-appliance/build-online-iso.sh
-          grep -q 'MAX_BYTES=$((700 \* 1024 \* 1024))' scripts/debian-appliance/build-online-iso.sh
+          grep -q '^MAX_BYTES=700000000$' scripts/debian-appliance/build-online-iso.sh
           grep -q 'CODENAME=trixie' scripts/debian-appliance/xcache-firstboot-install.sh
       - name: Validate first-boot contract
         run: |
