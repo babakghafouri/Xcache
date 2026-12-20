@@ -13,6 +13,11 @@ curl -fL "$BASE_URL/debian-$VERSION-$ARCH-netinst.iso" -o "$BASE_ISO"
 curl -fL "$BASE_URL/SHA256SUMS" -o "$WORK_DIR/SHA256SUMS"
 (cd "$WORK_DIR"; grep " debian-$VERSION-$ARCH-netinst.iso$" SHA256SUMS | sha256sum -c -)
 xorriso -osirrox on -indev "$BASE_ISO" -extract /isolinux/txt.cfg "$WORK_DIR/txt.cfg" -extract /boot/grub/grub.cfg "$WORK_DIR/grub.cfg"
+# Keep Debian Installer udebs; remove only regular .deb payloads to slim the online ISO.
+xorriso -osirrox on -indev "$BASE_ISO" -extract /pool "$WORK_DIR/pool"
+find "$WORK_DIR/pool" -type f -name '*.deb' -delete
+UDEB_COUNT="$(find "$WORK_DIR/pool" -type f -name '*.udeb' | wc -l)"
+if (( UDEB_COUNT == 0 )); then echo "Debian Installer udebs missing from source ISO" >&2; exit 1; fi
 chmod u+w "$WORK_DIR/txt.cfg" "$WORK_DIR/grub.cfg"
 python3 - "$WORK_DIR/txt.cfg" "$WORK_DIR/grub.cfg" <<'PY'
 from pathlib import Path
@@ -31,6 +36,7 @@ PY
 mkdir -p "$(dirname "$OUTPUT")"; rm -f "$OUTPUT"
 xorriso -indev "$BASE_ISO" -outdev "$OUTPUT" \
  -rm_r /pool -- \
+ -map "$WORK_DIR/pool" /pool \
  -map "$WORK_DIR/txt.cfg" /isolinux/txt.cfg \
  -map "$WORK_DIR/grub.cfg" /boot/grub/grub.cfg \
  -map scripts/debian-appliance/preseed.cfg /xcache/preseed.cfg \
