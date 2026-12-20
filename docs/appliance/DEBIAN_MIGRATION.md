@@ -10,7 +10,7 @@ XCache appliance product line. Existing Ubuntu branches and artifacts are retain
 as historical work and are not the release target.
 
 ## Online ISO contract
-Hard maximum: 700 MiB (734,003,200 bytes). The ISO contains Debian 13.8 netinst,
+Hard maximum: 700 MB (700,000,000 bytes). The ISO contains Debian 13.8 netinst,
 the XCache preseed profile, and first-boot service/script. Docker Engine, Compose,
 a SHA-pinned XCache source snapshot, and container images are downloaded after
 installation over HTTPS.
