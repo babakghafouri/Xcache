@@ -38,7 +38,7 @@ No format, wipe, partition, repair, force-unmount or lazy-unmount API is exposed
 
 ## Build strategy
 
-Use Debian 13.8 (Trixie) amd64 as the official OS target. The first deliverable is an online netinst ISO with a hard maximum of 700 MiB; Docker Engine, Compose, the SHA-pinned XCache source snapshot, and container images are downloaded during first boot. An offline profile is a separate future deliverable and must not be conflated with this 700 MiB online ISO.
+Use Debian 13.8 (Trixie) amd64 as the official OS target. The first deliverable is an online netinst ISO with a hard maximum of 700 MB; Docker Engine, Compose, the SHA-pinned XCache source snapshot, and container images are downloaded during first boot. An offline profile is a separate future deliverable and must not be conflated with this 700 MiB online ISO.
 
 ## Definition of done
 
