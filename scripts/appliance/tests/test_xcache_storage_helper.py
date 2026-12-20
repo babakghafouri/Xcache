@@ -30,7 +30,7 @@ class StorageHelperContractTests(unittest.TestCase):
         uuid = "550e8400-e29b-41d4-a716-446655440000"
         target = MODULE.mount_target(uuid)
         unit = MODULE.mount_unit_content(uuid, "xfs", target)
-        self.assertEqual(MODULE.mount_unit_name(uuid), "mnt-xcache\\\\x2ddisks-550e8400\\\\x2de29b\\\\x2d41d4\\\\xa716\\\\x2446655440000.mount")
+        self.assertEqual(MODULE.mount_unit_name(uuid), "mnt-xcache\\x2ddisks-550e8400\\x2de29b\\x2d41d4\\x2da716\\x2d446655440000.mount")
         self.assertIn("What=/dev/disk/by-uuid/" + uuid, unit)
         self.assertIn("Where=" + str(target), unit)
         self.assertIn("WantedBy=local-fs.target", unit)
