@@ -61,7 +61,9 @@ deploy(){
 health(){
  systemctl is-active --quiet docker.service
  docker compose -f "$INSTALL_ROOT/docker-compose.yml" ps
-  . /etc/xcache-appliance/network.env
+ systemctl is-active --quiet xcache-appliance-firewall.service
+ systemctl is-active --quiet xcache-storage-agent.socket
+ . /etc/xcache-appliance/network.env
  curl --retry 20 --retry-delay 3 --retry-connrefused -fsS "http://$XCACHE_LAN_ADDRESS:8080/" >/dev/null
 }
 run_step base-packages install_base
