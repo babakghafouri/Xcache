@@ -106,7 +106,9 @@ Current branch comparison: 8 commits ahead of `feature/xcache-infrastructure-v1`
 - [x] Created draft PR #10 against feature/xcache-infrastructure-v1; it remains unmerged and undeployed.
 - [x] Appliance workflow run 50518646990 passed all current LAN, inventory, systemd-ordering, and unit-test steps for commit a36c238.
 - [ ] Confirm the latest workflow run for the storage-helper commits and the full XCache baseline CI on the PR head.
-- [ ] Expose inventory and mount/unmount through authenticated, authorized, audited backend endpoints. The root helper is not callable from browser code.
+- [x] Expose inventory and mount/unmount through `/api/appliance/storage`; `AccountHolder` protects the controller, the global user-role refusal filter blocks user-role mutations, and antiforgery protects state changes. The root helper remains brokered through the Unix socket and is not callable from browser code.
+- [ ] Add durable audit records for storage mutations. Current controller events are structured application logs only.
+- [ ] Validate the socket bind mount and peer UID from inside the actual container on VMware.
 - [ ] Add robust tests for block-device identity races, duplicate UUID devices, Docker bind-mount edge cases, and real mount/unmount behavior.
 - [ ] Test nftables rules against the actual Docker networking mode on the VMware appliance; no target-host packet-path test has been performed.
 - [ ] Build and test the single installable ISO, first-boot onboarding, cache-disk discovery after installation, and reboot/rollback behavior.
