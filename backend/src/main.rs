@@ -70,8 +70,7 @@ fn command_output(program: &str, args: &[&str]) -> Result<String, String> {
         return Err(format!("{program} returned a non-zero status"));
     }
 
-    String::from_utf8(output.stdout)
-        .map_err(|_| format!("{program} returned non-UTF8 output"))
+    String::from_utf8(output.stdout).map_err(|_| format!("{program} returned non-UTF8 output"))
 }
 
 async fn health() -> Json<Value> {
@@ -116,8 +115,8 @@ async fn storage_devices(
         )
     })?;
 
-    let parsed: Value = serde_json::from_str(&output)
-        .map_err(|_| internal_error("invalid lsblk JSON"))?;
+    let parsed: Value =
+        serde_json::from_str(&output).map_err(|_| internal_error("invalid lsblk JSON"))?;
 
     Ok(Json(parsed))
 }
@@ -132,10 +131,7 @@ async fn storage_summary(
 
     let path = state.cache_path.clone();
     let result = tokio::task::spawn_blocking(move || {
-        let mounted_at = command_output(
-            "findmnt",
-            &["-n", "-o", "TARGET", "--target", &path],
-        )?;
+        let mounted_at = command_output("findmnt", &["-n", "-o", "TARGET", "--target", &path])?;
 
         // A directory on the OS filesystem is not a provisioned cache volume.
         if mounted_at.trim() != path {
@@ -241,16 +237,13 @@ async fn main() {
         .route("/api/v1/dns/unbound", get(unbound_status))
         .with_state(state);
 
-    let address =
-        env::var("XCACHE_BIND").unwrap_or_else(|_| "127.0.0.1:8787".to_string());
+    let address = env::var("XCACHE_BIND").unwrap_or_else(|_| "127.0.0.1:8787".to_string());
     let listener = TcpListener::bind(&address)
         .await
         .expect("bind XCache API listener");
 
     eprintln!("xcache-agent listening on {address}");
-    axum::serve(listener, app)
-        .await
-        .expect("serve XCache API");
+    axum::serve(listener, app).await.expect("serve XCache API");
 }
 
 #[cfg(test)]
