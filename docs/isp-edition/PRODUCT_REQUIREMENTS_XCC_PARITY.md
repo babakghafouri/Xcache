@@ -2,9 +2,9 @@
 
 Status: Product direction / implementation backlog
 Reference product: XCC (Unveil Technology), public product description at https://xcc.unveiltech.com/
-Target deployment: single physical server first; 100,000+ subscribers; 5,000 peak concurrent users; 10 Gbps aggregate throughput target.
-Storage baseline: 8 × 10 TB 7,200 RPM HDD, RAID10 (~40 TB decimal usable before filesystem overhead).
-Hardware baseline: Intel Xeon E5-2620 v2, 96 GiB RAM, reported HPE 560FLR+ NIC (exact SKU/port configuration to confirm).
+Target deployment: one Debian 13 VM on VMware ESXi; 100,000+ subscribers; 5,000 peak concurrent users; 10 Gbps aggregate throughput target.
+Initial VM system disk: 10 GB VMDK. Cache capacity is added separately through new VMDKs attached in ESXi and admitted through the web Storage Center. The VM must never auto-format or consume its OS disk as cache.
+Earlier reported physical hardware (Xeon E5-2620 v2, 96 GiB RAM, HPE 560FLR+ and 8 × 10 TB HDD RAID10) is a possible host/datastore context, not a requirement for the initial VM installer.
 
 ## 1. Product vision
 
