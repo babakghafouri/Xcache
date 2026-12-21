@@ -87,6 +87,13 @@ async fn storage_summary(
     }
     let path = state.cache_path.clone();
     let result = tokio::task::spawn_blocking(move || {
+        let mounted_at = command_output("findmnt", &["-n", "-o", "TARGET", "--target", &path])?;
+        if mounted_at.trim() != path {
+            return Ok::<_, &str>(serde_json::json!({
+                "mounted": false,
+                "mount_path": path
+            }));
+        }
         let output = command_output("df", &["-B1", "--output=size,used,avail", &path])?;
         let line = output.lines().last().ok_or("df returned no data")?;
         let values: Vec<u64> = line.split_whitespace()
@@ -94,6 +101,7 @@ async fn storage_summary(
             .collect::<Result<Vec<_>, _>>()?;
         if values.len() != 3 { return Err("unexpected df output"); }
         Ok::<_, &str>(serde_json::json!({
+            "mounted": true,
             "size_bytes": values[0],
             "used_bytes": values[1],
             "available_bytes": values[2],
@@ -118,7 +126,7 @@ async fn unbound_status(
         let active = Command::new("systemctl").args(["is-active", "unbound"]).output()
             .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "active")
             .unwrap_or(false);
-        let stats = Command::new("unbound-control").arg("stats_noreset").output().ok()
+        let stats = Command::new("timeout").args(["2s", "unbound-control", "stats_noreset"]).output().ok()
             .filter(|o| o.status.success())
             .map(|o| String::from_utf8_lossy(&o.stdout).to_string());
         serde_json::json!({
