@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/isp-monolithic-single-node
+      - feature/isp-storage-engine-v1
   pull_request:
     branches:
       - main
