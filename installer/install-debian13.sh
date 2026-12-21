@@ -32,8 +32,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 [[ -f "$ROOT/backend/Cargo.toml" && -f "$ROOT/backend/src/main.rs" ]] || {
   echo "Run installer from an XCache repository checkout."; exit 1;
 }
-(cd "$ROOT" && cargo build --release --manifest-path backend/Cargo.toml)
-install -m 0755 "$ROOT/backend/target/release/xcache-agent" "$BIN/xcache-agent"
+(cd "$ROOT" && CARGO_TARGET_DIR="$ROOT/target" cargo build --release --manifest-path backend/Cargo.toml)
+install -m 0755 "$ROOT/target/release/xcache-agent" "$BIN/xcache-agent"
 
 echo "[4/7] Creating API token"
 if [[ ! -s "$CONF/agent.token" ]]; then
