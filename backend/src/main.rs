@@ -257,11 +257,18 @@ async fn main() {
 mod tests {
     use super::*;
     use axum::http::HeaderValue;
-    use std::{fs, path::PathBuf};
+    use std::{
+        fs,
+        path::PathBuf,
+        sync::atomic::{AtomicU64, Ordering},
+    };
+
+    static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
 
     fn test_state() -> (AppState, PathBuf) {
+        let test_id = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
         let path = env::temp_dir().join(format!(
-            "xcache-agent-token-test-{}",
+            "xcache-agent-token-test-{}-{test_id}",
             std::process::id()
         ));
         fs::write(&path, "test-secret-token\n").expect("write test token");
