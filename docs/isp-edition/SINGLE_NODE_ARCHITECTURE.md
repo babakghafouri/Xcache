@@ -42,11 +42,12 @@ The analytics/control plane must never block the cache request path. If analytic
 - 25 GbE-capable NIC is preferred for headroom; 10 GbE is the minimum interface class. Confirm switch, optics/DAC, routing and upstream capacity.
 - Modern high-clock server CPU with sufficient physical cores and NUMA awareness. Initial sizing hypothesis: 32–48 physical cores, subject to packet-rate and cache-hit benchmarks.
 - ECC RAM. Initial sizing hypothesis: 128–256 GiB, subject to cache index size, OS page cache and analytics overhead.
-- Enterprise NVMe storage with power-loss protection. Use multiple devices and a tested filesystem/layout; do not assume one consumer SSD can sustain 1.25 GB/s writes and mixed random I/O continuously.
-- Separate boot, cache, and logs/telemetry storage where practical. Define usable cache capacity and free-space reserve only after the ISP supplies retention and budget requirements.
+- Current storage baseline: 8 × 10 TB, 7,200 RPM HDDs in RAID10, giving 80 TB raw and approximately 40 TB decimal usable before filesystem/metadata overhead (about 36.4 TiB). Confirm drive model, controller/cache protection, stripe geometry and filesystem before formatting.
+- HDD RAID10 is the bulk-capacity tier, not yet a proven 10 Gbps cache tier. Expect random-I/O and concurrent-miss workloads to be the primary storage risk; benchmark sustained sequential reads/writes, random IOPS, latency under queue depth and mixed read/write behavior.
+- Keep OS, container layers and logs/telemetry off the cache array where possible. If measured workload shows disk latency or IOPS saturation, add a separate enterprise SSD/NVMe tier for hot objects or metadata only after a controlled design; do not add an unvalidated write-back cache.
 - Redundant power and cooling are recommended, but do not describe the single host as highly available.
 
-These are planning ranges, not certified minimums. Final BOM depends on whether 10 Gbps means sustained egress, ingress, or full-duplex aggregate, cache hit ratio, average object size and write/read mix.
+CPU and RAM values above are planning ranges, not certified minimums. The currently reported host is Xeon E5-2620 v2, 96 GiB RAM, 10GbE-class HPE 560FLR+ (exact SKU/port configuration to confirm), and 8 × 10 TB 7,200 RPM HDD RAID10. The storage array provides about 40 TB decimal usable before filesystem overhead. This hardware is a development/benchmark baseline; 10 Gbps sustained performance is not assumed. Final tuning depends on whether the target is egress-only or full-duplex, cache hit ratio, object-size distribution and read/write mix.
 
 ## 5. Nginx and OS engineering work
 
@@ -61,7 +62,8 @@ These are planning ranges, not certified minimums. Final BOM depends on whether 
 - Keep the existing cache key and cache-lock behavior until correctness tests prove a change is safe.
 - Benchmark slice sizes 1 MiB, 4 MiB and 8 MiB using representative object sizes and range requests; retain 1 MiB if larger slices hurt concurrency, cache reuse or latency.
 - Size `keys_zone` from measured cached-object count and Nginx metadata needs; monitor cache loader duration and memory pressure.
-- Use `max_size` and `min_free` aligned with real filesystem capacity. Reserve free space for filesystem health and logs.
+- For the reported 40 TB decimal RAID10 usable capacity, start with a conservative cache ceiling around 34 TB decimal and retain roughly 4 TB as a free-space reserve plus additional filesystem/metadata margin; treat these as initial policy values, not fixed partition sizes. Set Nginx `max_size` and `min_free` only after confirming the mounted filesystem's actual usable bytes.
+- Do not set `CACHE_DISK_SIZE=40t` blindly: filesystem overhead, RAID metadata, reserved blocks and the chosen free-space policy reduce the safe cache ceiling.
 - Test restart/recovery, cache loader behavior, eviction, disk-full handling, inode exhaustion and abrupt power loss.
 - Verify that cache files and logs are on persistent bind mounts, not the container writable layer.
 
@@ -99,7 +101,7 @@ Expose aggregate dashboards and alerts. Keep telemetry asynchronous and buffered
 2. Correctness: Range/Slice, query strings, cache keys, revalidation, stale behavior and cache-lock under concurrent same-object requests.
 3. Load: ramp 500 → 1,000 → 2,500 → 5,000 concurrent simulated clients; run both large sequential objects and small-object mixes.
 4. Throughput: demonstrate 10 Gbps aggregate in the defined direction(s), with CPU, disk, NIC and latency recorded. Test cache-hit and cache-miss separately.
-5. Endurance: sustained mixed load, cache fill, eviction and restart; check thermal throttling and SSD write endurance indicators.
+5. Endurance: sustained mixed load, cache fill, eviction and restart; check HDD temperature, SMART health, RAID patrol/rebuild activity, controller cache status and latency degradation during sustained mixed I/O.
 6. Failure: stop Nginx, stop container, fill cache disk, stop analytics, break DNS health check and simulate origin timeout. In all cases, normal subscriber Internet access must continue.
 7. Security: metrics not public, admin auth, no TLS interception, no open resolver, no unintended DNS redirection.
 
@@ -129,3 +131,27 @@ No production rollout until the 10 Gbps target and fail-open behavior pass on th
 - Decrypting or intercepting subscriber HTTPS.
 - Per-subscriber billing/accounting.
 - Predictive prefetch until cache-domain policy, legal review and traffic telemetry are in place.
+
+## 12. Confirmed storage profile — 8-disk HDD RAID10
+
+Reported by the operator:
+- 8 HDDs, 10 TB each, 7,200 RPM.
+- RAID level: RAID10.
+- Raw capacity: 80 TB decimal.
+- Expected RAID10 usable capacity: approximately 40 TB decimal (about 36.4 TiB), before filesystem and metadata overhead.
+
+Initial logical allocation policy (not a partitioning instruction):
+- Cache data ceiling: approximately 34 TB decimal.
+- Free-space reserve: approximately 4 TB decimal.
+- Remaining margin: filesystem metadata, reserved blocks and operational uncertainty.
+
+Important: RAID10 improves redundancy and parallelism but does not guarantee 10 Gbps throughput. A single failed disk is normally tolerated per mirror pair; simultaneous failure of both members of the same mirror can destroy the array. RAID is not a backup. Confirm controller model, battery/flash-backed write cache, stripe size, drive model, filesystem and mount options. Never change RAID level or initialize/rebuild the array as part of routine tuning without a verified backup and an explicit maintenance plan.
+
+Storage benchmark gates:
+1. Record iostat -x, SMART/vendor RAID health, filesystem free bytes and inode use at idle.
+2. Measure sequential read/write throughput with non-destructive test files on the mounted filesystem (never raw-device tests on a production array).
+3. Measure random read/write IOPS and p50/p95/p99 latency at several queue depths.
+4. Run mixed cache-hit reads and cache-miss writes while monitoring await, utilization, queue depth, CPU iowait and Nginx response time.
+5. Test a disk failure/rebuild only in a maintenance window with a verified backup and controller/vendor procedure.
+
+If disk latency or utilization saturates before network throughput reaches target, the next upgrade should be a separate enterprise SSD/NVMe hot tier or a larger/faster storage design—not arbitrary Nginx buffer increases.
