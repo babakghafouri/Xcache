@@ -95,12 +95,12 @@ async fn storage_summary(
             }));
         }
         let output = command_output("df", &["-B1", "--output=size,used,avail", &path])?;
-        let line = output.lines().last().ok_or("df returned no data")?;
+        let line = output.lines().last().ok_or_else(|| "df returned no data".to_string())?;
         let values: Vec<u64> = line.split_whitespace()
-            .map(|v| v.parse::<u64>().map_err(|_| "invalid df value"))
-            .collect::<Result<Vec<_>, _>>()?;
-        if values.len() != 3 { return Err("unexpected df output"); }
-        Ok::<_, &str>(serde_json::json!({
+            .map(|v| v.parse::<u64>().map_err(|_| "invalid df value".to_string()))
+            .collect::<Result<Vec<_>, String>>()?;
+        if values.len() != 3 { return Err("unexpected df output".to_string()); }
+        Ok::<_, String>(serde_json::json!({
             "mounted": true,
             "size_bytes": values[0],
             "used_bytes": values[1],
