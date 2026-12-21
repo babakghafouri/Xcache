@@ -93,32 +93,61 @@ async fn storage_devices(
         return Err(unauthorized());
     }
 
-    let output = tokio::task::spawn_blocking(|| {
-        command_output(
+    let result = tokio::task::spawn_blocking(|| {
+        let output = command_output(
             "lsblk",
             &[
                 "--json",
+                "--paths",
                 "--bytes",
                 "--output",
-                "NAME,PATH,SIZE,TYPE,FSTYPE,MOUNTPOINTS,MODEL,SERIAL,WWN,PKNAME,RO",
+                "NAME,PATH,SIZE,TYPE,FSTYPE,MOUNTPOINTS,MODEL,SERIAL,WWN,PKNAME,RO,TRAN,UUID,PARTUUID,PTTYPE",
             ],
-        )
+        )?;
+        let inventory: Value = serde_json::from_str(&output)
+            .map_err(|_| "invalid lsblk JSON".to_string())?;
+
+        // Identify the root filesystem's backing-device chain for display and
+        // future eligibility checks. This is informational only: it never
+        // marks a disk as safe to initialize.
+        let root_source = command_output("findmnt", &["-n", "-o", "SOURCE", "/"])
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let system_ancestors = if root_source.starts_with("/dev/") {
+            command_output(
+                "lsblk",
+                &["--inverse", "--noheadings", "--paths", "--output", "PATH", &root_source],
+            )
+            .unwrap_or_default()
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("/dev/"))
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+
+        Ok::<_, String>(serde_json::json!({
+            "blockdevices": inventory["blockdevices"],
+            "root_source": root_source,
+            "system_ancestors": system_ancestors,
+            "storage_mutations_enabled": false
+        }))
     })
     .await
-    .map_err(|_| internal_error("inventory task failed"))?
-    .map_err(|_| {
-        (
+    .map_err(|_| internal_error("inventory task failed"))?;
+
+    match result {
+        Ok(value) => Ok(Json(value)),
+        Err(_) => Err((
             StatusCode::SERVICE_UNAVAILABLE,
             Json(ApiError {
-                error: "lsblk unavailable",
+                error: "unable to inspect block devices",
             }),
-        )
-    })?;
-
-    let parsed: Value =
-        serde_json::from_str(&output).map_err(|_| internal_error("invalid lsblk JSON"))?;
-
-    Ok(Json(parsed))
+        )),
+    }
 }
 
 async fn storage_summary(
