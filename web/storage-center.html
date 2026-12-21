@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>XCache ISP · Control Center</title>
+<style>
+:root{color-scheme:dark;--bg:#0a1020;--panel:#111c30;--line:#253550;--muted:#91a3bd;--green:#32c48d;--blue:#69aaff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 10% 0%,#152746 0,transparent 45%),var(--bg);color:#eaf1fa;font:14px Inter,ui-sans-serif,system-ui,sans-serif}
+main{max-width:1180px;margin:34px auto;padding:0 22px}.top{display:flex;justify-content:space-between;align-items:center;gap:14px}.brand{font-weight:800;letter-spacing:.13em;color:#8ebcff}.sub{color:var(--muted);font-size:12px;margin-top:5px}
+h1{font-size:23px;margin:7px 0}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:24px 0}.panel{background:linear-gradient(145deg,#142139,#101a2b);border:1px solid var(--line);border-radius:15px;padding:18px;box-shadow:0 12px 30px #0002}.metric{font-size:25px;font-weight:750;margin-top:10px}.muted{color:var(--muted)}.section{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}h2{font-size:16px;margin:0}.tag{border:1px solid #285d4d;color:#75e0b5;background:#103528;border-radius:20px;padding:5px 9px;font-size:11px}
+button{font:inherit;border:1px solid var(--line);border-radius:9px;padding:10px 12px;background:#172640;color:#eef5ff;cursor:pointer}.row{display:flex;justify-content:space-between;gap:12px;padding:13px 0;border-bottom:1px solid var(--line);align-items:center}.row:last-child{border:0}.device{font-weight:650}.small{font-size:12px;color:var(--muted);margin-top:4px}.twocol{display:grid;grid-template-columns:1.35fr 1fr;gap:14px}.notice{margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:10px;color:var(--muted);white-space:pre-wrap}.bar{height:8px;background:#26344b;border-radius:20px;overflow:hidden;margin-top:13px}.bar>i{display:block;height:100%;background:linear-gradient(90deg,#2cba8b,#70d9b2);width:0}
+@media(max-width:850px){.grid{grid-template-columns:repeat(2,1fr)}.twocol{grid-template-columns:1fr}}@media(max-width:560px){main{margin:20px auto}.grid{grid-template-columns:1fr 1fr}.top{align-items:flex-start;flex-direction:column}}
+</style></head>
+<body><main>
+<header class="top"><div><div class="brand">XCACHE <span style="color:#eaf1fa">/ ISP CONTROL CENTER</span></div><h1>Appliance Overview</h1><div class="sub">Single-node cache appliance · Debian · Monolithic · Unbound</div></div><div><button onclick="setToken()">API Token</button> <button onclick="refresh()">Refresh</button></div></header>
+<section class="grid">
+<div class="panel"><div class="muted">Cache capacity</div><div class="metric" id="capacity">—</div><div class="small">Mounted cache filesystem</div></div>
+<div class="panel"><div class="muted">Cache used</div><div class="metric" id="used">—</div><div class="bar"><i id="usagebar"></i></div></div>
+<div class="panel"><div class="muted">Cache available</div><div class="metric" id="free">—</div><div class="small">Free filesystem space</div></div>
+<div class="panel"><div class="muted">Unbound DNS</div><div class="metric" id="dns">Unknown</div><div class="small" id="dnsdetail">Waiting for API</div></div>
+</section>
+<div class="twocol">
+<section class="panel"><div class="section"><h2>Storage Devices</h2><span class="tag">Read-only inventory</span></div><div id="devices" class="muted">Connect with an API token to load device inventory.</div></section>
+<section class="panel"><div class="section"><h2>Product Services</h2><span class="tag">Live status</span></div><div class="row"><span>Rust Control Plane</span><span class="tag">Online</span></div><div class="row"><span>LanCache Monolithic</span><span class="muted">Integration pending</span></div><div class="row"><span>Unbound Resolver</span><span id="dnsbadge" class="muted">Checking</span></div><div class="row"><span>ClickHouse Analytics</span><span class="muted">Integration pending</span></div></section>
+</div>
+<section class="panel" style="margin-top:14px"><div class="section"><h2>Storage expansion workflow</h2><span class="tag">Safe mode · no disk writes</span></div><p class="muted">Attach a new virtual disk in ESXi, then refresh inventory. This first release only discovers disks and reports capacity. Disk initialization, LVM extension and filesystem growth remain disabled until the storage safety workflow is implemented and tested.</p><button onclick="refresh()">Rescan / Refresh inventory</button></section>
+<div id="message" class="notice">XCache API is expected on 127.0.0.1:8787. Publish it through an authenticated HTTPS management proxy before remote access.</div>
+</main>
+<script>
+let token=sessionStorage.getItem('xcache_api_token')||'';
+function setToken(){token=prompt('Paste XCache API token (stored only in this browser session)',token)||'';sessionStorage.setItem('xcache_api_token',token);refresh()}
+async function api(path){const r=await fetch(path,{headers:{'Authorization':'Bearer '+token}});const j=await r.json();if(!r.ok)throw Error(j.error||r.statusText);return j}
+function human(n){if(n==null)return '—';const u=['B','KB','MB','GB','TB','PB'];let i=0,v=Number(n);while(v>=1000&&i<u.length-1){v/=1000;i++}return v.toFixed(1)+' '+u[i]}
+function el(id,value){document.getElementById(id).textContent=value}
+async function refresh(){try{const [s,d,dns]=await Promise.all([api('/api/v1/storage/summary'),api('/api/v1/storage/devices'),api('/api/v1/dns/unbound')]);el('capacity',human(s.size_bytes));el('used',human(s.used_bytes));el('free',human(s.available_bytes));document.getElementById('usagebar').style.width=(s.size_bytes?Math.min(100,s.used_bytes/s.size_bytes*100):0)+'%';el('dns',dns.active?'Running':'Stopped');el('dnsdetail',dns.statistics_available?'Unbound statistics available':'Resolver statistics not configured');el('dnsbadge',dns.active?'Healthy':'Unavailable');const root=d.blockdevices||[];document.getElementById('devices').innerHTML=root.map(x=>'<div class="row"><div><div class="device">'+(x.path||x.name)+'</div><div class="small">'+[x.model,x.serial,x.fstype,(x.mountpoints||[]).filter(Boolean).join(', ')].filter(Boolean).join(' · ')+'</div></div><b>'+human(x.size)+'</b></div>').join('')||'No block devices found';el('message','Inventory refreshed. Disk operations are intentionally read-only in this release.')}catch(e){el('message',e.message+' · Configure API token if required.')}}
+if(!token)setTimeout(setToken,200);else refresh();
+</script></body></html>
