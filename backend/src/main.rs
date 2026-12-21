@@ -89,7 +89,7 @@ async fn storage_summary(
     let result = tokio::task::spawn_blocking(move || {
         let mounted_at = command_output("findmnt", &["-n", "-o", "TARGET", "--target", &path])?;
         if mounted_at.trim() != path {
-            return Ok::<_, &str>(serde_json::json!({
+            return Ok::<_, String>(serde_json::json!({
                 "mounted": false,
                 "mount_path": path
             }));
