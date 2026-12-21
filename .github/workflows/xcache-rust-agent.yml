@@ -19,7 +19,7 @@ jobs:
       - name: Check formatting
         run: cargo fmt --manifest-path backend/Cargo.toml -- --check
       - name: Compile
-        run: cargo check --manifest-path backend/Cargo.toml --locked
+        run: cargo check --manifest-path backend/Cargo.toml
       - name: Test
         run: cargo test --manifest-path backend/Cargo.toml --locked
       - name: Shell syntax
