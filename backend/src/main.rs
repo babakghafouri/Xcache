@@ -22,8 +22,27 @@ struct ApiError {
     error: &'static str,
 }
 
+fn unauthorized() -> (StatusCode, Json<ApiError>) {
+    (
+        StatusCode::UNAUTHORIZED,
+        Json(ApiError {
+            error: "unauthorized",
+        }),
+    )
+}
+
+fn internal_error(message: &'static str) -> (StatusCode, Json<ApiError>) {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ApiError { error: message }),
+    )
+}
+
 fn authorized(headers: &HeaderMap, state: &AppState) -> bool {
-    let Some(value) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) else {
+    let Some(value) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+    else {
         return false;
     };
     let Some(provided) = value.strip_prefix("Bearer ") else {
@@ -32,20 +51,27 @@ fn authorized(headers: &HeaderMap, state: &AppState) -> bool {
     let Ok(expected) = fs::read_to_string(&state.token_file) else {
         return false;
     };
+
     let expected = expected.trim().as_bytes();
     let provided = provided.as_bytes();
     expected.len() == provided.len() && bool::from(expected.ct_eq(provided))
 }
 
 fn command_output(program: &str, args: &[&str]) -> Result<String, String> {
-    let output = Command::new(program)
+    // Bound every helper process so a stuck system utility cannot pin a blocking worker.
+    let output = Command::new("timeout")
+        .arg("5s")
+        .arg(program)
         .args(args)
         .output()
         .map_err(|_| format!("unable to execute {program}"))?;
+
     if !output.status.success() {
         return Err(format!("{program} returned a non-zero status"));
     }
-    String::from_utf8(output.stdout).map_err(|_| format!("{program} returned non-UTF8 output"))
+
+    String::from_utf8(output.stdout)
+        .map_err(|_| format!("{program} returned non-UTF8 output"))
 }
 
 async fn health() -> Json<Value> {
@@ -65,16 +91,34 @@ async fn storage_devices(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<ApiError>)> {
     if !authorized(&headers, &state) {
-        return Err((StatusCode::UNAUTHORIZED, Json(ApiError { error: "unauthorized" })));
+        return Err(unauthorized());
     }
+
     let output = tokio::task::spawn_blocking(|| {
-        command_output("lsblk", &["--json", "--bytes", "--output", "NAME,PATH,SIZE,TYPE,FSTYPE,MOUNTPOINTS,MODEL,SERIAL,WWN,PKNAME,RO"])
+        command_output(
+            "lsblk",
+            &[
+                "--json",
+                "--bytes",
+                "--output",
+                "NAME,PATH,SIZE,TYPE,FSTYPE,MOUNTPOINTS,MODEL,SERIAL,WWN,PKNAME,RO",
+            ],
+        )
     })
     .await
-    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError { error: "inventory task failed" })))?
-    .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, Json(ApiError { error: "lsblk unavailable" })))?;
+    .map_err(|_| internal_error("inventory task failed"))?
+    .map_err(|_| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(ApiError {
+                error: "lsblk unavailable",
+            }),
+        )
+    })?;
+
     let parsed: Value = serde_json::from_str(&output)
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError { error: "invalid lsblk JSON" })))?;
+        .map_err(|_| internal_error("invalid lsblk JSON"))?;
+
     Ok(Json(parsed))
 }
 
@@ -83,23 +127,42 @@ async fn storage_summary(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<ApiError>)> {
     if !authorized(&headers, &state) {
-        return Err((StatusCode::UNAUTHORIZED, Json(ApiError { error: "unauthorized" })));
+        return Err(unauthorized());
     }
+
     let path = state.cache_path.clone();
     let result = tokio::task::spawn_blocking(move || {
-        let mounted_at = command_output("findmnt", &["-n", "-o", "TARGET", "--target", &path])?;
+        let mounted_at = command_output(
+            "findmnt",
+            &["-n", "-o", "TARGET", "--target", &path],
+        )?;
+
+        // A directory on the OS filesystem is not a provisioned cache volume.
         if mounted_at.trim() != path {
             return Ok::<_, String>(serde_json::json!({
                 "mounted": false,
                 "mount_path": path
             }));
         }
+
         let output = command_output("df", &["-B1", "--output=size,used,avail", &path])?;
-        let line = output.lines().last().ok_or_else(|| "df returned no data".to_string())?;
-        let values: Vec<u64> = line.split_whitespace()
-            .map(|v| v.parse::<u64>().map_err(|_| "invalid df value".to_string()))
+        let line = output
+            .lines()
+            .last()
+            .ok_or_else(|| "df returned no data".to_string())?;
+        let values: Vec<u64> = line
+            .split_whitespace()
+            .map(|value| {
+                value
+                    .parse::<u64>()
+                    .map_err(|_| "invalid df value".to_string())
+            })
             .collect::<Result<Vec<_>, String>>()?;
-        if values.len() != 3 { return Err("unexpected df output".to_string()); }
+
+        if values.len() != 3 {
+            return Err("unexpected df output".to_string());
+        }
+
         Ok::<_, String>(serde_json::json!({
             "mounted": true,
             "size_bytes": values[0],
@@ -107,11 +170,18 @@ async fn storage_summary(
             "available_bytes": values[2],
             "mount_path": path
         }))
-    }).await
-      .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError { error: "summary task failed" })))?;
+    })
+    .await
+    .map_err(|_| internal_error("summary task failed"))?;
+
     match result {
         Ok(value) => Ok(Json(value)),
-        Err(_) => Err((StatusCode::SERVICE_UNAVAILABLE, Json(ApiError { error: "cache filesystem is not mounted or df failed" }))),
+        Err(_) => Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(ApiError {
+                error: "cache filesystem is not mounted or df failed",
+            }),
+        )),
     }
 }
 
@@ -120,23 +190,37 @@ async fn unbound_status(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<ApiError>)> {
     if !authorized(&headers, &state) {
-        return Err((StatusCode::UNAUTHORIZED, Json(ApiError { error: "unauthorized" })));
+        return Err(unauthorized());
     }
+
     let result = tokio::task::spawn_blocking(|| {
-        let active = Command::new("systemctl").args(["is-active", "unbound"]).output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "active")
+        let active = Command::new("timeout")
+            .args(["2s", "systemctl", "is-active", "unbound"])
+            .output()
+            .map(|output| {
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).trim() == "active"
+            })
             .unwrap_or(false);
-        let stats = Command::new("timeout").args(["2s", "unbound-control", "stats_noreset"]).output().ok()
-            .filter(|o| o.status.success())
-            .map(|o| String::from_utf8_lossy(&o.stdout).to_string());
+
+        // unbound-control may be unavailable until its control key/socket is configured.
+        let stats = Command::new("timeout")
+            .args(["2s", "unbound-control", "stats_noreset"])
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).to_string());
+
         serde_json::json!({
             "service": "unbound",
             "active": active,
             "statistics_available": stats.is_some(),
             "statistics": stats.unwrap_or_default()
         })
-    }).await
-      .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError { error: "Unbound status task failed" })))?;
+    })
+    .await
+    .map_err(|_| internal_error("Unbound status task failed"))?;
+
     Ok(Json(result))
 }
 
@@ -148,6 +232,7 @@ async fn main() {
         cache_path: env::var("XCACHE_CACHE_PATH")
             .unwrap_or_else(|_| "/srv/xcache/cache".to_string()),
     });
+
     let app = Router::new()
         .route("/", get(index))
         .route("/api/v1/health", get(health))
@@ -156,8 +241,71 @@ async fn main() {
         .route("/api/v1/dns/unbound", get(unbound_status))
         .with_state(state);
 
-    let address = env::var("XCACHE_BIND").unwrap_or_else(|_| "127.0.0.1:8787".to_string());
-    let listener = TcpListener::bind(&address).await.expect("bind XCache API listener");
+    let address =
+        env::var("XCACHE_BIND").unwrap_or_else(|_| "127.0.0.1:8787".to_string());
+    let listener = TcpListener::bind(&address)
+        .await
+        .expect("bind XCache API listener");
+
     eprintln!("xcache-agent listening on {address}");
-    axum::serve(listener, app).await.expect("serve XCache API");
+    axum::serve(listener, app)
+        .await
+        .expect("serve XCache API");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+    use std::{fs, path::PathBuf};
+
+    fn test_state() -> (AppState, PathBuf) {
+        let path = env::temp_dir().join(format!(
+            "xcache-agent-token-test-{}",
+            std::process::id()
+        ));
+        fs::write(&path, "test-secret-token\n").expect("write test token");
+        (
+            AppState {
+                token_file: path.to_string_lossy().into_owned(),
+                cache_path: "/srv/xcache/cache".to_string(),
+            },
+            path,
+        )
+    }
+
+    #[test]
+    fn accepts_the_correct_bearer_token() {
+        let (state, path) = test_state();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_static("Bearer test-secret-token"),
+        );
+
+        assert!(authorized(&headers, &state));
+        fs::remove_file(path).expect("remove test token");
+    }
+
+    #[test]
+    fn rejects_a_wrong_bearer_token() {
+        let (state, path) = test_state();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_static("Bearer wrong-token"),
+        );
+
+        assert!(!authorized(&headers, &state));
+        fs::remove_file(path).expect("remove test token");
+    }
+
+    #[test]
+    fn rejects_a_missing_bearer_token() {
+        let (state, path) = test_state();
+        let headers = HeaderMap::new();
+
+        assert!(!authorized(&headers, &state));
+        fs::remove_file(path).expect("remove test token");
+    }
 }
