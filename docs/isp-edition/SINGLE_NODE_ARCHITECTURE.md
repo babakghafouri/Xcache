@@ -1,7 +1,7 @@
 # XCache ISP Edition — Single-Node Technical Design
 
 Status: Draft / baseline for implementation
-Target: 100,000+ subscribers, 5,000 peak concurrent users, 10 Gbps aggregate cache traffic, one physical server.
+Target: 100,000+ subscribers, 5,000 peak concurrent users, 10 Gbps aggregate cache traffic, one Debian 13 VM on VMware ESXi. First install has a 10 GB OS VMDK; cache capacity is added later by attaching additional VMDKs through ESXi and admitting them through the XCache web console.
 Upstream engine: `lancachenet/monolithic`
 Implementation branch: `feature/isp-monolithic-single-node`
 
@@ -36,16 +36,16 @@ These defaults are a starting point only. In particular, do not raise cache inde
 
 The analytics/control plane must never block the cache request path. If analytics is stopped, cache serving continues.
 
-## 4. Provisional host design (must be validated against exact hardware)
+## 4. Initial ESXi VM design and dynamic cache storage
 
-- Bare-metal Linux host; avoid running the cache VM on a busy hypervisor for the 10 Gbps acceptance target.
-- 25 GbE-capable NIC is preferred for headroom; 10 GbE is the minimum interface class. Confirm switch, optics/DAC, routing and upstream capacity.
-- Modern high-clock server CPU with sufficient physical cores and NUMA awareness. Initial sizing hypothesis: 32–48 physical cores, subject to packet-rate and cache-hit benchmarks.
-- ECC RAM. Initial sizing hypothesis: 128–256 GiB, subject to cache index size, OS page cache and analytics overhead.
-- Current storage baseline: 8 × 10 TB, 7,200 RPM HDDs in RAID10, giving 80 TB raw and approximately 40 TB decimal usable before filesystem/metadata overhead (about 36.4 TiB). Confirm drive model, controller/cache protection, stripe geometry and filesystem before formatting.
-- HDD RAID10 is the bulk-capacity tier, not yet a proven 10 Gbps cache tier. Expect random-I/O and concurrent-miss workloads to be the primary storage risk; benchmark sustained sequential reads/writes, random IOPS, latency under queue depth and mixed read/write behavior.
-- Keep OS, container layers and logs/telemetry off the cache array where possible. If measured workload shows disk latency or IOPS saturation, add a separate enterprise SSD/NVMe tier for hot objects or metadata only after a controlled design; do not add an unvalidated write-back cache.
-- Redundant power and cooling are recommended, but do not describe the single host as highly available.
+- Install XCache on a clean Debian 13 VM with a 10 GB OS VMDK. Keep OS, application binaries, container layers and logs on this system disk.
+- Add cache VMDKs later through VMware ESXi. The Storage Center discovers newly attached devices and presents them for explicit admission; no disk is automatically initialized.
+- Use stable device identity (prefer /dev/disk/by-id), whole-disk checks, and an explicit preview/confirmation workflow before any destructive operation.
+- The first storage implementation uses read-only inventory. Dynamic disk admission, LVM extension and XFS growth are a subsequent milestone and must not be enabled until safeguards and recovery tests are complete.
+- Proposed cache layout: dedicated LVM volume group and logical volume mounted at /srv/xcache/cache, bind-mounted into Monolithic. Keep this cache mount independent from the 10 GB OS disk.
+- Linear LVM can concatenate multiple VMDKs but provides no redundancy. Failure of any member may make the complete cache filesystem unavailable. The ESXi datastore must therefore have an appropriate redundant storage design; RAID underneath the datastore is not visible as individual RAID disks inside the VM.
+- 10 Gbps is a qualification target, not a guarantee. VMDK provisioning mode, datastore latency/IOPS, controller queue depth, ESXi CPU scheduling and virtual NIC configuration must be benchmarked.
+- Do not assume the previous 8 × 10 TB physical RAID10 profile applies to the new VM-first product baseline. It may be used as an underlying datastore design only if separately confirmed.
 
 CPU and RAM values above are planning ranges, not certified minimums. The currently reported host is Xeon E5-2620 v2, 96 GiB RAM, 10GbE-class HPE 560FLR+ (exact SKU/port configuration to confirm), and 8 × 10 TB 7,200 RPM HDD RAID10. The storage array provides about 40 TB decimal usable before filesystem overhead. This hardware is a development/benchmark baseline; 10 Gbps sustained performance is not assumed. Final tuning depends on whether the target is egress-only or full-duplex, cache hit ratio, object-size distribution and read/write mix.
 
@@ -155,3 +155,7 @@ Storage benchmark gates:
 5. Test a disk failure/rebuild only in a maintenance window with a verified backup and controller/vendor procedure.
 
 If disk latency or utilization saturates before network throughput reaches target, the next upgrade should be a separate enterprise SSD/NVMe hot tier or a larger/faster storage design—not arbitrary Nginx buffer increases.
+
+## 13. Updated product deployment baseline
+
+The VM-first dynamic-storage model above supersedes the earlier bare-metal-first hardware assumptions for the initial XCache product installer. The initial system disk is 10 GB and must never be expanded, reformatted or consumed as cache storage by automatic routines. Cache VMDKs are attached in ESXi and added later through an operator-approved Storage Center workflow. The application must report the cache volume as “not provisioned” until a dedicated cache filesystem is mounted.
