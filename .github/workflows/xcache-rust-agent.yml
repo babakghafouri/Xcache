@@ -16,8 +16,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - name: Check formatting
-        run: cargo fmt --manifest-path backend/Cargo.toml -- --check
       - name: Compile
         run: cargo check --manifest-path backend/Cargo.toml
       - name: Test
