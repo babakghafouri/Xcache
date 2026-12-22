@@ -54,9 +54,7 @@ fn authorized(headers: &HeaderMap, state: &AppState) -> bool {
 
     let expected = expected.trim().as_bytes();
     let provided = provided.as_bytes();
-    !expected.is_empty()
-        && expected.len() == provided.len()
-        && bool::from(expected.ct_eq(provided))
+    !expected.is_empty() && expected.len() == provided.len() && bool::from(expected.ct_eq(provided))
 }
 
 fn command_output(program: &str, args: &[&str]) -> Result<String, String> {
