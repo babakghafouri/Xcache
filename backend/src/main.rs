@@ -54,7 +54,9 @@ fn authorized(headers: &HeaderMap, state: &AppState) -> bool {
 
     let expected = expected.trim().as_bytes();
     let provided = provided.as_bytes();
-    expected.len() == provided.len() && bool::from(expected.ct_eq(provided))
+    !expected.is_empty()
+        && expected.len() == provided.len()
+        && bool::from(expected.ct_eq(provided))
 }
 
 fn command_output(program: &str, args: &[&str]) -> Result<String, String> {
@@ -325,6 +327,16 @@ mod tests {
             HeaderValue::from_static("Bearer wrong-token"),
         );
 
+        assert!(!authorized(&headers, &state));
+        fs::remove_file(path).expect("remove test token");
+    }
+
+    #[test]
+    fn rejects_empty_configured_token() {
+        let (state, path) = test_state();
+        fs::write(&path, " \n").expect("write empty token");
+        let mut headers = HeaderMap::new();
+        headers.insert(header::AUTHORIZATION, HeaderValue::from_static("Bearer "));
         assert!(!authorized(&headers, &state));
         fs::remove_file(path).expect("remove test token");
     }
