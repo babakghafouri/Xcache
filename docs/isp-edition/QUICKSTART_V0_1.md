@@ -14,7 +14,7 @@ This is the first safe foundation release, not yet the complete XCC-equivalent p
 
 Clone the development branch on a clean Debian 13 VM:
 
-    git clone --single-branch --branch feature/isp-monolithic-single-node https://github.com/babakghafouri/Xcache.git
+    git clone --single-branch --branch feature/isp-storage-engine-v1 https://github.com/babakghafouri/Xcache.git
     cd Xcache
     sudo bash installer/install-debian13.sh
 
