@@ -73,6 +73,29 @@ fn command_output(program: &str, args: &[&str]) -> Result<String, String> {
     String::from_utf8(output.stdout).map_err(|_| format!("{program} returned non-UTF8 output"))
 }
 
+// Stable aliases are informational; their presence does not authorize writes.
+fn stable_aliases(directory: &std::path::Path) -> std::io::Result<Value> {
+    let mut aliases = std::collections::BTreeMap::<String, Vec<String>>::new();
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_symlink() {
+            continue;
+        }
+        let target = fs::canonicalize(entry.path())?;
+        if !target.starts_with("/dev") {
+            continue;
+        }
+        aliases
+            .entry(target.to_string_lossy().into_owned())
+            .or_default()
+            .push(entry.path().to_string_lossy().into_owned());
+    }
+    for paths in aliases.values_mut() {
+        paths.sort();
+    }
+    Ok(serde_json::json!(aliases))
+}
+
 async fn health() -> Json<Value> {
     Json(serde_json::json!({
         "ok": true,
@@ -129,7 +152,9 @@ async fn storage_devices(
             Vec::new()
         };
 
+        let aliases = stable_aliases(std::path::Path::new("/dev/disk/by-id")).ok();
         Ok::<_, String>(serde_json::json!({
+            "stable_aliases": aliases,
             "blockdevices": inventory["blockdevices"],
             "root_source": root_source,
             "system_ancestors": system_ancestors,
@@ -301,6 +326,13 @@ mod tests {
             },
             path,
         )
+    }
+
+    #[test]
+    fn missing_alias_directory_is_not_an_empty_success() {
+        let (_, path) = test_state();
+        fs::remove_file(&path).expect("remove test token");
+        assert!(stable_aliases(&path).is_err());
     }
 
     #[test]
