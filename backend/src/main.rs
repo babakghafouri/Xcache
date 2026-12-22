@@ -96,6 +96,15 @@ fn stable_aliases(directory: &std::path::Path) -> std::io::Result<Value> {
     Ok(serde_json::json!(aliases))
 }
 
+// A failed or empty ancestry probe is not evidence of an unprotected disk.
+fn root_ancestry_status(root_source: &str, ancestors: &[String]) -> &'static str {
+    if root_source.starts_with("/dev/") && !ancestors.is_empty() {
+        "observed"
+    } else {
+        "unknown"
+    }
+}
+
 async fn health() -> Json<Value> {
     Json(serde_json::json!({
         "ok": true,
@@ -156,6 +165,7 @@ async fn storage_devices(
         Ok::<_, String>(serde_json::json!({
             "stable_aliases": aliases,
             "blockdevices": inventory["blockdevices"],
+            "root_ancestry_status": root_ancestry_status(&root_source, &system_ancestors),
             "root_source": root_source,
             "system_ancestors": system_ancestors,
             "storage_mutations_enabled": false
@@ -326,6 +336,19 @@ mod tests {
             },
             path,
         )
+    }
+
+    #[test]
+    fn root_ancestry_failure_is_unknown() {
+        assert_eq!(root_ancestry_status("/dev/sda1", &[]), "unknown");
+        assert_eq!(
+            root_ancestry_status("overlay", &["/dev/sda".into()]),
+            "unknown"
+        );
+        assert_eq!(
+            root_ancestry_status("/dev/sda1", &["/dev/sda".into()]),
+            "observed"
+        );
     }
 
     #[test]
