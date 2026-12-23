@@ -170,9 +170,9 @@ def main():
     activation_text = activated["stdout"].strip().lower()
     metrics = {}
     if activated["exit_code"] == 0:
-        if activation_text in {"true", "yes", "1", "activated", "is activated"}:
+        if re.search(r"(^|[^a-z])(true|yes|activated)([^a-z]|$)", activation_text) or activation_text in {"1"}:
             metrics["cache_activated"] = True
-        elif activation_text in {"false", "no", "0", "not activated", "deactivated"}:
+        elif re.search(r"(^|[^a-z])(false|no|not activated|deactivated)([^a-z]|$)", activation_text) or activation_text in {"0"}:
             metrics["cache_activated"] = False
 
     quality = "activation_only"
