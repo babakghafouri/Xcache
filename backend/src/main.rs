@@ -190,44 +190,66 @@ async fn app_store_telemetry_ingest(
         return Err(unauthorized());
     }
     if payload.to_string().len() > 16 * 1024 {
-        return Err((StatusCode::PAYLOAD_TOO_LARGE, Json(ApiError {
-            error: "telemetry payload too large",
-        })));
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(ApiError {
+                error: "telemetry payload too large",
+            }),
+        ));
     }
 
     let provider = payload["provider_id"].as_str().unwrap_or_default();
     if !matches!(provider, "apple-app-store" | "microsoft-store") {
-        return Err((StatusCode::BAD_REQUEST, Json(ApiError {
-            error: "unsupported telemetry provider",
-        })));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(ApiError {
+                error: "unsupported telemetry provider",
+            }),
+        ));
     }
     let agent_id = payload["agent_id"].as_str().unwrap_or_default();
     if agent_id.is_empty()
         || agent_id.len() > 64
-        || !agent_id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        || !agent_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
     {
-        return Err((StatusCode::BAD_REQUEST, Json(ApiError {
-            error: "invalid agent_id",
-        })));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(ApiError {
+                error: "invalid agent_id",
+            }),
+        ));
     }
     let observed_at = payload["observed_at"].as_str().unwrap_or_default();
     if observed_at.is_empty() || observed_at.len() > 64 || !observed_at.is_ascii() {
-        return Err((StatusCode::BAD_REQUEST, Json(ApiError {
-            error: "invalid observed_at",
-        })));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(ApiError {
+                error: "invalid observed_at",
+            }),
+        ));
     }
     let Some(metrics) = payload["metrics"].as_object() else {
-        return Err((StatusCode::BAD_REQUEST, Json(ApiError {
-            error: "metrics object required",
-        })));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(ApiError {
+                error: "metrics object required",
+            }),
+        ));
     };
-    if metrics.is_empty() || metrics.iter().any(|(key, value)| {
-        !app_store_metric_allowed(provider, key)
-            || !(value.is_boolean() || value.as_u64().is_some())
-    }) {
-        return Err((StatusCode::BAD_REQUEST, Json(ApiError {
-            error: "invalid or unsupported telemetry metric",
-        })));
+    if metrics.is_empty()
+        || metrics.iter().any(|(key, value)| {
+            !app_store_metric_allowed(provider, key)
+                || !(value.is_boolean() || value.as_u64().is_some())
+        })
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(ApiError {
+                error: "invalid or unsupported telemetry metric",
+            }),
+        ));
     }
 
     let mut telemetry = read_app_store_telemetry(&state.app_store_telemetry_file)
@@ -278,16 +300,16 @@ async fn app_store_integrations(
         .map_err(|_| internal_error("app store provider registry is invalid"))?;
     if let Some(providers) = registry["providers"].as_array_mut() {
         for provider in providers {
-            let id = provider["id"].as_str().unwrap_or_default();
-            let (status, next_action, cache_enabled) = app_store_readiness(id);
+            let id = provider["id"].as_str().unwrap_or_default().to_string();
+            let (status, next_action, cache_enabled) = app_store_readiness(&id);
             provider["runtime_status"] = Value::String(status.to_string());
             provider["next_action"] = Value::String(next_action.to_string());
             provider["cache_enabled"] = Value::Bool(cache_enabled);
             provider["measured_wan_bytes_saved"] = Value::Null;
             provider["wan_savings_status"] = Value::String("not_measured".to_string());
             provider["validation"] = Value::String("not_run".to_string());
-            if !telemetry[id].is_null() {
-                provider["telemetry"] = telemetry[id].clone();
+            if !telemetry[&id].is_null() {
+                provider["telemetry"] = telemetry[&id].clone();
                 provider["telemetry_status"] = Value::String("received_not_validated".to_string());
             } else {
                 provider["telemetry"] = Value::Null;
@@ -530,7 +552,7 @@ mod tests {
             AppState {
                 token_file: path.to_string_lossy().into_owned(),
                 cache_path: "/srv/xcache/cache".to_string(),
-            app_store_telemetry_file: "/tmp/xcache-app-store-telemetry-test.json".to_string(),
+                app_store_telemetry_file: "/tmp/xcache-app-store-telemetry-test.json".to_string(),
             },
             path,
         )
