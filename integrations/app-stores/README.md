@@ -79,8 +79,19 @@ bash integrations/app-stores/android/capture_google_play_lab.sh ./evidence/googl
 The helper captures build identity, Play Store package metadata and Android network
 statistics before/after a manually controlled test run. Run it once before the test and
 again after the test, using separate output directories. It does not attribute all
-system download bytes to Play Store and does not assert cache hits. A physical-device
-repeat test is still required before general availability.
+system download bytes to Play Store and does not assert cache hits.
+
+Optional upload records only device-lab presence signals (Play Store installed, Google
+Play services installed, emulator vs. physical device); it does not upload raw network
+traffic or claim a payload cache hit:
+
+```sh
+export XCACHE_API_BASE=https://xcache.example.net
+export XCACHE_API_TOKEN='...'
+bash integrations/app-stores/android/capture_google_play_lab.sh ./evidence/google-play-run-01 --upload
+```
+
+A physical-device repeat test is still required before general availability.
 
 ## Provider validation gate
 
