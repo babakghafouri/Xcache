@@ -94,14 +94,98 @@ CAN_ACTIVATE="$("$UTIL" canActivate 2>&1)" || {
   echo "Apple reports that Content Caching cannot be activated: $CAN_ACTIVATE" >&2
   exit 1
 }
-CAN_ACTIVATE_NORMALIZED="$(printf '%s' "$CAN_ACTIVATE" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
-case "$CAN_ACTIVATE_NORMALIZED" in
-  true|yes|1) ;;
+if ! printf '%s' "$CAN_ACTIVATE" | grep -Eiq '(^|[^[:alpha:]])(true|yes)([^[:alpha:]]|$)|^[[:space:]]*1[[:space:]]*
+echo "canActivate: $CAN_ACTIVATE"
+
+install -d -o root -g wheel -m 0700 "$BACKUP_DIR"
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+BACKUP_FILE="$BACKUP_DIR/com.apple.AssetCache.$STAMP.plist"
+[[ -f "$PLIST" ]] || {
+  echo "Apple Content Caching preferences do not exist yet. Enable the service once in System Settings, then rerun." >&2
+  exit 1
+}
+cp -p "$PLIST" "$BACKUP_FILE"
+chmod 0600 "$BACKUP_FILE"
+
+# These are documented Apple Content Caching keys. Keep personal iCloud
+# caching off on a shared ISP cache while allowing shared app/update content.
+sudo -u _assetcache /usr/bin/defaults write "$PLIST" AllowSharedCaching -bool true
+sudo -u _assetcache /usr/bin/defaults write "$PLIST" AllowPersonalCaching -bool false
+sudo -u _assetcache /usr/bin/defaults write "$PLIST" CacheLimit -int "$CACHE_LIMIT_BYTES"
+
+"$UTIL" reloadSettings
+"$UTIL" activate
+
+sleep 2
+ACTIVATED="$("$UTIL" isActivated 2>&1)" || {
+  echo "Could not verify activation. Roll back with:" >&2
+  echo "  sudo bash $0 --rollback $BACKUP_FILE" >&2
+  exit 1
+}
+if ! printf '%s' "$ACTIVATED" | grep -Eiq '(^|[^[:alpha:]])(true|yes|activated)([^[:alpha:]]|$)|^[[:space:]]*1[[:space:]]*
+
+echo "Apple Content Caching is active."
+echo "Backup: $BACKUP_FILE"
+echo "Verify in Activity Monitor > Cache and with the XCache read-only collector."
+"$UTIL" status
+; then
+  echo "Apple reports Content Caching cannot be activated: $CAN_ACTIVATE" >&2
+  exit 1
+fi
+echo "canActivate: $CAN_ACTIVATE"
+
+install -d -o root -g wheel -m 0700 "$BACKUP_DIR"
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+BACKUP_FILE="$BACKUP_DIR/com.apple.AssetCache.$STAMP.plist"
+[[ -f "$PLIST" ]] || {
+  echo "Apple Content Caching preferences do not exist yet. Enable the service once in System Settings, then rerun." >&2
+  exit 1
+}
+cp -p "$PLIST" "$BACKUP_FILE"
+chmod 0600 "$BACKUP_FILE"
+
+# These are documented Apple Content Caching keys. Keep personal iCloud
+# caching off on a shared ISP cache while allowing shared app/update content.
+sudo -u _assetcache /usr/bin/defaults write "$PLIST" AllowSharedCaching -bool true
+sudo -u _assetcache /usr/bin/defaults write "$PLIST" AllowPersonalCaching -bool false
+sudo -u _assetcache /usr/bin/defaults write "$PLIST" CacheLimit -int "$CACHE_LIMIT_BYTES"
+
+"$UTIL" reloadSettings
+"$UTIL" activate
+
+sleep 2
+ACTIVATED="$("$UTIL" isActivated 2>&1)" || {
+  echo "Could not verify activation. Roll back with:" >&2
+  echo "  sudo bash $0 --rollback $BACKUP_FILE" >&2
+  exit 1
+}
+case "$(printf '%s' "$ACTIVATED" | tr '[:upper:]' '[:lower:]')" in
+  true|yes|1|activated|"is activated") ;;
   *)
-    echo "Apple reports Content Caching cannot be activated: $CAN_ACTIVATE" >&2
+    echo "Apple Content Caching did not report an active state: $ACTIVATED" >&2
+    echo "Rollback: sudo bash $0 --rollback $BACKUP_FILE" >&2
     exit 1
     ;;
 esac
+
+echo "Apple Content Caching is active."
+echo "Backup: $BACKUP_FILE"
+echo "Verify in Activity Monitor > Cache and with the XCache read-only collector."
+"$UTIL" status
+; then
+  echo "Apple Content Caching did not report an active state: $ACTIVATED" >&2
+  echo "Rollback: sudo bash $0 --rollback $BACKUP_FILE" >&2
+  exit 1
+fi
+
+echo "Apple Content Caching is active."
+echo "Backup: $BACKUP_FILE"
+echo "Verify in Activity Monitor > Cache and with the XCache read-only collector."
+"$UTIL" status
+; then
+  echo "Apple reports Content Caching cannot be activated: $CAN_ACTIVATE" >&2
+  exit 1
+fi
 echo "canActivate: $CAN_ACTIVATE"
 
 install -d -o root -g wheel -m 0700 "$BACKUP_DIR"
