@@ -34,6 +34,7 @@ jobs:
       - name: App Store collector syntax
         run: |
           python3 -m py_compile integrations/app-stores/apple/collect_macos_content_cache.py
+          python3 -m unittest discover -s tests/app_store -v
           bash -n integrations/app-stores/android/capture_google_play_lab.sh
           bash -n integrations/app-stores/apple/configure_macos_content_cache.sh
           bash -n integrations/app-stores/microsoft/collect_mcc_isp_health.sh
