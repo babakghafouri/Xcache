@@ -105,10 +105,9 @@ def merge_catalog(default_catalog: dict, xcc_domains, custom_domains, cache_targ
             zones[domain] = "redirect"
         if domain not in orphan_records:
             records.setdefault(domain, [])
-        if domain not in orphan_records and not records[domain]:
-            records[domain] = [f"{domain}. A {target}"]
-        elif domain not in orphan_records:
+        if not records[domain]:
             # The address is supplied at render time; do not retain a stale source IP.
+            # Orphan local-data records remain records without acquiring a local-zone.
             records[domain] = [f"{domain}. A {target}"]
 
     return {
