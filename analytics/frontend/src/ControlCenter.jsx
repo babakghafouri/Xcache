@@ -21,9 +21,12 @@ function pretty(value){
   return JSON.stringify(value,null,2);
 }
 function ResourceCard({item,value,error,loading}){
-  const available=value!==undefined&&value!==null;
+  const received=value!==undefined&&value!==null;
+  const explicitlyUnavailable=received&&typeof value==='object'&&value.available===false;
+  const explicitlyAvailable=received&&typeof value==='object'&&value.available===true;
+  const state=error?['unknown','ERROR']:!received?['unknown','NO DATA']:explicitlyUnavailable?['unknown','UNAVAILABLE']:explicitlyAvailable?['ok','LIVE']:['unknown','DATA'];
   return <section className="md-card xcc-control-card">
-    <header className="md-card-header"><div><h2 className="card-title">{item.title}</h2><p className="xcc-control-sub">{item.description}</p></div><span className={'xcc-control-state '+(error?'unknown':available?'ok':'unknown')}>{error?'ERROR':available?'LIVE':'NO DATA'}</span></header>
+    <header className="md-card-header"><div><h2 className="card-title">{item.title}</h2><p className="xcc-control-sub">{item.description}</p></div><span className={'xcc-control-state '+state[0]}>{state[1]}</span></header>
     <div className="md-card-body">
       {loading&&!available?<p className="dash-note">Loading…</p>:error?<p className="dash-note" role="status">{error}</p>:<pre className="xcc-control-json">{pretty(value)}</pre>}
     </div>
@@ -46,7 +49,7 @@ export function ControlCenter(){
     <section className="md-card xcc-control-hero">
       <header className="md-card-header"><div><span className="xcc-eyebrow">XCC / LOCAL CONTROL PLANE</span><h1 className="card-title">XCache Control Center</h1><p className="xcc-control-sub">Built on this XCache instance’s own telemetry and health APIs. No external Manager service is required.</p></div><button type="button" onClick={()=>setRefresh(v=>v+1)} disabled={loading}>↻ Refresh</button></header>
       <div className="md-card-body">
-        <div className="xcc-control-connection"><span className={'xcc-control-dot '+(!loading?'connected':'')}/><strong>{loading?'Refreshing local telemetry…':'Local XCache API responding'}</strong><span className="xcc-control-mode">LOCAL API</span></div>
+        <div className="xcc-control-connection"><span className={'xcc-control-dot '+(!loading&&Object.keys(data).length>0?'connected':'')}/><strong>{loading?'Refreshing local telemetry…':Object.keys(data).length>0?'Local XCache API responding':'Local XCache API unavailable'}</strong><span className="xcc-control-mode">LOCAL API</span></div>
         <p className="xcc-control-warning">This view reports only data the current collectors and probes actually provide. It does not yet manage cache objects, prefill jobs, DNS, or remote nodes. Analytics storage capacity is not the LANCache cache-volume capacity.</p>
       </div>
     </section>

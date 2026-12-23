@@ -237,6 +237,13 @@ try {
  assert.deepEqual(fallbackErrors,[]);
  await fallbackPage.close();
 
+ // Control Center must distinguish an API response from an available measurement.
+ await page.route(/\\/api\\/(resources|network|storage-io|cache-capacity|storage-capacity|collector|alerts)(?:\\?|$)/,route=>route.fulfill({json:{available:false,error:'probe unavailable'}}));
+ await go('Control Center');
+ await page.getByRole('heading',{name:'XCache Control Center',exact:true}).waitFor();
+ await page.getByText('Local XCache API responding',{exact:true}).waitFor();
+ assert.equal(await page.locator('.xcc-control-state').filter({hasText:'UNAVAILABLE'}).count(),7,'unavailable probes must never be labelled LIVE');
+ assert.equal(await page.locator('.xcc-control-state').filter({hasText:'LIVE'}).count(),0,'no unavailable probe may render a LIVE state');
  assert.deepEqual(errors,[]);
  console.log('PASS: Chromium dashboard, Apps Usage, 30-day PDF-ready report, clients, geography, live WebSocket, REST telemetry fallback, search, categories, sessions, theme, mobile and navigation.');
 }finally{await browser.close()}
