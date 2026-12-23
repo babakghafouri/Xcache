@@ -5,6 +5,7 @@ on:
     branches:
       - feature/isp-monolithic-single-node
       - feature/isp-storage-engine-v1
+      - feature/app-store-cache-integration
   pull_request:
     branches:
       - main
