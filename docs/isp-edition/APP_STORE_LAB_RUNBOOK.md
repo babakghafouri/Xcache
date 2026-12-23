@@ -8,12 +8,17 @@ single successful download.
 
 - The Rust agent exposes authenticated `GET /api/v1/integrations/app-stores`.
 - The Control Center displays provider capability and readiness cards.
-- The API intentionally reports `cache_enabled=false`, `validation=not_run`, and
-  zero measured WAN savings for every provider until a real validation pipeline exists.
+- The API intentionally reports `cache_enabled=false` and `validation=not_run`
+  until controlled provider-specific repeat-download evidence is accepted. Unmeasured
+  WAN savings remain null / not measured, never fabricated as zero.
 - TLS interception, client CA installation, and App Store DNS rewrites remain disabled.
-- Apple requires a separate macOS Content Caching host. Microsoft requires a supported
-  Windows Delivery Optimization deployment. Google Play and other Android stores are
-  validation-only.
+- Apple requires a separate macOS Content Caching host; XCache now provides an
+  opt-in bootstrap and a read-only native Metrics.db collector.
+- Microsoft ISP caching requires Microsoft's Connected Cache for ISPs preview on a
+  separate Ubuntu 24.04 host provisioned through Azure. XCache provides a health
+  collector but does not issue Microsoft registration credentials.
+- Google Play and other Android stores remain validation-only; no generic HTTPS cache
+  or TLS interception is enabled.
 
 ## Lab strategy without buying devices
 
@@ -32,11 +37,15 @@ integration has been implemented and verified. Reachability alone is not a cache
 
 Suggested physical test:
 1. Use a Mac on the same LAN/VLAN as the test Apple client.
-2. Enable Content Caching using macOS Sharing settings.
+2. Enable Content Caching once in macOS Sharing settings, then run the XCache
+   opt-in bootstrap on the Mac with a chosen cache limit:
+   `sudo bash configure_macos_content_cache.sh --cache-limit-gb 500 --activate`.
+   The script preserves the prior plist and has a rollback command.
 3. Ensure the network permits Apple content-cache discovery and required service
    traffic according to Apple's current deployment documentation.
 4. Download the same eligible update/package from two supported test clients.
-5. Compare the Mac's cache-served data counters before and after the second download.
+5. Run `collect_macos_content_cache.py --window-minutes 10` before and after the
+   repeat download. Compare Apple's native `bytes_from_cache_to_client` counters.
 6. Record package identity, client OS versions, timestamps, WAN bytes, and cache-served
    bytes. Do not collect Apple IDs or user credentials.
 
@@ -63,16 +72,29 @@ Emulator limitations: emulator behavior can differ from carrier networks, OEM bu
 Play Protect state, hardware-backed attestation, and production rollout cohorts.
 Repeat the acceptance test on at least one physical device before general availability.
 
-### C. Microsoft Store
+### C. Microsoft Store — ISP Connected Cache
 
-Use a Windows 10/11 test client and a supported Delivery Optimization configuration.
-Where a Windows Connected Cache deployment is required, use the appropriate supported
-Windows/Edge/enterprise infrastructure rather than pretending Debian LANCache is a
-native Delivery Optimization server.
+For ISP-scale Microsoft Store app caching, use Microsoft Connected Cache for ISPs
+(preview), not the Windows client's monthly Delivery Optimization counters as a proxy
+for server-side cache hits.
 
-Verify peer/cache delivery using Windows' supported Delivery Optimization status and
-diagnostic counters. XCache may monitor a documented external agent in a later stage;
-the current API does not claim that this integration is installed.
+1. Complete Microsoft's MCC for ISPs onboarding and create a cache node in Azure.
+2. Use a separate Ubuntu 24.04 LTS server/VM; Debian 13 XCache is not the supported
+   MCC host OS.
+3. Attach and mount the cache storage before provisioning.
+4. Configure the node's public IPv4 address, egress ceiling, storage folders and client
+   routing CIDRs or BGP in the Azure portal.
+5. Download and run the unique provisioning package/command from Azure. Do not copy
+   registration keys into this repository or logs.
+6. Verify the MCC module with `sudo iotedge list`, check the Azure node health, and
+   run XCache's `collect_mcc_isp_health.sh --host <CACHE_NODE_IP>`.
+7. Use a Windows 10/11 client with supported Delivery Optimization cloud discovery.
+   Download an eligible Microsoft Store app/update, then repeat from a second client.
+8. Confirm the request is served by MCC using Azure MCC monitoring and the client's
+   supported diagnostics. The `/mscomtest/wuidt.gif` check proves the MCC test endpoint
+   is reachable, not that a Store package was served from cache.
+9. Record cache-served bytes and WAN bytes from MCC/portal evidence. Keep the provider
+   disabled if only health is known but actual Store payload savings are not proven.
 
 ## Acceptance record
 
@@ -101,4 +123,5 @@ A provider can move to `cache_enabled=true` only when all are true:
 6. A regression test proves unknown endpoints remain pass-through.
 7. A rollback switch disables the adapter without changing existing LANCache behavior.
 
-Until then the runtime must report cache disabled and measured WAN savings as zero.
+Until then the runtime must report cache disabled and measured WAN savings as
+not measured (null), not as an invented zero.
