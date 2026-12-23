@@ -25,15 +25,21 @@ Implemented:
 - Authenticated capability API: `GET /api/v1/integrations/app-stores` and telemetry ingestion via `POST /api/v1/integrations/app-stores/telemetry`.
 - Runtime readiness labels and next-step guidance; all providers remain
   `cache_enabled=false` and `validation=not_run` until real provider tests pass. WAN savings remain `null` / `not_measured` until measured counters are available.
-- Control Center cards showing provider readiness, validation state and measured
-  WAN savings (shown as not measured until a real counter is connected; unavailable metrics are not represented as zero).
+- Control Center cards showing provider readiness, telemetry scope, native platform
+  counters and validation state; WAN savings remain not measured until a controlled
+  payload acceptance test proves them.
+- Opt-in macOS bootstrap for Apple's native Content Caching service, with rollback.
+- Read-only Apple Metrics.db collector for cache-served and origin-served client bytes.
+- Microsoft Connected Cache for ISPs health collector for an Azure-provisioned MCC node.
 - Lab and acceptance procedure in `APP_STORE_LAB_RUNBOOK.md`.
 
 Not yet implemented:
-- Native Apple Content Cache discovery/health protocol and proof of served payload bytes.
-- Continuous Windows Delivery Optimization management/monitoring agent.
-- Android payload attribution and payload cache-hit proof.
-- Provider-specific cache adapters and measured savings pipeline.
+- Automated Apple cache host discovery/remote lifecycle management and per-test
+  package attribution; current Apple metrics are host-wide.
+- Automated MCC Azure provisioning and portal metrics ingestion; provisioning remains
+  an explicit Microsoft portal operation and the current collector reports node health.
+- Google Play payload attribution and a supported server-side cache path.
+- Final provider-specific repeat-download acceptance and measured savings pipeline.
 
 CI validates Rust formatting, compilation, Clippy, unit tests and Debian 13
 compatibility. CI success does not count as provider payload-cache validation.
@@ -42,9 +48,9 @@ compatibility. CI success does not count as provider payload-cache validation.
 
 | Provider | Supported integration path | Debian XCache node | LANCache transparent payload cache |
 | --- | --- | --- | --- |
-| Apple App Store / Mac App Store | Apple Content Caching on macOS; XCache can guide discovery and monitor reachability | Cannot host Apple's service | Do not DNS-redirect HTTPS payloads |
-| Microsoft Store | Windows Delivery Optimization policies / peer cache | Cannot act as a native DO cache host | Do not DNS-redirect HTTPS payloads |
-| Google Play | Provider-approved peer delivery or a separately validated CDN cache | Not validated | Disabled until repeat-download proof |
+| Apple App Store / Mac App Store | Native Apple Content Caching service on a separate macOS host; XCache bootstrap + Metrics.db collector | Debian 13 cannot host Apple's service | Apple native cache handles supported payloads; no DNS redirect |
+| Microsoft Store | Microsoft Connected Cache for ISPs (preview) + Delivery Optimization clients | Separate Ubuntu 24.04 MCC node required | Official MCC cache path; Azure provisioning and payload acceptance required |
+| Google Play | No generic ISP cache path validated without provider support | Not validated | Pass-through; no DNS rewrite or TLS interception |
 | Other Android stores | Per-provider adapter after CDN and integrity validation | Not validated | Disabled until repeat-download proof |
 
 ## Non-negotiable safety rules
@@ -80,7 +86,7 @@ compatibility. CI success does not count as provider payload-cache validation.
 
 ### Stage 3 — supported platform adapters
 
-- Apple: detect/document an external macOS Content Cache; validate locator reachability
+- Apple: provision and monitor an external macOS Content Cache; validate native served-byte metrics.tor reachability
   and DNS TXT prerequisites. Do not attempt to install Apple's service on Debian.
 - Microsoft: provide exportable Windows Delivery Optimization policy guidance and
   report peer-cache configuration where a Windows management agent is available.
