@@ -214,8 +214,14 @@ def main():
         if not args.api.startswith("https://"):
             raise SystemExit("XCACHE_API_BASE must be an HTTPS URL.")
         token = os.environ.get("XCACHE_API_TOKEN", "")
+        token_file = os.environ.get("XCACHE_API_TOKEN_FILE", "")
+        if not token and token_file:
+            try:
+                token = pathlib.Path(token_file).read_text(encoding="utf-8").strip()
+            except OSError as exc:
+                raise SystemExit("Unable to read XCACHE_API_TOKEN_FILE: " + str(exc))
         if not token:
-            raise SystemExit("XCACHE_API_TOKEN is required.")
+            raise SystemExit("XCACHE_API_TOKEN or XCACHE_API_TOKEN_FILE is required.")
         payload = {
             key: report[key]
             for key in ("provider_id", "agent_id", "observed_at", "metrics")
