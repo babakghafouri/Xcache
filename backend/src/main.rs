@@ -175,6 +175,10 @@ fn app_store_metric_allowed(provider: &str, key: &str) -> bool {
                 | "cache_size_bytes"
                 | "files_in_cache"
         ),
+        "google-play" => matches!(
+            key,
+            "play_store_present" | "google_services_present" | "android_emulator"
+        ),
         _ => false,
     }
 }
@@ -621,10 +625,9 @@ mod tests {
             "microsoft-store",
             "cache_activated"
         ));
-        assert!(!app_store_metric_allowed(
-            "google-play",
-            "download_http_bytes"
-        ));
+        assert!(app_store_metric_allowed("google-play", "play_store_present"));
+        assert!(app_store_metric_allowed("google-play", "android_emulator"));
+        assert!(!app_store_metric_allowed("google-play", "download_http_bytes"));
         assert!(!app_store_metric_allowed(
             "microsoft-store",
             "arbitrary_field"
