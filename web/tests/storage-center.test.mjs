@@ -4,7 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 const html = await readFile(new URL('../storage-center.html', import.meta.url), 'utf8');
-const script = html.match(/<script>([\\s\\S]*?)<\\/script>/)?.[1];
+const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
 assert.ok(script, 'storage center inline script must exist');
 
 class Element {
@@ -49,10 +49,12 @@ test('failed current refresh clears every previously displayed metric and status
   })) h.get(id).textContent = value;
   h.get('usagebar').style.width = '88%';
   await h.refresh();
-  for (const id of ['capacity', 'used', 'free', 'dns', 'dnsdetail', 'agentbadge', 'dnsbadge']) {
-    assert.equal(h.get(id).textContent, 'Unknown'.includes(id) ? 'Unknown' : ({
-      dnsdetail: 'Status unavailable', agentbadge: 'Unknown', dnsbadge: 'Unknown'
-    }[id] ?? 'Unknown'), id + ' must not retain stale data');
+  const expected = {
+    capacity: 'Unknown', used: 'Unknown', free: 'Unknown', dns: 'Unknown',
+    dnsdetail: 'Status unavailable', agentbadge: 'Unknown', dnsbadge: 'Unknown'
+  };
+  for (const [id, value] of Object.entries(expected)) {
+    assert.equal(h.get(id).textContent, value, id + ' must not retain stale data');
   }
   assert.equal(h.get('usagebar').style.width, '0%');
   assert.match(h.get('message').textContent, /metrics have been cleared/);
