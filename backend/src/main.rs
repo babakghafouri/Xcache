@@ -2,7 +2,7 @@ use axum::{
     extract::State,
     http::{header, HeaderMap, StatusCode},
     response::Html,
-    routing::{get, post},
+    routing::get,
     Json, Router,
 };
 use serde::Serialize;
