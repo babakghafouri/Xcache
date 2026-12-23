@@ -319,7 +319,10 @@ async fn main() {
         .route("/api/v1/storage/devices", get(storage_devices))
         .route("/api/v1/storage/summary", get(storage_summary))
         .route("/api/v1/dns/unbound", get(unbound_status))
-        .route("/api/v1/integrations/app-stores", get(app_store_integrations))
+        .route(
+            "/api/v1/integrations/app-stores",
+            get(app_store_integrations),
+        )
         .with_state(state);
 
     let address = env::var("XCACHE_BIND").unwrap_or_else(|_| "127.0.0.1:8787".to_string());
@@ -374,7 +377,10 @@ mod tests {
         assert!(ids.contains(&"third-party-android-stores"));
         assert_eq!(registry["policy"]["transparent_tls_interception"], false);
         assert_eq!(registry["policy"]["inject_custom_ca"], false);
-        assert_eq!(registry["policy"]["dns_redirect_https_payloads_to_lancache"], false);
+        assert_eq!(
+            registry["policy"]["dns_redirect_https_payloads_to_lancache"],
+            false
+        );
     }
 
     #[test]
