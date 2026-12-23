@@ -24,9 +24,9 @@ Implemented:
 - Machine-readable provider registry for Apple, Microsoft, Google Play and other Android stores.
 - Authenticated read-only API: `GET /api/v1/integrations/app-stores`.
 - Runtime readiness labels and next-step guidance; all providers remain
-  `cache_enabled=false` and `validation=not_run` until real provider tests pass.
+  `cache_enabled=false` and `validation=not_run` until real provider tests pass. WAN savings remain `null` / `not_measured` until measured counters are available.
 - Control Center cards showing provider readiness, validation state and measured
-  WAN savings (currently zero, not estimated).
+  WAN savings (shown as not measured until a real counter is connected; unavailable metrics are not represented as zero).
 - Lab and acceptance procedure in `APP_STORE_LAB_RUNBOOK.md`.
 
 Not yet implemented:
