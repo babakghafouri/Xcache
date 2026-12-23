@@ -87,6 +87,12 @@ def read_metrics(minutes):
                 "The Apple metrics database schema is not recognized. "
                 "No cache-hit metrics were inferred."
             )
+        required_metrics = {"bytesfromcachetoclient", "bytesfromorigintoclient"}
+        if not required_metrics.issubset(columns):
+            raise RuntimeError(
+                "The Apple metrics database is missing required cache/origin byte fields. "
+                "No cache-hit ratio was inferred."
+            )
 
         date_column = columns["creationdate"].replace('"', '""')
         table_name = selected.replace('"', '""')
@@ -96,7 +102,7 @@ def read_metrics(minutes):
 
         now = dt.datetime.now(dt.timezone.utc).timestamp()
         cutoff = now - minutes * 60
-        totals = {value: 0 for value in FIELD_MAP.values()}
+        totals = {target: 0 for source, target in FIELD_MAP.items() if source in columns}
         row_count = 0
         newest = None
         for row in rows:
@@ -126,17 +132,19 @@ def read_metrics(minutes):
                 "Wait for another metrics interval; do not treat missing data as zero."
             )
 
-        served = (
-            totals["bytes_from_cache_to_client"]
-            + totals["bytes_from_origin_to_client"]
-            + totals["bytes_from_parent_to_client"]
-            + totals["bytes_from_peer_to_client"]
+        served = sum(
+            totals.get(key, 0)
+            for key in (
+                "bytes_from_cache_to_client",
+                "bytes_from_origin_to_client",
+                "bytes_from_parent_to_client",
+                "bytes_from_peer_to_client",
+            )
         )
         cached = totals["bytes_from_cache_to_client"]
         totals["bytes_served_to_client"] = served
-        totals["cache_hit_ratio_basis_points"] = (
-            round(cached * 10000 / served) if served else 0
-        )
+        if served > 0:
+            totals["cache_hit_ratio_basis_points"] = round(cached * 10000 / served)
         totals["metric_rows"] = row_count
         totals["window_seconds"] = minutes * 60
         return totals, newest
