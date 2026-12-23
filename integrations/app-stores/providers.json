@@ -12,31 +12,42 @@
     {
       "id": "apple-app-store",
       "name": "Apple App Store and Mac App Store",
-      "platforms": ["iOS", "iPadOS", "macOS", "tvOS", "watchOS"],
-      "integration": "apple-content-caching",
-      "host_runtime": "macOS",
+      "platforms": [
+        "iOS",
+        "iPadOS",
+        "macOS",
+        "tvOS",
+        "watchOS"
+      ],
+      "integration": "apple-content-caching-managed-external",
+      "host_runtime": "separate macOS host running Apple's native Content Caching service",
       "xcache_debian_hosted": false,
-      "payload_cache": "supported_by_apple_content_caching",
+      "payload_cache": "supported_by_apple_native_content_caching",
       "lancache_domain_redirect": "disabled",
       "client_discovery": "Apple content cache locator and DNS TXT configuration",
-      "notes": "A Debian-hosted XCache node cannot run Apple's macOS Content Caching service. Integrate with a customer-provided macOS content cache and expose discovery/health guidance."
+      "notes": "XCache Debian cannot host Apple's service. Use the opt-in macOS bootstrap and native Metrics.db collector. Apple cache registration region must match client Apple Account region; some content/regions are not eligible. No DNS rewrite or TLS interception."
     },
     {
       "id": "microsoft-store",
       "name": "Microsoft Store",
-      "platforms": ["Windows 10", "Windows 11"],
-      "integration": "windows-delivery-optimization",
-      "host_runtime": "Windows clients and/or Windows Delivery Optimization cache host",
+      "platforms": [
+        "Windows 10",
+        "Windows 11"
+      ],
+      "integration": "microsoft-connected-cache-for-isps-preview",
+      "host_runtime": "separate Ubuntu 24.04 LTS MCC node plus Windows Delivery Optimization clients",
       "xcache_debian_hosted": false,
-      "payload_cache": "peer_or_connected_cache_when_policy_and_content_allow",
+      "payload_cache": "supported_for_store_apps_and_updates_when_provisioned_by_microsoft",
       "lancache_domain_redirect": "disabled",
-      "client_discovery": "Delivery Optimization group and download mode policy",
-      "notes": "Use Microsoft's supported peer/cache mechanisms. Do not claim XCache's Linux LANCache proxy can cache Store HTTPS payloads."
+      "client_discovery": "Microsoft Azure Connected Cache portal with manual client CIDR or BGP routing; Delivery Optimization cloud discovery",
+      "notes": "Use Microsoft's official MCC for ISPs preview. Provisioning is performed in Azure portal with a per-node registration package. MCC host is Ubuntu 24.04 LTS, not Debian 13. XCache collector reports module and documented test-endpoint health; Windows DO counters remain device-wide."
     },
     {
       "id": "google-play",
       "name": "Google Play Store",
-      "platforms": ["Android"],
+      "platforms": [
+        "Android"
+      ],
       "integration": "android-peer-delivery-or-approved-cdn-cache",
       "host_runtime": "Android clients or separately supported cache appliance",
       "xcache_debian_hosted": "not_yet_validated",
@@ -48,7 +59,9 @@
     {
       "id": "third-party-android-stores",
       "name": "Other Android app stores",
-      "platforms": ["Android"],
+      "platforms": [
+        "Android"
+      ],
       "integration": "provider_adapter",
       "host_runtime": "provider_specific",
       "xcache_debian_hosted": "not_yet_validated",
