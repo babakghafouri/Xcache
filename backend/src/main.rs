@@ -364,10 +364,10 @@ async fn app_store_integrations(
             provider["validation"] = Value::String("not_run".to_string());
             let telemetry_scope = match id.as_str() {
                 "apple-app-store" => {
-                    "macOS Content Caching service state; not App Store-only usage."
+                    "Apple native cache-served bytes are host-wide; correlate controlled App Store test windows."
                 }
                 "microsoft-store" => {
-                    "Device-wide Delivery Optimization counters; not Microsoft Store-only usage."
+                    "MCC module/test endpoint health plus device-wide DO counters; DO counters are not Store-specific."
                 }
                 "google-play" => "Lab device presence only; no download or cache-hit metrics.",
                 _ => "No provider telemetry collector is available.",
