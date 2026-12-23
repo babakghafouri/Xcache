@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::{env, fs, process::Command, sync::Arc};
 use subtle::ConstantTimeEq;
-use tokio::net::TcpListener;
+use tokio::{net::TcpListener, sync::Mutex};
 
 const APP_STORE_PROVIDER_REGISTRY: &str =
     include_str!("../../integrations/app-stores/providers.json");
@@ -19,6 +19,7 @@ struct AppState {
     token_file: String,
     cache_path: String,
     app_store_telemetry_file: String,
+    app_store_telemetry_lock: Arc<Mutex<()>>,
 }
 
 #[derive(Serialize)]
@@ -257,6 +258,7 @@ async fn app_store_telemetry_ingest(
         ));
     }
 
+    let _telemetry_guard = state.app_store_telemetry_lock.lock().await;
     let mut telemetry = read_app_store_telemetry(&state.app_store_telemetry_file)
         .map_err(|_| internal_error("unable to read telemetry store"))?;
     telemetry[provider] = serde_json::json!({
@@ -509,6 +511,7 @@ async fn main() {
             .unwrap_or_else(|_| "/srv/xcache/cache".to_string()),
         app_store_telemetry_file: env::var("XCACHE_APP_STORE_TELEMETRY_FILE")
             .unwrap_or_else(|_| "/var/lib/xcache/app-store-telemetry.json".to_string()),
+        app_store_telemetry_lock: Arc::new(Mutex::new(())),
     });
 
     let app = Router::new()
@@ -556,6 +559,7 @@ mod tests {
                 token_file: path.to_string_lossy().into_owned(),
                 cache_path: "/srv/xcache/cache".to_string(),
                 app_store_telemetry_file: "/tmp/xcache-app-store-telemetry-test.json".to_string(),
+                app_store_telemetry_lock: Arc::new(Mutex::new(())),
             },
             path,
         )
