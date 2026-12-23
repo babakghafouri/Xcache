@@ -30,6 +30,8 @@ jobs:
         run: cargo test --manifest-path backend/Cargo.toml
       - name: Shell syntax
         run: bash -n installer/install-debian13.sh
+      - name: Web storage regression tests
+        run: node --test web/tests/*.test.mjs
 
   debian-13-compatibility:
     runs-on: ubuntu-latest
