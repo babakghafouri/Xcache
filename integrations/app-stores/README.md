@@ -85,8 +85,9 @@ $env:XCACHE_API_TOKEN = '...'
 ```
 
 The collector uses `Get-DeliveryOptimizationPerfSnapThisMonth` and uploads only the
-allowlisted counters that exist on the host. Microsoft documents monthly LAN, HTTP and
-Internet byte counters; these are native DO counters, not proof of XCache LANCache hits.
+allowlisted counters that exist on the host. These counters are device-wide Delivery
+Optimization totals and can include Windows Update and other DO-managed content; they
+are not specific to Microsoft Store. They are not proof of XCache LANCache hits.
 
 ## Google Play / Android Emulator
 
