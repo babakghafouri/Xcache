@@ -11,6 +11,9 @@ use std::{env, fs, process::Command, sync::Arc};
 use subtle::ConstantTimeEq;
 use tokio::net::TcpListener;
 
+const APP_STORE_PROVIDER_REGISTRY: &str =
+    include_str!("../../integrations/app-stores/providers.json");
+
 #[derive(Clone)]
 struct AppState {
     token_file: String,
@@ -111,6 +114,23 @@ async fn health() -> Json<Value> {
         "service": "xcache-agent",
         "version": env!("CARGO_PKG_VERSION")
     }))
+}
+
+fn app_store_provider_registry() -> Result<Value, serde_json::Error> {
+    serde_json::from_str(APP_STORE_PROVIDER_REGISTRY)
+}
+
+async fn app_store_integrations(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<ApiError>)> {
+    if !authorized(&headers, &state) {
+        return Err(unauthorized());
+    }
+
+    app_store_provider_registry()
+        .map(Json)
+        .map_err(|_| internal_error("app store provider registry is invalid"))
 }
 
 async fn index() -> Html<&'static str> {
@@ -299,6 +319,7 @@ async fn main() {
         .route("/api/v1/storage/devices", get(storage_devices))
         .route("/api/v1/storage/summary", get(storage_summary))
         .route("/api/v1/dns/unbound", get(unbound_status))
+        .route("/api/v1/integrations/app-stores", get(app_store_integrations))
         .with_state(state);
 
     let address = env::var("XCACHE_BIND").unwrap_or_else(|_| "127.0.0.1:8787".to_string());
@@ -336,6 +357,24 @@ mod tests {
             },
             path,
         )
+    }
+
+    #[test]
+    fn app_store_registry_has_all_provider_families_and_safe_defaults() {
+        let registry = app_store_provider_registry().expect("valid provider registry");
+        let providers = registry["providers"].as_array().expect("providers array");
+        let ids = providers
+            .iter()
+            .filter_map(|provider| provider["id"].as_str())
+            .collect::<Vec<_>>();
+
+        assert!(ids.contains(&"apple-app-store"));
+        assert!(ids.contains(&"microsoft-store"));
+        assert!(ids.contains(&"google-play"));
+        assert!(ids.contains(&"third-party-android-stores"));
+        assert_eq!(registry["policy"]["transparent_tls_interception"], false);
+        assert_eq!(registry["policy"]["inject_custom_ca"], false);
+        assert_eq!(registry["policy"]["dns_redirect_https_payloads_to_lancache"], false);
     }
 
     #[test]
