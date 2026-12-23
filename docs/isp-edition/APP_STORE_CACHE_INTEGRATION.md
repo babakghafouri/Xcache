@@ -18,6 +18,26 @@ Optimization. The repository also contains the LANCache Manager, which reads the
 LANCache domain list; that list must not be polluted with domains whose payloads
 cannot safely be served by the configured cache.
 
+## Implementation status (current branch)
+
+Implemented:
+- Machine-readable provider registry for Apple, Microsoft, Google Play and other Android stores.
+- Authenticated read-only API: `GET /api/v1/integrations/app-stores`.
+- Runtime readiness labels and next-step guidance; all providers remain
+  `cache_enabled=false` and `validation=not_run` until real provider tests pass.
+- Control Center cards showing provider readiness, validation state and measured
+  WAN savings (currently zero, not estimated).
+- Lab and acceptance procedure in `APP_STORE_LAB_RUNBOOK.md`.
+
+Not yet implemented:
+- Native Apple Content Cache discovery/health protocol.
+- Windows Delivery Optimization management agent.
+- Passive Android test traffic collector and payload cache-hit proof.
+- Provider-specific cache adapters and measured savings pipeline.
+
+CI validates Rust formatting, compilation, Clippy, unit tests and Debian 13
+compatibility. CI success does not count as provider payload-cache validation.
+
 ## Provider feasibility
 
 | Provider | Supported integration path | Debian XCache node | LANCache transparent payload cache |
