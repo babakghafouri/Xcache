@@ -120,6 +120,36 @@ fn app_store_provider_registry() -> Result<Value, serde_json::Error> {
     serde_json::from_str(APP_STORE_PROVIDER_REGISTRY)
 }
 
+fn app_store_readiness(provider_id: &str) -> (&'static str, &'static str, bool) {
+    match provider_id {
+        "apple-app-store" => (
+            "external_host_required",
+            "Connect an Apple Content Caching service running on macOS.",
+            false,
+        ),
+        "microsoft-store" => (
+            "external_host_required",
+            "Configure a Windows Delivery Optimization deployment or supported cache host.",
+            false,
+        ),
+        "google-play" => (
+            "validation_required",
+            "Run controlled repeat-download tests from a Google Play-enabled Android environment.",
+            false,
+        ),
+        "third-party-android-stores" => (
+            "provider_validation_required",
+            "Add and validate each store adapter independently before enabling payload caching.",
+            false,
+        ),
+        _ => (
+            "unsupported",
+            "No supported integration adapter is registered.",
+            false,
+        ),
+    }
+}
+
 async fn app_store_integrations(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -128,9 +158,26 @@ async fn app_store_integrations(
         return Err(unauthorized());
     }
 
-    app_store_provider_registry()
-        .map(Json)
-        .map_err(|_| internal_error("app store provider registry is invalid"))
+    let mut registry = app_store_provider_registry()
+        .map_err(|_| internal_error("app store provider registry is invalid"))?;
+    if let Some(providers) = registry["providers"].as_array_mut() {
+        for provider in providers {
+            let id = provider["id"].as_str().unwrap_or_default();
+            let (status, next_action, cache_enabled) = app_store_readiness(id);
+            provider["runtime_status"] = Value::String(status.to_string());
+            provider["next_action"] = Value::String(next_action.to_string());
+            provider["cache_enabled"] = Value::Bool(cache_enabled);
+            provider["measured_wan_bytes_saved"] = Value::from(0);
+            provider["validation"] = Value::String("not_run".to_string());
+        }
+    }
+    registry["runtime"] = serde_json::json!({
+        "host_os": "linux",
+        "payload_cache_activation": "disabled_until_provider_validation",
+        "tls_interception": false,
+        "dns_redirects_modified": false
+    });
+    Ok(Json(registry))
 }
 
 async fn index() -> Html<&'static str> {
