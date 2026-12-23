@@ -25,6 +25,7 @@ getent group xcache >/dev/null || groupadd --system xcache
 id xcache >/dev/null 2>&1 || useradd --system --gid xcache --home-dir "$APP" --shell /usr/sbin/nologin xcache
 install -d -o root -g xcache -m 0750 "$APP" "$BIN"
 install -d -o root -g root -m 0755 "$CONF" /srv/xcache/cache
+install -d -o xcache -g xcache -m 0750 /var/lib/xcache
 install -d -o root -g xcache -m 0750 "$APP/web"
 
 echo "[3/7] Building Rust control plane"
@@ -62,6 +63,9 @@ Group=xcache
 Environment=XCACHE_BIND=127.0.0.1:8787
 Environment=XCACHE_API_TOKEN_FILE=$CONF/agent.token
 Environment=XCACHE_CACHE_PATH=/srv/xcache/cache
+Environment=XCACHE_APP_STORE_TELEMETRY_FILE=/var/lib/xcache/app-store-telemetry.json
+StateDirectory=xcache
+StateDirectoryMode=0750
 ExecStart=$BIN/xcache-agent
 Restart=on-failure
 RestartSec=3
