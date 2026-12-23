@@ -41,7 +41,7 @@ $report = [ordered]@{
     metrics = $metrics
     raw_snapshot = $snapshot
     payload_cache_enabled_in_xcache = $false
-    note = "Delivery Optimization peer/cache counters are native Windows metrics; they do not prove XCache LANCache served a Microsoft Store payload."
+    note = "Delivery Optimization counters are device-wide Windows metrics and may include Windows Update and other DO-managed content; they are not Microsoft Store-specific and do not prove XCache LANCache served a Store payload."
 }
 $json = $report | ConvertTo-Json -Depth 8
 $json | Set-Content -Path $Output -Encoding UTF8
