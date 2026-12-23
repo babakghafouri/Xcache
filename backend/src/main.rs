@@ -174,7 +174,19 @@ fn app_store_metric_allowed(provider: &str, key: &str) -> bool {
     match provider {
         "apple-app-store" => matches!(
             key,
-            "cache_activated" | "cache_used_bytes" | "cache_limit_bytes"
+            "cache_activated"
+                | "cache_used_bytes"
+                | "cache_limit_bytes"
+                | "bytes_from_cache_to_client"
+                | "bytes_from_origin_to_client"
+                | "bytes_from_parent_to_client"
+                | "bytes_from_peer_to_client"
+                | "bytes_purged_total"
+                | "requests_rejected_for_no_space"
+                | "bytes_served_to_client"
+                | "cache_hit_ratio_basis_points"
+                | "metric_rows"
+                | "window_seconds"
         ),
         "microsoft-store" => matches!(
             key,
@@ -184,6 +196,8 @@ fn app_store_metric_allowed(provider: &str, key: &str) -> bool {
                 | "upload_lan_bytes"
                 | "cache_size_bytes"
                 | "files_in_cache"
+                | "mcc_module_running"
+                | "mcc_test_asset_http_ok"
         ),
         "google-play" => matches!(
             key,
@@ -636,6 +650,14 @@ mod tests {
             "apple-app-store",
             "cache_used_bytes"
         ));
+        assert!(app_store_metric_allowed(
+            "apple-app-store",
+            "bytes_from_cache_to_client"
+        ));
+        assert!(app_store_metric_allowed(
+            "apple-app-store",
+            "cache_hit_ratio_basis_points"
+        ));
         assert!(!app_store_metric_allowed(
             "apple-app-store",
             "download_lan_bytes"
@@ -647,6 +669,14 @@ mod tests {
         assert!(app_store_metric_allowed(
             "microsoft-store",
             "download_http_bytes"
+        ));
+        assert!(app_store_metric_allowed(
+            "microsoft-store",
+            "mcc_module_running"
+        ));
+        assert!(app_store_metric_allowed(
+            "microsoft-store",
+            "mcc_test_asset_http_ok"
         ));
         assert!(!app_store_metric_allowed(
             "microsoft-store",
