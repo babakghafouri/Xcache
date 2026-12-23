@@ -27,7 +27,7 @@ impl DiskEvidence {
     pub fn eligibility(&self) -> Eligibility {
         let mut rejected = Vec::new();
         let mut unknown = Vec::new();
-        if self.stable_device_id.as_deref().is_none_or(str::is_empty) {
+        if self.stable_device_id.as_deref().map_or(true, str::is_empty) {
             unknown.push("stable_device_identity_unavailable");
         }
         check(self.whole_disk, "not_a_whole_disk", "disk_type_unknown", &mut rejected, &mut unknown);
