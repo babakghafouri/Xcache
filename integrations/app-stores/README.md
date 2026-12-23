@@ -38,8 +38,10 @@ Optimization counters. Google Play metrics currently describe lab-device readine
 
 Set `XCACHE_API_BASE` to an HTTPS base URL and `XCACHE_API_TOKEN` to the XCache API
 Bearer token. The API stores only the latest accepted snapshot per provider in
-`/var/lib/xcache/app-store-telemetry.json` by default. Override with
-`XCACHE_APP_STORE_TELEMETRY_FILE`.
+`/var/lib/xcache/app-store-telemetry.json` by default. The Debian 13 installer provisions
+this directory for the restricted `xcache` service account with systemd's
+`StateDirectory=xcache`. Override with `XCACHE_APP_STORE_TELEMETRY_FILE` only when
+the replacement path is writable by that account.
 
 Telemetry receipt is not cache validation. The API always keeps `cache_enabled=false`
 until a separate acceptance process proves local payload delivery.
