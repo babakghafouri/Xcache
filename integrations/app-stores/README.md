@@ -12,7 +12,7 @@ The XCache agent accepts authenticated telemetry at:
 
 Required JSON fields:
 
-- `provider_id`: currently `apple-app-store` or `microsoft-store`
+- `provider_id`: currently `apple-app-store`, `microsoft-store`, and `google-play`
 - `agent_id`: 1–64 ASCII letters, digits, underscore or hyphen
 - `observed_at`: UTC timestamp string
 - `metrics`: non-empty allowlisted numeric/boolean counters
