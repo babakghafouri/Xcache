@@ -14,6 +14,7 @@ import sqlite3
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 METRICS_DB = pathlib.Path(
@@ -55,7 +56,7 @@ def read_metrics(minutes):
             "for its first metrics interval before collecting served-byte evidence."
         )
 
-    uri = "file:" + str(METRICS_DB).replace("?", "%3f") + "?mode=ro"
+    uri = "file:" + urllib.parse.quote(str(METRICS_DB), safe="/") + "?mode=ro"
     connection = sqlite3.connect(uri, uri=True, timeout=5)
     connection.row_factory = sqlite3.Row
     try:
