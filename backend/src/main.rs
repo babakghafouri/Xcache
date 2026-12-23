@@ -431,6 +431,29 @@ mod tests {
     }
 
     #[test]
+    fn app_store_readiness_never_claims_cache_is_enabled_without_validation() {
+        for id in [
+            "apple-app-store",
+            "microsoft-store",
+            "google-play",
+            "third-party-android-stores",
+        ] {
+            let (status, next_action, cache_enabled) = app_store_readiness(id);
+            assert!(!status.is_empty());
+            assert!(!next_action.is_empty());
+            assert!(!cache_enabled);
+        }
+        assert_eq!(
+            app_store_readiness("google-play").0,
+            "validation_required"
+        );
+        assert_eq!(
+            app_store_readiness("apple-app-store").0,
+            "external_host_required"
+        );
+    }
+
+    #[test]
     fn root_ancestry_failure_is_unknown() {
         assert_eq!(root_ancestry_status("/dev/sda1", &[]), "unknown");
         assert_eq!(
