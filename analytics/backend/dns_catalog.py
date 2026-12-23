@@ -93,8 +93,8 @@ def merge_catalog(default_catalog: dict, xcc_domains, custom_domains, cache_targ
     for source, values in (("xcc", xcc_domains), ("custom", custom_domains)):
         for value in values:
             domain = canonical_domain(value)
-            if source in sources[domain]:
-                duplicates.append({"domain": domain, "source": source})
+            if sources[domain]:
+                duplicates.append({"domain": domain, "source": source, "existing_sources": sorted(sources[domain])})
             sources[domain].add(source)
 
     # Preserve the special source record without inventing a local-zone.
