@@ -37,6 +37,7 @@ jobs:
           python3 -m unittest discover -s tests/app_store -v
           bash -n integrations/app-stores/android/capture_google_play_lab.sh
           bash -n integrations/app-stores/apple/configure_macos_content_cache.sh
+          bash -n integrations/app-stores/apple/install_macos_content_cache_agent.sh
           bash -n integrations/app-stores/microsoft/collect_mcc_isp_health.sh
           pwsh -NoLogo -NoProfile -Command '$tokens=$null; $errors=$null; [System.Management.Automation.Language.Parser]::ParseFile("integrations/app-stores/microsoft/Collect-DeliveryOptimization.ps1", [ref]$tokens, [ref]$errors) > $null; if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }'
       - name: Control Center JavaScript syntax
