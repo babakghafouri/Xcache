@@ -3,7 +3,11 @@ set -euo pipefail
 
 # Evidence-only Android/Google Play lab helper. It does not intercept TLS,
 # install certificates, alter DNS, or claim a cache hit.
-OUT="${1:-./xcache-google-play-lab}"
+OUT="./xcache-google-play-lab"
+UPLOAD=0
+for arg in "$@"; do
+  if [[ "$arg" == "--upload" ]]; then UPLOAD=1; else OUT="$arg"; fi
+done
 ADB="${ADB:-adb}"
 mkdir -p "$OUT"
 
@@ -35,3 +39,32 @@ system download traffic and does not prove Google Play bytes were served from XC
 A payload-cache hit requires independent cache-engine byte/hit counters and successful
 normal package signature verification.
 EOF
+
+if [[ "$UPLOAD" == "1" ]]; then
+  [[ "${XCACHE_API_BASE:-}" == https://* ]] || { echo "XCACHE_API_BASE must use HTTPS" >&2; exit 1; }
+  [[ -n "${XCACHE_API_TOKEN:-}" ]] || { echo "XCACHE_API_TOKEN is required" >&2; exit 1; }
+  PLAY_PRESENT=true
+  GMS_PRESENT=false
+  EMULATOR=false
+  if "$ADB" -s "$DEVICE" shell pm path com.google.android.gms >/dev/null 2>&1; then GMS_PRESENT=true; fi
+  if [[ "$("$ADB" -s "$DEVICE" shell getprop ro.kernel.qemu | tr -d '\\r')" == "1" ]]; then EMULATOR=true; fi
+  python3 - "$DEVICE" "$PLAY_PRESENT" "$GMS_PRESENT" "$EMULATOR" <<'PY' | curl --fail --silent --show-error --max-time 15 \
+    -H "Authorization: Bearer ${XCACHE_API_TOKEN}" \
+    -H "Content-Type: application/json" \
+    --data-binary @- "${XCACHE_API_BASE%/}/api/v1/integrations/app-stores/telemetry"
+import datetime as dt
+import json
+import sys
+device, play, gms, emulator = sys.argv[1:]
+print(json.dumps({
+    "provider_id": "google-play",
+    "agent_id": "android-" + "".join(c for c in device if c.isalnum() or c in "-_")[:48],
+    "observed_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+    "metrics": {
+        "play_store_present": play.lower() == "true",
+        "google_services_present": gms.lower() == "true",
+        "android_emulator": emulator.lower() == "true"
+    }
+}))
+PY
+fi
