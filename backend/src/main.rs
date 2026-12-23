@@ -126,12 +126,12 @@ fn app_store_readiness(provider_id: &str) -> (&'static str, &'static str, bool) 
     match provider_id {
         "apple-app-store" => (
             "external_host_required",
-            "Connect an Apple Content Caching service running on macOS.",
+            "Provision the external macOS Content Cache, run the XCache Apple bootstrap, and upload native served-byte metrics.",
             false,
         ),
         "microsoft-store" => (
             "external_host_required",
-            "Configure a Windows Delivery Optimization deployment or supported cache host.",
+            "Provision Microsoft Connected Cache for ISPs on Ubuntu 24.04 through Azure; Debian 13 is not a supported MCC host.",
             false,
         ),
         "google-play" => (
