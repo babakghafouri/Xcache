@@ -17,6 +17,25 @@ Required JSON fields:
 - `observed_at`: UTC timestamp string
 - `metrics`: non-empty allowlisted numeric/boolean counters
 
+Example Google Play lab-presence payload (this does not validate app payload caching):
+
+```json
+{
+  "provider_id": "google-play",
+  "agent_id": "android-emulator-5554",
+  "observed_at": "2026-12-23T15:00:00Z",
+  "metrics": {
+    "play_store_present": true,
+    "google_services_present": true,
+    "android_emulator": true
+  }
+}
+```
+
+Apple metrics are limited to `cache_activated`, `cache_used_bytes`, and
+`cache_limit_bytes`. Microsoft metrics are limited to documented Delivery
+Optimization counters. Google Play metrics currently describe lab-device readiness only.
+
 Set `XCACHE_API_BASE` to an HTTPS base URL and `XCACHE_API_TOKEN` to the XCache API
 Bearer token. The API stores only the latest accepted snapshot per provider in
 `/var/lib/xcache/app-store-telemetry.json` by default. Override with
