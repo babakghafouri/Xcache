@@ -99,11 +99,11 @@ echo "canActivate: $CAN_ACTIVATE"
 install -d -o root -g wheel -m 0700 "$BACKUP_DIR"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 BACKUP_FILE="$BACKUP_DIR/com.apple.AssetCache.$STAMP.plist"
-if [[ -f "$PLIST" ]]; then
-  cp -p "$PLIST" "$BACKUP_FILE"
-else
-  /usr/bin/touch "$BACKUP_FILE"
-fi
+[[ -f "$PLIST" ]] || {
+  echo "Apple Content Caching preferences do not exist yet. Enable the service once in System Settings, then rerun." >&2
+  exit 1
+}
+cp -p "$PLIST" "$BACKUP_FILE"
 chmod 0600 "$BACKUP_FILE"
 
 # These are documented Apple Content Caching keys. Keep personal iCloud
@@ -122,7 +122,7 @@ ACTIVATED="$("$UTIL" isActivated 2>&1)" || {
   exit 1
 }
 case "$(printf '%s' "$ACTIVATED" | tr '[:upper:]' '[:lower:]')" in
-  *true*|*yes*|*activated*) ;;
+  true|yes|1|activated|"is activated") ;;
   *)
     echo "Apple Content Caching did not report an active state: $ACTIVATED" >&2
     echo "Rollback: sudo bash $0 --rollback $BACKUP_FILE" >&2
