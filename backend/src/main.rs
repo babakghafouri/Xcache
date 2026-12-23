@@ -323,8 +323,12 @@ async fn app_store_integrations(
             provider["wan_savings_status"] = Value::String("not_measured".to_string());
             provider["validation"] = Value::String("not_run".to_string());
             let telemetry_scope = match id.as_str() {
-                "apple-app-store" => "macOS Content Caching service state; not App Store-only usage.",
-                "microsoft-store" => "Device-wide Delivery Optimization counters; not Microsoft Store-only usage.",
+                "apple-app-store" => {
+                    "macOS Content Caching service state; not App Store-only usage."
+                }
+                "microsoft-store" => {
+                    "Device-wide Delivery Optimization counters; not Microsoft Store-only usage."
+                }
                 "google-play" => "Lab device presence only; no download or cache-hit metrics.",
                 _ => "No provider telemetry collector is available.",
             };
