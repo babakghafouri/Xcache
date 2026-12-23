@@ -67,7 +67,7 @@ install -d -o root -g wheel -m 0750 /var/log/xcache
 
 TEMP_PLIST="$(mktemp)"
 trap 'rm -f "$TEMP_PLIST"' EXIT
-/usr/bin/python3 - "$PYTHON" "$APP_DIR/collect_macos_content_cache.py" "$API_BASE" "$TOKEN_DEST" "$OUTPUT" > "$TEMP_PLIST" <<'PY'
+"$PYTHON" - "$PYTHON" "$APP_DIR/collect_macos_content_cache.py" "$API_BASE" "$TOKEN_DEST" "$OUTPUT" > "$TEMP_PLIST" <<'PY'
 import plistlib
 import sys
 python, collector, api_base, token_file, output = sys.argv[1:]
