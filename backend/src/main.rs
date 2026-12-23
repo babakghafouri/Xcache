@@ -443,10 +443,7 @@ mod tests {
             assert!(!next_action.is_empty());
             assert!(!cache_enabled);
         }
-        assert_eq!(
-            app_store_readiness("google-play").0,
-            "validation_required"
-        );
+        assert_eq!(app_store_readiness("google-play").0, "validation_required");
         assert_eq!(
             app_store_readiness("apple-app-store").0,
             "external_host_required"
