@@ -2,7 +2,7 @@ use axum::{
     extract::State,
     http::{header, HeaderMap, StatusCode},
     response::Html,
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
 use serde::Serialize;
@@ -18,6 +18,7 @@ const APP_STORE_PROVIDER_REGISTRY: &str =
 struct AppState {
     token_file: String,
     cache_path: String,
+    app_store_telemetry_file: String,
 }
 
 #[derive(Serialize)]
@@ -150,6 +151,119 @@ fn app_store_readiness(provider_id: &str) -> (&'static str, &'static str, bool) 
     }
 }
 
+fn read_app_store_telemetry(path: &str) -> Result<Value, std::io::Error> {
+    match fs::read_to_string(path) {
+        Ok(content) => serde_json::from_str(&content)
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Ok(serde_json::json!({}))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn app_store_metric_allowed(provider: &str, key: &str) -> bool {
+    match provider {
+        "apple-app-store" => matches!(
+            key,
+            "cache_activated" | "cache_used_bytes" | "cache_limit_bytes"
+        ),
+        "microsoft-store" => matches!(
+            key,
+            "download_lan_bytes"
+                | "download_http_bytes"
+                | "download_internet_bytes"
+                | "upload_lan_bytes"
+                | "cache_size_bytes"
+                | "files_in_cache"
+        ),
+        _ => false,
+    }
+}
+
+async fn app_store_telemetry_ingest(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, (StatusCode, Json<ApiError>)> {
+    if !authorized(&headers, &state) {
+        return Err(unauthorized());
+    }
+    if payload.to_string().len() > 16 * 1024 {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, Json(ApiError {
+            error: "telemetry payload too large",
+        })));
+    }
+
+    let provider = payload["provider_id"].as_str().unwrap_or_default();
+    if !matches!(provider, "apple-app-store" | "microsoft-store") {
+        return Err((StatusCode::BAD_REQUEST, Json(ApiError {
+            error: "unsupported telemetry provider",
+        })));
+    }
+    let agent_id = payload["agent_id"].as_str().unwrap_or_default();
+    if agent_id.is_empty()
+        || agent_id.len() > 64
+        || !agent_id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+    {
+        return Err((StatusCode::BAD_REQUEST, Json(ApiError {
+            error: "invalid agent_id",
+        })));
+    }
+    let observed_at = payload["observed_at"].as_str().unwrap_or_default();
+    if observed_at.is_empty() || observed_at.len() > 64 || !observed_at.is_ascii() {
+        return Err((StatusCode::BAD_REQUEST, Json(ApiError {
+            error: "invalid observed_at",
+        })));
+    }
+    let Some(metrics) = payload["metrics"].as_object() else {
+        return Err((StatusCode::BAD_REQUEST, Json(ApiError {
+            error: "metrics object required",
+        })));
+    };
+    if metrics.is_empty() || metrics.iter().any(|(key, value)| {
+        !app_store_metric_allowed(provider, key)
+            || !(value.is_boolean() || value.as_u64().is_some())
+    }) {
+        return Err((StatusCode::BAD_REQUEST, Json(ApiError {
+            error: "invalid or unsupported telemetry metric",
+        })));
+    }
+
+    let mut telemetry = read_app_store_telemetry(&state.app_store_telemetry_file)
+        .map_err(|_| internal_error("unable to read telemetry store"))?;
+    telemetry[provider] = serde_json::json!({
+        "provider_id": provider,
+        "agent_id": agent_id,
+        "observed_at": observed_at,
+        "metrics": metrics,
+        "received_at_unix": std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs()
+    });
+
+    let path = std::path::Path::new(&state.app_store_telemetry_file);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|_| internal_error("unable to create telemetry directory"))?;
+    }
+    let temporary = path.with_extension("tmp");
+    let serialized = serde_json::to_vec_pretty(&telemetry)
+        .map_err(|_| internal_error("unable to serialize telemetry"))?;
+    fs::write(&temporary, serialized)
+        .map_err(|_| internal_error("unable to write telemetry"))?;
+    fs::rename(&temporary, path)
+        .map_err(|_| internal_error("unable to commit telemetry"))?;
+
+    Ok(Json(serde_json::json!({
+        "accepted": true,
+        "provider_id": provider,
+        "cache_enabled": false,
+        "note": "Telemetry received; provider payload caching remains disabled until independent cache-hit validation."
+    })))
+}
+
 async fn app_store_integrations(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -158,6 +272,8 @@ async fn app_store_integrations(
         return Err(unauthorized());
     }
 
+    let telemetry = read_app_store_telemetry(&state.app_store_telemetry_file)
+        .map_err(|_| internal_error("unable to read telemetry store"))?;
     let mut registry = app_store_provider_registry()
         .map_err(|_| internal_error("app store provider registry is invalid"))?;
     if let Some(providers) = registry["providers"].as_array_mut() {
@@ -170,6 +286,13 @@ async fn app_store_integrations(
             provider["measured_wan_bytes_saved"] = Value::Null;
             provider["wan_savings_status"] = Value::String("not_measured".to_string());
             provider["validation"] = Value::String("not_run".to_string());
+            if !telemetry[id].is_null() {
+                provider["telemetry"] = telemetry[id].clone();
+                provider["telemetry_status"] = Value::String("received_not_validated".to_string());
+            } else {
+                provider["telemetry"] = Value::Null;
+                provider["telemetry_status"] = Value::String("not_received".to_string());
+            }
         }
     }
     registry["runtime"] = serde_json::json!({
@@ -359,6 +482,8 @@ async fn main() {
             .unwrap_or_else(|_| "/etc/xcache/agent.token".to_string()),
         cache_path: env::var("XCACHE_CACHE_PATH")
             .unwrap_or_else(|_| "/srv/xcache/cache".to_string()),
+        app_store_telemetry_file: env::var("XCACHE_APP_STORE_TELEMETRY_FILE")
+            .unwrap_or_else(|_| "/var/lib/xcache/app-store-telemetry.json".to_string()),
     });
 
     let app = Router::new()
@@ -369,7 +494,7 @@ async fn main() {
         .route("/api/v1/dns/unbound", get(unbound_status))
         .route(
             "/api/v1/integrations/app-stores",
-            get(app_store_integrations),
+            get(app_store_integrations).post(app_store_telemetry_ingest),
         )
         .with_state(state);
 
@@ -405,6 +530,7 @@ mod tests {
             AppState {
                 token_file: path.to_string_lossy().into_owned(),
                 cache_path: "/srv/xcache/cache".to_string(),
+            app_store_telemetry_file: "/tmp/xcache-app-store-telemetry-test.json".to_string(),
             },
             path,
         )
