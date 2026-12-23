@@ -4,8 +4,8 @@ umask 077
 
 CACHE_HOST=""
 UPLOAD=0
-API_BASE="\${XCACHE_API_BASE:-}"
-AGENT_ID="\${XCACHE_AGENT_ID:-mcc-$(hostname -s)}"
+API_BASE="$(printenv XCACHE_API_BASE 2>/dev/null || true)"
+AGENT_ID="$(printenv XCACHE_AGENT_ID 2>/dev/null || printf 'mcc-%s' "$(hostname -s)")"
 
 usage() {
   cat <<'EOF'
@@ -14,7 +14,7 @@ XCache Microsoft Connected Cache (ISP) health collector
 Usage:
   sudo bash collect_mcc_isp_health.sh --host <cache-node-ip-or-dns> [--upload]
 
-Run this on the separately provisioned Microsoft Connected Cache for ISPs node.
+Run on the separately provisioned Microsoft Connected Cache for ISPs node.
 The node must be provisioned by Microsoft from the Azure portal; this script does
 not install MCC or create a registration key.
 EOF
@@ -35,6 +35,7 @@ while (($#)); do
 done
 
 [[ -n "$CACHE_HOST" ]] || { usage; exit 2; }
+[[ "$CACHE_HOST" =~ ^[A-Za-z0-9._:-]+$ ]] || { echo "Invalid cache host." >&2; exit 2; }
 [[ "$(uname -s)" == "Linux" ]] || { echo "Run on the Microsoft Connected Cache Linux node." >&2; exit 1; }
 [[ -r /etc/os-release ]] || { echo "Cannot identify operating system." >&2; exit 1; }
 . /etc/os-release
@@ -79,12 +80,14 @@ printf '%s\n' "$REPORT"
 
 if [[ "$UPLOAD" == "1" ]]; then
   [[ "$API_BASE" == https://* ]] || { echo "XCACHE_API_BASE must use HTTPS." >&2; exit 1; }
-  [[ -n "\${XCACHE_API_TOKEN:-}" ]] || { echo "XCACHE_API_TOKEN is required." >&2; exit 1; }
+  TOKEN="$(printenv XCACHE_API_TOKEN 2>/dev/null || true)"
+  [[ -n "$TOKEN" ]] || { echo "XCACHE_API_TOKEN is required." >&2; exit 1; }
+  API_URL="$(printf '%s' "$API_BASE" | sed 's:/*$::')/api/v1/integrations/app-stores/telemetry"
   printf '%s' "$REPORT" | curl --fail --silent --show-error --max-time 15 \
-    -H "Authorization: Bearer \${XCACHE_API_TOKEN}" \
+    -H "Authorization: Bearer $TOKEN" \
     -H "Content-Type: application/json" \
     --data-binary @- \
-    "\${API_BASE%/}/api/v1/integrations/app-stores/telemetry"
+    "$API_URL"
   echo
 fi
 
