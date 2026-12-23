@@ -94,6 +94,14 @@ CAN_ACTIVATE="$("$UTIL" canActivate 2>&1)" || {
   echo "Apple reports that Content Caching cannot be activated: $CAN_ACTIVATE" >&2
   exit 1
 }
+CAN_ACTIVATE_NORMALIZED="$(printf '%s' "$CAN_ACTIVATE" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+case "$CAN_ACTIVATE_NORMALIZED" in
+  true|yes|1) ;;
+  *)
+    echo "Apple reports Content Caching cannot be activated: $CAN_ACTIVATE" >&2
+    exit 1
+    ;;
+esac
 echo "canActivate: $CAN_ACTIVATE"
 
 install -d -o root -g wheel -m 0700 "$BACKUP_DIR"
