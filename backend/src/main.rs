@@ -152,6 +152,32 @@ fn app_store_readiness(provider_id: &str) -> (&'static str, &'static str, bool) 
     }
 }
 
+fn provider_native_cache_status(provider: &str, telemetry: &Value) -> &'static str {
+    let metrics = &telemetry["metrics"];
+    match provider {
+        "apple-app-store" => match metrics["cache_activated"].as_bool() {
+            Some(false) => "inactive",
+            Some(true) if metrics["bytes_from_cache_to_client"].as_u64().unwrap_or(0) > 0 => {
+                "native_cache_activity_observed"
+            }
+            Some(true) => "active_no_cache_bytes_in_window",
+            None => "telemetry_missing",
+        },
+        "microsoft-store" => {
+            match (
+                metrics["mcc_module_running"].as_bool(),
+                metrics["mcc_test_asset_http_ok"].as_bool(),
+            ) {
+                (Some(true), Some(true)) => "mcc_node_healthy",
+                (Some(false), _) | (_, Some(false)) => "mcc_node_unhealthy",
+                _ => "telemetry_missing",
+            }
+        }
+        "google-play" => "no_supported_isp_cache_path",
+        _ => "unsupported",
+    }
+}
+
 fn read_app_store_telemetry(path: &str) -> Result<Value, std::io::Error> {
     match fs::read_to_string(path) {
         Ok(content) => {
@@ -354,6 +380,10 @@ async fn app_store_integrations(
                 provider["telemetry"] = Value::Null;
                 provider["telemetry_status"] = Value::String("not_received".to_string());
             }
+            provider["native_cache_status"] =
+                Value::String(provider_native_cache_status(&id, &telemetry[&id]).to_string());
+            provider["native_cache_bytes_served_to_clients"] =
+                telemetry[&id]["metrics"]["bytes_from_cache_to_client"].clone();
         }
     }
     registry["runtime"] = serde_json::json!({
@@ -637,6 +667,44 @@ mod tests {
         assert_eq!(
             app_store_readiness("apple-app-store").0,
             "external_host_required"
+        );
+    }
+
+    #[test]
+    fn native_provider_cache_status_requires_real_native_evidence() {
+        let apple_active = serde_json::json!({
+            "metrics": {
+                "cache_activated": true,
+                "bytes_from_cache_to_client": 4096
+            }
+        });
+        let apple_idle = serde_json::json!({
+            "metrics": {
+                "cache_activated": true,
+                "bytes_from_cache_to_client": 0
+            }
+        });
+        let mcc_healthy = serde_json::json!({
+            "metrics": {
+                "mcc_module_running": true,
+                "mcc_test_asset_http_ok": true
+            }
+        });
+        assert_eq!(
+            provider_native_cache_status("apple-app-store", &apple_active),
+            "native_cache_activity_observed"
+        );
+        assert_eq!(
+            provider_native_cache_status("apple-app-store", &apple_idle),
+            "active_no_cache_bytes_in_window"
+        );
+        assert_eq!(
+            provider_native_cache_status("microsoft-store", &mcc_healthy),
+            "mcc_node_healthy"
+        );
+        assert_eq!(
+            provider_native_cache_status("google-play", &serde_json::json!({})),
+            "no_supported_isp_cache_path"
         );
     }
 
