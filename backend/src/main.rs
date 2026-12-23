@@ -625,9 +625,15 @@ mod tests {
             "microsoft-store",
             "cache_activated"
         ));
-        assert!(app_store_metric_allowed("google-play", "play_store_present"));
+        assert!(app_store_metric_allowed(
+            "google-play",
+            "play_store_present"
+        ));
         assert!(app_store_metric_allowed("google-play", "android_emulator"));
-        assert!(!app_store_metric_allowed("google-play", "download_http_bytes"));
+        assert!(!app_store_metric_allowed(
+            "google-play",
+            "download_http_bytes"
+        ));
         assert!(!app_store_metric_allowed(
             "microsoft-store",
             "arbitrary_field"
