@@ -238,7 +238,7 @@ try {
  await fallbackPage.close();
 
  // Control Center must distinguish an API response from an available measurement.
- await page.route(/\\/api\\/(resources|network|storage-io|cache-capacity|storage-capacity|collector|alerts)(?:\\?|$)/,route=>route.fulfill({json:{available:false,error:'probe unavailable'}}));
+ await page.route(/\/api\/(resources|network|storage-io|cache-capacity|storage-capacity|collector|alerts)(?:\?|$)/,route=>route.fulfill({json:{available:false,error:'probe unavailable'}}));
  await go('Control Center');
  await page.getByRole('heading',{name:'XCache Control Center',exact:true}).waitFor();
  await page.getByText('Local XCache API responding',{exact:true}).waitFor();
