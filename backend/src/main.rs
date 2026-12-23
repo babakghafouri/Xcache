@@ -690,8 +690,8 @@ mod tests {
             }
         });
 
-        let response =
-            match app_store_telemetry_ingest(State(state), headers, Json(payload)).await {
+        let response = match app_store_telemetry_ingest(State(state), headers, Json(payload)).await
+        {
             Ok(response) => response.0,
             Err(_) => panic!("Google Play lab telemetry should be accepted"),
         };
