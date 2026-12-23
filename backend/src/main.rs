@@ -154,8 +154,17 @@ fn app_store_readiness(provider_id: &str) -> (&'static str, &'static str, bool) 
 
 fn read_app_store_telemetry(path: &str) -> Result<Value, std::io::Error> {
     match fs::read_to_string(path) {
-        Ok(content) => serde_json::from_str(&content)
-            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error)),
+        Ok(content) => {
+            let value: Value = serde_json::from_str(&content)
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+            if !value.is_object() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "telemetry store must be a JSON object",
+                ));
+            }
+            Ok(value)
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(serde_json::json!({})),
         Err(error) => Err(error),
     }
