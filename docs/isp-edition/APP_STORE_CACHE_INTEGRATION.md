@@ -22,7 +22,7 @@ cannot safely be served by the configured cache.
 
 Implemented:
 - Machine-readable provider registry for Apple, Microsoft, Google Play and other Android stores.
-- Authenticated read-only API: `GET /api/v1/integrations/app-stores`.
+- Authenticated capability API: `GET /api/v1/integrations/app-stores` and telemetry ingestion via `POST /api/v1/integrations/app-stores/telemetry`.
 - Runtime readiness labels and next-step guidance; all providers remain
   `cache_enabled=false` and `validation=not_run` until real provider tests pass. WAN savings remain `null` / `not_measured` until measured counters are available.
 - Control Center cards showing provider readiness, validation state and measured
@@ -30,9 +30,9 @@ Implemented:
 - Lab and acceptance procedure in `APP_STORE_LAB_RUNBOOK.md`.
 
 Not yet implemented:
-- Native Apple Content Cache discovery/health protocol.
-- Windows Delivery Optimization management agent.
-- Passive Android test traffic collector and payload cache-hit proof.
+- Native Apple Content Cache discovery/health protocol and proof of served payload bytes.
+- Continuous Windows Delivery Optimization management/monitoring agent.
+- Android payload attribution and payload cache-hit proof.
 - Provider-specific cache adapters and measured savings pipeline.
 
 CI validates Rust formatting, compilation, Clippy, unit tests and Debian 13
