@@ -690,13 +690,8 @@ mod tests {
             }
         });
 
-        let response = match app_store_telemetry_ingest(
-            State(state),
-            headers,
-            Json(payload),
-        )
-        .await
-        {
+        let response =
+            match app_store_telemetry_ingest(State(state), headers, Json(payload)).await {
             Ok(response) => response.0,
             Err(_) => panic!("Google Play lab telemetry should be accepted"),
         };
@@ -705,10 +700,10 @@ mod tests {
 
         let stored = read_app_store_telemetry(&telemetry_path.to_string_lossy())
             .expect("read persisted telemetry");
-        assert_eq!(
-            stored["google-play"]["metrics"]["play_store_present"],
-            true
-        );
+        let play_store_present = stored["google-play"]["metrics"]["play_store_present"]
+            .as_bool()
+            .unwrap_or(false);
+        assert!(play_store_present);
         fs::remove_file(token_path).expect("remove test token");
         fs::remove_file(telemetry_path).expect("remove test telemetry");
     }
