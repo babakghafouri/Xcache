@@ -28,7 +28,7 @@ function ResourceCard({item,value,error,loading}){
   return <section className="md-card xcc-control-card">
     <header className="md-card-header"><div><h2 className="card-title">{item.title}</h2><p className="xcc-control-sub">{item.description}</p></div><span className={'xcc-control-state '+state[0]}>{state[1]}</span></header>
     <div className="md-card-body">
-      {loading&&!available?<p className="dash-note">Loading…</p>:error?<p className="dash-note" role="status">{error}</p>:<pre className="xcc-control-json">{pretty(value)}</pre>}
+      {loading&&!received?<p className="dash-note">Loading…</p>:error?<p className="dash-note" role="status">{error}</p>:<pre className="xcc-control-json">{pretty(value)}</pre>}
     </div>
   </section>;
 }
