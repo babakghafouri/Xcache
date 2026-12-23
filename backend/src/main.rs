@@ -578,6 +578,18 @@ mod tests {
     }
 
     #[test]
+    fn app_store_telemetry_metrics_are_provider_scoped() {
+        assert!(app_store_metric_allowed("apple-app-store", "cache_activated"));
+        assert!(app_store_metric_allowed("apple-app-store", "cache_used_bytes"));
+        assert!(!app_store_metric_allowed("apple-app-store", "download_lan_bytes"));
+        assert!(app_store_metric_allowed("microsoft-store", "download_lan_bytes"));
+        assert!(app_store_metric_allowed("microsoft-store", "download_http_bytes"));
+        assert!(!app_store_metric_allowed("microsoft-store", "cache_activated"));
+        assert!(!app_store_metric_allowed("google-play", "download_http_bytes"));
+        assert!(!app_store_metric_allowed("microsoft-store", "arbitrary_field"));
+    }
+
+    #[test]
     fn root_ancestry_failure_is_unknown() {
         assert_eq!(root_ancestry_status("/dev/sda1", &[]), "unknown");
         assert_eq!(
