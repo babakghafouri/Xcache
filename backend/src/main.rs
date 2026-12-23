@@ -167,7 +167,8 @@ async fn app_store_integrations(
             provider["runtime_status"] = Value::String(status.to_string());
             provider["next_action"] = Value::String(next_action.to_string());
             provider["cache_enabled"] = Value::Bool(cache_enabled);
-            provider["measured_wan_bytes_saved"] = Value::Null;\n            provider["wan_savings_status"] = Value::String("not_measured".to_string());
+            provider["measured_wan_bytes_saved"] = Value::Null;
+            provider["wan_savings_status"] = Value::String("not_measured".to_string());
             provider["validation"] = Value::String("not_run".to_string());
         }
     }
