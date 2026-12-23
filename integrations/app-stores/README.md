@@ -39,8 +39,10 @@ Metrics.db. Microsoft metrics include MCC module/test-endpoint health plus optio
 device-wide Delivery Optimization counters. Google Play metrics currently describe
 lab-device readiness only; they are not payload-cache evidence.
 
-Set `XCACHE_API_BASE` to an HTTPS base URL and `XCACHE_API_TOKEN` to the XCache API
-Bearer token. The API stores only the latest accepted snapshot per provider in
+Set `XCACHE_API_BASE` to an HTTPS management gateway that forwards to the XCache
+agent's loopback API (`127.0.0.1:8787`), and `XCACHE_API_TOKEN` to the XCache API
+Bearer token. Do not expose the loopback agent port or Unbound directly to the public
+Internet. The API stores only the latest accepted snapshot per provider in
 `/var/lib/xcache/app-store-telemetry.json` by default. The Debian 13 installer provisions
 this directory for the restricted `xcache` service account with systemd's
 `StateDirectory=xcache`. Override with `XCACHE_APP_STORE_TELEMETRY_FILE` only when
