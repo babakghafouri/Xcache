@@ -656,6 +656,63 @@ mod tests {
         ));
     }
 
+    #[tokio::test]
+    async fn accepts_google_play_lab_presence_without_enabling_payload_cache() {
+        let test_id = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let token_path = env::temp_dir().join(format!(
+            "xcache-agent-google-token-{}-{test_id}",
+            std::process::id()
+        ));
+        let telemetry_path = env::temp_dir().join(format!(
+            "xcache-agent-google-telemetry-{}-{test_id}.json",
+            std::process::id()
+        ));
+        fs::write(&token_path, "test-secret-token\n").expect("write test token");
+        let state = Arc::new(AppState {
+            token_file: token_path.to_string_lossy().into_owned(),
+            cache_path: "/srv/xcache/cache".to_string(),
+            app_store_telemetry_file: telemetry_path.to_string_lossy().into_owned(),
+            app_store_telemetry_lock: Arc::new(Mutex::new(())),
+        });
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_static("Bearer test-secret-token"),
+        );
+        let payload = serde_json::json!({
+            "provider_id": "google-play",
+            "agent_id": "android-emulator-5554",
+            "observed_at": "2026-12-23T15:00:00Z",
+            "metrics": {
+                "play_store_present": true,
+                "google_services_present": true,
+                "android_emulator": true
+            }
+        });
+
+        let response = match app_store_telemetry_ingest(
+            State(state),
+            headers,
+            Json(payload),
+        )
+        .await
+        {
+            Ok(response) => response.0,
+            Err(_) => panic!("Google Play lab telemetry should be accepted"),
+        };
+        assert_eq!(response["accepted"], true);
+        assert_eq!(response["cache_enabled"], false);
+
+        let stored = read_app_store_telemetry(&telemetry_path.to_string_lossy())
+            .expect("read persisted telemetry");
+        assert_eq!(
+            stored["google-play"]["metrics"]["play_store_present"],
+            true
+        );
+        fs::remove_file(token_path).expect("remove test token");
+        fs::remove_file(telemetry_path).expect("remove test telemetry");
+    }
+
     #[test]
     fn root_ancestry_failure_is_unknown() {
         assert_eq!(root_ancestry_status("/dev/sda1", &[]), "unknown");
