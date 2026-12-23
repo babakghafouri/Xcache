@@ -101,6 +101,22 @@ export XCACHE_API_TOKEN='...'
 python3 collect_macos_content_cache.py --window-minutes 10 --upload
 ```
 
+For continuous monitoring, install the root-only LaunchDaemon. It copies the collector
+and token into protected system paths and runs the collector at load and every five
+minutes:
+
+```sh
+sudo bash install_macos_content_cache_agent.sh \
+  --api-base https://xcache.example.net \
+  --token-file /path/to/xcache-agent-token
+```
+
+Remove only the scheduled job (preserving the token and local evidence) with:
+
+```sh
+sudo bash install_macos_content_cache_agent.sh --uninstall
+```
+
 These are Mac-wide Content Caching counters, not per-app counters. To prove App Store
 savings, record a controlled repeat download window from eligible Apple clients and
 compare the Mac's cache-served bytes before and after the second client download.
