@@ -201,7 +201,10 @@ async fn app_store_telemetry_ingest(
     }
 
     let provider = payload["provider_id"].as_str().unwrap_or_default();
-    if !matches!(provider, "apple-app-store" | "microsoft-store" | "google-play") {
+    if !matches!(
+        provider,
+        "apple-app-store" | "microsoft-store" | "google-play"
+    ) {
         return Err((
             StatusCode::BAD_REQUEST,
             Json(ApiError {
