@@ -23,7 +23,7 @@ function harness(fetch) {
   };
   const context = {
     document: { getElementById: get, createElement: () => new Element() },
-    sessionStorage: { getItem: () => 'test-token', setItem() {} },
+    sessionStorage: { getItem: () => '', setItem() {} },
     setTimeout() {},
     fetch
   };
