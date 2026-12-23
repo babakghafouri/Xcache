@@ -173,7 +173,7 @@ fn provider_native_cache_status(provider: &str, telemetry: &Value) -> &'static s
                 _ => "telemetry_missing",
             }
         }
-        "google-play" => "no_supported_isp_cache_path",
+        "google-play" => "no_validated_isp_cache_path",
         _ => "unsupported",
     }
 }
@@ -704,7 +704,7 @@ mod tests {
         );
         assert_eq!(
             provider_native_cache_status("google-play", &serde_json::json!({})),
-            "no_supported_isp_cache_path"
+            "no_validated_isp_cache_path"
         );
     }
 
