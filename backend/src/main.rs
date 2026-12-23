@@ -154,10 +154,8 @@ fn app_store_readiness(provider_id: &str) -> (&'static str, &'static str, bool) 
 fn read_app_store_telemetry(path: &str) -> Result<Value, std::io::Error> {
     match fs::read_to_string(path) {
         Ok(content) => serde_json::from_str(&content)
-            .map_err(|error| { std::io::Error::new(std::io::ErrorKind::InvalidData, error) }),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            Ok(serde_json::json!({}))
-        }
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(serde_json::json!({})),
         Err(error) => Err(error),
     }
 }
@@ -273,10 +271,8 @@ async fn app_store_telemetry_ingest(
     let temporary = path.with_extension("tmp");
     let serialized = serde_json::to_vec_pretty(&telemetry)
         .map_err(|_| internal_error("unable to serialize telemetry"))?;
-    fs::write(&temporary, serialized)
-        .map_err(|_| internal_error("unable to write telemetry"))?;
-    fs::rename(&temporary, path)
-        .map_err(|_| internal_error("unable to commit telemetry"))?;
+    fs::write(&temporary, serialized).map_err(|_| internal_error("unable to write telemetry"))?;
+    fs::rename(&temporary, path).map_err(|_| internal_error("unable to commit telemetry"))?;
 
     Ok(Json(serde_json::json!({
         "accepted": true,
@@ -601,14 +597,38 @@ mod tests {
 
     #[test]
     fn app_store_telemetry_metrics_are_provider_scoped() {
-        assert!(app_store_metric_allowed("apple-app-store", "cache_activated"));
-        assert!(app_store_metric_allowed("apple-app-store", "cache_used_bytes"));
-        assert!(!app_store_metric_allowed("apple-app-store", "download_lan_bytes"));
-        assert!(app_store_metric_allowed("microsoft-store", "download_lan_bytes"));
-        assert!(app_store_metric_allowed("microsoft-store", "download_http_bytes"));
-        assert!(!app_store_metric_allowed("microsoft-store", "cache_activated"));
-        assert!(!app_store_metric_allowed("google-play", "download_http_bytes"));
-        assert!(!app_store_metric_allowed("microsoft-store", "arbitrary_field"));
+        assert!(app_store_metric_allowed(
+            "apple-app-store",
+            "cache_activated"
+        ));
+        assert!(app_store_metric_allowed(
+            "apple-app-store",
+            "cache_used_bytes"
+        ));
+        assert!(!app_store_metric_allowed(
+            "apple-app-store",
+            "download_lan_bytes"
+        ));
+        assert!(app_store_metric_allowed(
+            "microsoft-store",
+            "download_lan_bytes"
+        ));
+        assert!(app_store_metric_allowed(
+            "microsoft-store",
+            "download_http_bytes"
+        ));
+        assert!(!app_store_metric_allowed(
+            "microsoft-store",
+            "cache_activated"
+        ));
+        assert!(!app_store_metric_allowed(
+            "google-play",
+            "download_http_bytes"
+        ));
+        assert!(!app_store_metric_allowed(
+            "microsoft-store",
+            "arbitrary_field"
+        ));
     }
 
     #[test]
