@@ -28,76 +28,19 @@ impl DiskEvidence {
         let mut rejected = Vec::new();
         let mut unknown = Vec::new();
 
-        if match self.stable_device_id.as_deref() {
-            Some(value) => value.is_empty(),
-            None => true,
-        } {
+        if self.stable_device_id.as_deref().is_none_or(str::is_empty) {
             unknown.push("stable_device_identity_unavailable");
         }
 
-        check(
-            self.whole_disk,
-            "not_a_whole_disk",
-            "disk_type_unknown",
-            &mut rejected,
-            &mut unknown,
-        );
-        check(
-            self.system_disk_or_ancestor,
-            "system_disk_or_ancestor",
-            "system_ancestry_unknown",
-            &mut rejected,
-            &mut unknown,
-        );
-        check(
-            self.mounted,
-            "mounted",
-            "mount_state_unknown",
-            &mut rejected,
-            &mut unknown,
-        );
-        check(
-            self.swap,
-            "swap_device",
-            "swap_state_unknown",
-            &mut rejected,
-            &mut unknown,
-        );
-        check(
-            self.raid_member,
-            "raid_member",
-            "raid_state_unknown",
-            &mut rejected,
-            &mut unknown,
-        );
-        check(
-            self.partitioned,
-            "has_partitions",
-            "partition_state_unknown",
-            &mut rejected,
-            &mut unknown,
-        );
-        check(
-            self.signatures_present,
-            "filesystem_or_raid_signature_present",
-            "signature_scan_unknown",
-            &mut rejected,
-            &mut unknown,
-        );
-        check(
-            self.lvm_physical_volume,
-            "existing_lvm_physical_volume",
-            "lvm_state_unknown",
-            &mut rejected,
-            &mut unknown,
-        );
-        check(
-            self.read_only,
-            "device_is_read_only",
-            "read_only_state_unknown",
-            &mut rejected,
-            &mut unknown,
-        );
+        check_whole_disk(self.whole_disk, &mut rejected, &mut unknown);
+        check(self.system_disk_or_ancestor, "system_disk_or_ancestor", "system_ancestry_unknown", &mut rejected, &mut unknown);
+        check(self.mounted, "mounted", "mount_state_unknown", &mut rejected, &mut unknown);
+        check(self.swap, "swap_device", "swap_state_unknown", &mut rejected, &mut unknown);
+        check(self.raid_member, "raid_member", "raid_state_unknown", &mut rejected, &mut unknown);
+        check(self.partitioned, "has_partitions", "partition_state_unknown", &mut rejected, &mut unknown);
+        check(self.signatures_present, "filesystem_or_raid_signature_present", "signature_scan_unknown", &mut rejected, &mut unknown);
+        check(self.lvm_physical_volume, "existing_lvm_physical_volume", "lvm_state_unknown", &mut rejected, &mut unknown);
+        check(self.read_only, "device_is_read_only", "read_only_state_unknown", &mut rejected, &mut unknown);
 
         if !rejected.is_empty() {
             Eligibility::NotEligible { reasons: rejected }
@@ -106,6 +49,18 @@ impl DiskEvidence {
         } else {
             Eligibility::EligibleForPreview
         }
+    }
+}
+
+fn check_whole_disk(
+    value: Option<bool>,
+    rejected: &mut Vec<&'static str>,
+    unknown: &mut Vec<&'static str>,
+) {
+    match value {
+        Some(true) => {}
+        Some(false) => rejected.push("not_a_whole_disk"),
+        None => unknown.push("disk_type_unknown"),
     }
 }
 
@@ -175,10 +130,7 @@ mod tests {
         for set_hazard in setters {
             let mut evidence = clean();
             set_hazard(&mut evidence);
-            assert!(matches!(
-                evidence.eligibility(),
-                Eligibility::NotEligible { .. }
-            ));
+            assert!(matches!(evidence.eligibility(), Eligibility::NotEligible { .. }));
         }
     }
 
@@ -186,10 +138,7 @@ mod tests {
     fn missing_stable_identity_is_unknown() {
         let mut evidence = clean();
         evidence.stable_device_id = None;
-        assert!(matches!(
-            evidence.eligibility(),
-            Eligibility::Unknown { .. }
-        ));
+        assert!(matches!(evidence.eligibility(), Eligibility::Unknown { .. }));
     }
 
     #[test]
@@ -209,19 +158,25 @@ mod tests {
         let mut evidence = clean();
         evidence.mounted = Some(true);
         evidence.raid_member = None;
-        assert!(matches!(
-            evidence.eligibility(),
-            Eligibility::NotEligible { .. }
-        ));
+        assert!(matches!(evidence.eligibility(), Eligibility::NotEligible { .. }));
     }
 
     #[test]
     fn empty_stable_identity_is_unknown() {
         let mut evidence = clean();
         evidence.stable_device_id = Some(String::new());
-        assert!(matches!(
+        assert!(matches!(evidence.eligibility(), Eligibility::Unknown { .. }));
+    }
+
+    #[test]
+    fn unknown_whole_disk_type_is_not_eligible() {
+        let mut evidence = clean();
+        evidence.whole_disk = None;
+        assert_eq!(
             evidence.eligibility(),
-            Eligibility::Unknown { .. }
-        ));
+            Eligibility::Unknown {
+                reasons: vec!["disk_type_unknown"]
+            }
+        );
     }
 }
