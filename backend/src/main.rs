@@ -180,6 +180,36 @@ fn root_ancestry_status(root_source: &str, ancestors: &[String]) -> &'static str
     }
 }
 
+/// Attach read-only policy results to each lsblk node for API consumers.
+/// Unknown probes remain explicit; this function never authorizes mutations.
+fn annotate_device_tree(
+    node: &Value,
+    aliases: &std::collections::BTreeMap<String, Vec<String>>,
+    system_ancestors: &[String],
+    ancestry_observed: bool,
+) -> Value {
+    let evidence = disk_evidence_from_lsblk(node, aliases, system_ancestors, ancestry_observed);
+    let eligibility = evidence.eligibility();
+    let (status, reasons): (&str, Vec<&str>) = match eligibility {
+        storage_policy::Eligibility::EligibleForPreview => ("eligible_for_preview", Vec::new()),
+        storage_policy::Eligibility::NotEligible { reasons } => ("not_eligible", reasons),
+        storage_policy::Eligibility::Unknown { reasons } => ("unknown", reasons),
+    };
+    let mut annotated = node.clone();
+    if let Some(object) = annotated.as_object_mut() {
+        object.insert(
+            "storage_eligibility".to_string(),
+            serde_json::json!({ "status": status, "reasons": reasons }),
+        );
+        if let Some(children) = object.get_mut("children").and_then(Value::as_array_mut) {
+            for child in children {
+                *child = annotate_device_tree(child, aliases, system_ancestors, ancestry_observed);
+            }
+        }
+    }
+    annotated
+}
+
 async fn health() -> Json<Value> {
     Json(serde_json::json!({
         "ok": true,
@@ -236,10 +266,21 @@ async fn storage_devices(
             Vec::new()
         };
 
-        let aliases = stable_aliases(std::path::Path::new("/dev/disk/by-id")).ok();
+        let aliases_result = stable_aliases(std::path::Path::new("/dev/disk/by-id"));
+        let aliases = aliases_result.clone().unwrap_or_default();
+        let ancestry_observed = root_ancestry_status(&root_source, &system_ancestors) == "observed";
+        let blockdevices = inventory["blockdevices"]
+            .as_array()
+            .map(|devices| {
+                devices
+                    .iter()
+                    .map(|device| annotate_device_tree(device, &aliases, &system_ancestors, ancestry_observed))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         Ok::<_, String>(serde_json::json!({
-            "stable_aliases": aliases,
-            "blockdevices": inventory["blockdevices"],
+            "stable_aliases": aliases_result.ok(),
+            "blockdevices": blockdevices,
             "root_ancestry_status": root_ancestry_status(&root_source, &system_ancestors),
             "root_source": root_source,
             "system_ancestors": system_ancestors,
