@@ -386,7 +386,15 @@ async fn storage_devices(
             .map(|devices| {
                 devices
                     .iter()
-                    .map(|device| annotate_device_tree(device, &aliases, &system_ancestors, ancestry_observed, swap_paths.as_ref()))
+                    .map(|device| {
+                        annotate_device_tree(
+                            device,
+                            &aliases,
+                            &system_ancestors,
+                            ancestry_observed,
+                            swap_paths.as_ref(),
+                        )
+                    })
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
