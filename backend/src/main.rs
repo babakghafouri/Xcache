@@ -228,10 +228,49 @@ fn disk_evidence_from_lsblk(
         lvm_physical_volume: if kind == Some("lvm") || filesystem == Some("LVM2_member") {
             Some(true)
         } else {
-            None
+            path.and_then(probe_lvm_physical_volume)
         },
         read_only,
     }
+}
+
+/// Classify pvs output conservatively. Empty successful output means no PV was
+/// reported for the explicitly restricted device; malformed output is UNKNOWN.
+fn lvm_pv_evidence_from_output(success: bool, stdout: &str) -> Option<bool> {
+    if !success {
+        return None;
+    }
+    let entries: Vec<&str> = stdout.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    if entries.is_empty() {
+        return Some(false);
+    }
+    if entries.iter().all(|entry| entry.starts_with("/dev/")) {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+/// Probe LVM metadata without changing it. The device filter prevents unrelated
+/// host PVs from being mistaken for metadata on the candidate disk.
+fn probe_lvm_physical_volume(path: &str) -> Option<bool> {
+    if !path.starts_with("/dev/") || !std::path::Path::new(path).exists() {
+        return None;
+    }
+    let output = Command::new("timeout")
+        .args([
+            "5s",
+            "pvs",
+            "--readonly",
+            "--noheadings",
+            "--options",
+            "pv_name",
+            "--devices",
+            path,
+        ])
+        .output()
+        .ok()?;
+    lvm_pv_evidence_from_output(output.status.success(), &String::from_utf8_lossy(&output.stdout))
 }
 
 /// A successful mdadm export containing MD_UUID is positive RAID-member evidence.
@@ -667,6 +706,20 @@ mod tests {
             evidence.eligibility(),
             storage_policy::Eligibility::NotEligible { .. }
         ));
+    }
+
+    #[test]
+    fn lvm_probe_output_requires_success_and_device_paths() {
+        assert_eq!(lvm_pv_evidence_from_output(true, ""), Some(false));
+        assert_eq!(lvm_pv_evidence_from_output(true, "  /dev/sdb  \\n"), Some(true));
+        assert_eq!(lvm_pv_evidence_from_output(false, ""), None);
+        assert_eq!(lvm_pv_evidence_from_output(true, "not-a-device"), None);
+    }
+
+    #[test]
+    fn lvm_probe_rejects_non_device_paths_without_execution() {
+        assert_eq!(probe_lvm_physical_volume("relative/sdb"), None);
+        assert_eq!(probe_lvm_physical_volume("/etc/passwd"), None);
     }
 
     #[test]
