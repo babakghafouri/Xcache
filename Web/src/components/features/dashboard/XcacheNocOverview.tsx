@@ -57,7 +57,9 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
   const hitRatio = period?.hitRatio;
   const activeClients = speedSnapshot?.clientSpeeds.length ?? 0;
   const cacheUsage = cacheInfo?.usagePercent;
-  const cacheFill = Number.isFinite(cacheUsage) ? Math.min(100, Math.max(0, cacheUsage ?? 0)) : 0;
+  const cacheFill = Number.isFinite(cacheUsage)
+    ? Math.min(100, Math.max(0, cacheUsage as number))
+    : null;
   const connected = speedSnapshot?.isAvailable === true;
   const statusLabel = connected
     ? t('dashboard.xcacheNoc.status.live')
@@ -188,23 +190,29 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
                 : t('dashboard.xcacheNoc.storage.unavailable')}
             </span>
           </div>
-          <div
-            className="xcache-noc__progress"
-            role="progressbar"
-            aria-label={t('dashboard.xcacheNoc.storage.capacityUsed')}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={cacheInfo ? cacheFill : 0}
-          >
-            <span style={{ width: cacheInfo ? `${cacheFill}%` : '0%' }} />
-          </div>
+          {cacheFill !== null ? (
+            <div
+              className="xcache-noc__progress"
+              role="progressbar"
+              aria-label={t('dashboard.xcacheNoc.storage.capacityUsed')}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={cacheFill}
+            >
+              <span style={{ width: `${cacheFill}%` }} />
+            </div>
+          ) : (
+            <p className="xcache-noc__empty">
+              {t('dashboard.xcacheNoc.storage.unavailable')}
+            </p>
+          )}
           <div className="xcache-noc__storage-meta">
             <span>
-              {cacheInfo
+              {cacheFill !== null
                 ? t('dashboard.xcacheNoc.storage.used', {
-                    value: formatPercent(cacheInfo.usagePercent)
+                    value: formatPercent(cacheFill)
                   })
-                : '—'}
+                : t('dashboard.xcacheNoc.storage.unavailable')}
             </span>
             <span>
               {cacheInfo
