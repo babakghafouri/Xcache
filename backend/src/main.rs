@@ -132,7 +132,12 @@ fn parse_swap_device_paths(contents: &str) -> std::collections::BTreeSet<String>
         .skip(1)
         .filter_map(|line| line.split_whitespace().next())
         .filter(|path| path.starts_with("/dev/"))
-        .map(str::to_string)
+        .map(|path| {
+            fs::canonicalize(path)
+                .unwrap_or_else(|_| std::path::PathBuf::from(path))
+                .to_string_lossy()
+                .into_owned()
+        })
         .collect()
 }
 
@@ -196,7 +201,13 @@ fn disk_evidence_from_lsblk(
         swap: if filesystem == Some("swap") {
             Some(true)
         } else {
-            path.and_then(|path| swap_paths.map(|paths| paths.contains(path)))
+            path.and_then(|path| {
+                swap_paths.map(|paths| {
+                    let canonical = fs::canonicalize(path)
+                        .unwrap_or_else(|_| std::path::PathBuf::from(path));
+                    paths.contains(canonical.to_string_lossy().as_ref()) || paths.contains(path)
+                })
+            })
         },
         raid_member: if matches!(kind, Some("raid" | "md"))
             || filesystem == Some("linux_raid_member")
