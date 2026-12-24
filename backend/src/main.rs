@@ -123,34 +123,51 @@ fn disk_evidence_from_lsblk(
             .map(|mounts| Some(!mounts.iter().all(Value::is_null)))
             .unwrap_or(None)
     };
-    let partitioned = node.get("children")
+    let partitioned = node
+        .get("children")
         .and_then(Value::as_array)
         .map(|children| Some(!children.is_empty()))
         .unwrap_or(None);
     let read_only = node.get("ro").and_then(|value| {
-        value.as_bool()
+        value
+            .as_bool()
             .or_else(|| value.as_u64().map(|number| number != 0))
-            .or_else(|| value.as_str().and_then(|text| match text {
-                "0" => Some(false),
-                "1" => Some(true),
-                _ => None,
-            }))
+            .or_else(|| {
+                value.as_str().and_then(|text| match text {
+                    "0" => Some(false),
+                    "1" => Some(true),
+                    _ => None,
+                })
+            })
     });
     storage_policy::DiskEvidence {
         stable_device_id,
         whole_disk: kind.map(|kind| kind == "disk"),
         system_disk_or_ancestor: if ancestry_observed {
             path.map(|path| system_ancestors.iter().any(|ancestor| ancestor == path))
-        } else { None },
+        } else {
+            None
+        },
         mounted,
-        swap: if filesystem == Some("swap") { Some(true) } else { None },
+        swap: if filesystem == Some("swap") {
+            Some(true)
+        } else {
+            None
+        },
         raid_member: if matches!(kind, Some("raid" | "md"))
-            || filesystem == Some("linux_raid_member") { Some(true) } else { None },
+            || filesystem == Some("linux_raid_member")
+        {
+            Some(true)
+        } else {
+            None
+        },
         partitioned,
         signatures_present: filesystem.filter(|value| !value.is_empty()).map(|_| true),
         lvm_physical_volume: if kind == Some("lvm") || filesystem == Some("LVM2_member") {
             Some(true)
-        } else { None },
+        } else {
+            None
+        },
         read_only,
     }
 }
@@ -403,13 +420,20 @@ mod tests {
             "mountpoints": [], "children": [], "ro": false
         });
         let aliases = std::collections::BTreeMap::from([(
-            "/dev/sdb".to_string(), vec!["/dev/disk/by-id/wwn-test".to_string()]
+            "/dev/sdb".to_string(),
+            vec!["/dev/disk/by-id/wwn-test".to_string()],
         )]);
         let evidence = disk_evidence_from_lsblk(&node, &aliases, &[], true);
-        assert_eq!(evidence.stable_device_id.as_deref(), Some("/dev/disk/by-id/wwn-test"));
+        assert_eq!(
+            evidence.stable_device_id.as_deref(),
+            Some("/dev/disk/by-id/wwn-test")
+        );
         assert_eq!(evidence.signatures_present, None);
         assert_eq!(evidence.swap, None);
-        assert!(matches!(evidence.eligibility(), storage_policy::Eligibility::Unknown { .. }));
+        assert!(matches!(
+            evidence.eligibility(),
+            storage_policy::Eligibility::Unknown { .. }
+        ));
     }
 
     #[test]
@@ -422,7 +446,10 @@ mod tests {
             "/dev/sdb".to_string(), vec!["/dev/disk/by-id/wwn-test".to_string()]
         )]);
         let evidence = disk_evidence_from_lsblk(&node, &aliases, &[], true);
-        assert!(matches!(evidence.eligibility(), storage_policy::Eligibility::NotEligible { .. }));
+        assert!(matches!(
+            evidence.eligibility(),
+            storage_policy::Eligibility::NotEligible { .. }
+        ));
     }
 
     #[test]
