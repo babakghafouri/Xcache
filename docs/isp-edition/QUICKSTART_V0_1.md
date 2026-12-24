@@ -48,6 +48,7 @@ All endpoints except health require Authorization: Bearer token.
 ## Current limitations
 
 - No disk add/format/LVM mutation yet. This is intentionally read-only.
+- Raw whole-disk signature discovery uses the read-only `blkid -p` probe. A recognized or ambiguous signature blocks preview; the documented no-signature result is only one item of evidence, and probe execution/system errors remain unknown. The probe does not erase or modify media.
 - No Monolithic installation or configuration yet.
 - No subscriber DNS steering or Unbound configuration rewriting.
 - No ClickHouse ingestion, traffic analytics, platform catalog, prefill, reports, or cluster management yet.
