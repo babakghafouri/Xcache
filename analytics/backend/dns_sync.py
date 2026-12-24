@@ -41,7 +41,7 @@ class XccCatalogClient:
         parsed = urlsplit(url)
         if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
             raise ValueError("A valid HTTPS catalog URL is required")
-        if not token or any(char in token for char in "\\r\\n"):
+        if not token or any(char in token for char in "\r\n"):
             raise ValueError("A runtime bearer token is required")
         if addresses != "members":
             raise ValueError("Unsupported XCC address selector")
