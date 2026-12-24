@@ -443,7 +443,8 @@ mod tests {
             "mountpoints": ["/srv/data"], "children": [{"path": "/dev/sdb1"}], "ro": false
         });
         let aliases = std::collections::BTreeMap::from([(
-            "/dev/sdb".to_string(), vec!["/dev/disk/by-id/wwn-test".to_string()]
+            "/dev/sdb".to_string(),
+            vec!["/dev/disk/by-id/wwn-test".to_string()],
         )]);
         let evidence = disk_evidence_from_lsblk(&node, &aliases, &[], true);
         assert!(matches!(
