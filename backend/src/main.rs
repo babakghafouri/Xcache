@@ -240,7 +240,11 @@ fn lvm_pv_evidence_from_output(success: bool, stdout: &str) -> Option<bool> {
     if !success {
         return None;
     }
-    let entries: Vec<&str> = stdout.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    let entries: Vec<&str> = stdout
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
     if entries.is_empty() {
         return Some(false);
     }
@@ -711,7 +715,7 @@ mod tests {
     #[test]
     fn lvm_probe_output_requires_success_and_device_paths() {
         assert_eq!(lvm_pv_evidence_from_output(true, ""), Some(false));
-        assert_eq!(lvm_pv_evidence_from_output(true, "  /dev/sdb  \\n"), Some(true));
+        assert_eq!(lvm_pv_evidence_from_output(true, "  /dev/sdb  \n"), Some(true));
         assert_eq!(lvm_pv_evidence_from_output(false, ""), None);
         assert_eq!(lvm_pv_evidence_from_output(true, "not-a-device"), None);
     }
