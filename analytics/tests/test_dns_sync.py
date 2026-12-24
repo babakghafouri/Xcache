@@ -123,7 +123,7 @@ def test_catalog_client_sends_bearer_and_etag_and_reuses_304(monkeypatch):
     assert first.version == second.version == "v1"
     assert first.domains == second.domains == ("example.com",)
     assert requests[0].get_header("Authorization") == "Bearer runtime-only"
-    assert requests[1].get_header("If-none-match") == '"catalog-v1"'
+    assert requests[1].get_header("If-None-Match") == '"catalog-v1"'
 
 
 def test_catalog_client_rejects_unauthorized_token_without_echoing_it(monkeypatch):
