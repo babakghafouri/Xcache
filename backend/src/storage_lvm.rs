@@ -79,11 +79,7 @@ fn collect_report(program: &str, columns: &str, report_key: &str) -> LvmReport {
 /// Return independent PV, VG, and LV reports. Empty observed arrays mean that
 /// the corresponding LVM inventory command succeeded and reported no objects.
 pub fn inventory() -> Value {
-    let pvs = collect_report(
-        "pvs",
-        "pv_name,vg_name,pv_size,pv_free,pv_attr",
-        "pv",
-    );
+    let pvs = collect_report("pvs", "pv_name,vg_name,pv_size,pv_free,pv_attr", "pv");
     let vgs = collect_report(
         "vgs",
         "vg_name,pv_count,lv_count,vg_size,vg_free,vg_attr",
@@ -136,7 +132,10 @@ mod tests {
     #[test]
     fn malformed_or_missing_report_is_unknown() {
         assert_eq!(parse_report(true, "not json", "pv").status, "unknown");
-        assert_eq!(parse_report(true, r#"{ "report": [] }"#, "pv").status, "unknown");
+        assert_eq!(
+            parse_report(true, r#"{ "report": [] }"#, "pv").status,
+            "unknown"
+        );
         assert_eq!(
             parse_report(true, r#"{ "report": [{ "pv": [null] }] }"#, "pv").status,
             "unknown"
