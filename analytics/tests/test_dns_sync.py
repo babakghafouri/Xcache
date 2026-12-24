@@ -1,5 +1,7 @@
 import json
 import urllib.error
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -13,7 +15,7 @@ def synchronizer(tmp_path, *, healthy=lambda: True, validate=lambda path: None, 
 
 
 def preview():
-    return {"apply_allowed": True, "content": "server:\n", "sha256": __import__("hashlib").sha256(b"server:\n").hexdigest()}
+    return {"apply_allowed": True, "catalog_version": "v1", "content": "server:\n", "sha256": __import__("hashlib").sha256(b"server:\n").hexdigest()}
 
 
 def test_external_mode_is_read_only(tmp_path):
@@ -76,6 +78,47 @@ def test_digest_and_version_are_required(tmp_path):
     with pytest.raises(CatalogError):
         engine.apply(preview(), expected_version="")
 
+
+
+def test_stale_preview_version_is_rejected_before_any_write(tmp_path):
+    engine = synchronizer(tmp_path)
+    with pytest.raises(CatalogError, match="preview is stale"):
+        engine.apply(preview(), expected_version="v2")
+    assert not (tmp_path / "unbound.conf").exists()
+
+
+def test_file_lock_serializes_distinct_synchronizer_instances(tmp_path):
+    guard = threading.Lock()
+    active = 0
+    maximum = 0
+
+    def validate(_path):
+        nonlocal active, maximum
+        with guard:
+            active += 1
+            maximum = max(maximum, active)
+        time.sleep(0.05)
+        with guard:
+            active -= 1
+
+    first = synchronizer(tmp_path, validate=validate)
+    second = synchronizer(tmp_path, validate=validate)
+    errors = []
+
+    def apply(engine):
+        try:
+            engine.apply(preview(), expected_version="v1")
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=apply, args=(engine,)) for engine in (first, second)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert errors == []
+    assert maximum == 1
 
 def test_api_requires_https_and_runtime_token():
     with pytest.raises(ValueError):
