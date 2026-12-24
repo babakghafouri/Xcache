@@ -28,7 +28,7 @@ impl DiskEvidence {
         let mut rejected = Vec::new();
         let mut unknown = Vec::new();
 
-        if self.stable_device_id.as_deref().is_none_or(str::is_empty) {
+        if !matches!(self.stable_device_id.as_deref(), Some(value) if !value.is_empty()) {
             unknown.push("stable_device_identity_unavailable");
         }
 
