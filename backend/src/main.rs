@@ -99,6 +99,62 @@ fn stable_aliases(directory: &std::path::Path) -> std::io::Result<Value> {
 }
 
 // A failed or empty ancestry probe is not evidence of an unprotected disk.
+
+/// Convert one lsblk JSON node into conservative policy evidence.
+/// Probes that lsblk cannot authoritatively answer remain unknown.
+fn disk_evidence_from_lsblk(
+    node: &Value,
+    aliases: &std::collections::BTreeMap<String, Vec<String>>,
+    system_ancestors: &[String],
+    ancestry_observed: bool,
+) -> storage_policy::DiskEvidence {
+    let path = node.get("path").and_then(Value::as_str);
+    let kind = node.get("type").and_then(Value::as_str);
+    let filesystem = node.get("fstype").and_then(Value::as_str);
+    let stable_device_id = path
+        .and_then(|path| aliases.get(path))
+        .and_then(|items| items.first())
+        .cloned();
+    let mounted = if filesystem == Some("swap") {
+        Some(true)
+    } else {
+        node.get("mountpoints")
+            .and_then(Value::as_array)
+            .map(|mounts| Some(!mounts.iter().all(Value::is_null)))
+            .unwrap_or(None)
+    };
+    let partitioned = node.get("children")
+        .and_then(Value::as_array)
+        .map(|children| Some(!children.is_empty()))
+        .unwrap_or(None);
+    let read_only = node.get("ro").and_then(|value| {
+        value.as_bool()
+            .or_else(|| value.as_u64().map(|number| number != 0))
+            .or_else(|| value.as_str().and_then(|text| match text {
+                "0" => Some(false),
+                "1" => Some(true),
+                _ => None,
+            }))
+    });
+    storage_policy::DiskEvidence {
+        stable_device_id,
+        whole_disk: kind.map(|kind| kind == "disk"),
+        system_disk_or_ancestor: if ancestry_observed {
+            path.map(|path| system_ancestors.iter().any(|ancestor| ancestor == path))
+        } else { None },
+        mounted,
+        swap: if filesystem == Some("swap") { Some(true) } else { None },
+        raid_member: if matches!(kind, Some("raid" | "md"))
+            || filesystem == Some("linux_raid_member") { Some(true) } else { None },
+        partitioned,
+        signatures_present: filesystem.filter(|value| !value.is_empty()).map(|_| true),
+        lvm_physical_volume: if kind == Some("lvm") || filesystem == Some("LVM2_member") {
+            Some(true)
+        } else { None },
+        read_only,
+    }
+}
+
 fn root_ancestry_status(root_source: &str, ancestors: &[String]) -> &'static str {
     if root_source.starts_with("/dev/") && !ancestors.is_empty() {
         "observed"
@@ -338,6 +394,35 @@ mod tests {
             },
             path,
         )
+    }
+
+    #[test]
+    fn lsblk_empty_fstype_never_proves_a_blank_disk() {
+        let node = serde_json::json!({
+            "path": "/dev/sdb", "type": "disk", "fstype": null,
+            "mountpoints": [], "children": [], "ro": false
+        });
+        let aliases = std::collections::BTreeMap::from([(
+            "/dev/sdb".to_string(), vec!["/dev/disk/by-id/wwn-test".to_string()]
+        )]);
+        let evidence = disk_evidence_from_lsblk(&node, &aliases, &[], true);
+        assert_eq!(evidence.stable_device_id.as_deref(), Some("/dev/disk/by-id/wwn-test"));
+        assert_eq!(evidence.signatures_present, None);
+        assert_eq!(evidence.swap, None);
+        assert!(matches!(evidence.eligibility(), storage_policy::Eligibility::Unknown { .. }));
+    }
+
+    #[test]
+    fn lsblk_partition_and_mount_evidence_is_rejected() {
+        let node = serde_json::json!({
+            "path": "/dev/sdb", "type": "disk", "fstype": null,
+            "mountpoints": ["/srv/data"], "children": [{"path": "/dev/sdb1"}], "ro": false
+        });
+        let aliases = std::collections::BTreeMap::from([(
+            "/dev/sdb".to_string(), vec!["/dev/disk/by-id/wwn-test".to_string()]
+        )]);
+        let evidence = disk_evidence_from_lsblk(&node, &aliases, &[], true);
+        assert!(matches!(evidence.eligibility(), storage_policy::Eligibility::NotEligible { .. }));
     }
 
     #[test]
