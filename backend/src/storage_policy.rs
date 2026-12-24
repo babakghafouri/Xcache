@@ -212,14 +212,20 @@ mod tests {
         let mut evidence = clean();
         evidence.mounted = Some(true);
         evidence.raid_member = None;
-        assert!(matches!(evidence.eligibility(), Eligibility::NotEligible { .. }));
+        assert!(matches!(
+            evidence.eligibility(),
+            Eligibility::NotEligible { .. }
+        ));
     }
 
     #[test]
     fn empty_stable_identity_is_unknown() {
         let mut evidence = clean();
         evidence.stable_device_id = Some(String::new());
-        assert!(matches!(evidence.eligibility(), Eligibility::Unknown { .. }));
+        assert!(matches!(
+            evidence.eligibility(),
+            Eligibility::Unknown { .. }
+        ));
     }
 
     #[test]
