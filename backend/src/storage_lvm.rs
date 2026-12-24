@@ -14,10 +14,16 @@ pub struct LvmReport {
 
 fn parse_report(success: bool, stdout: &str, report_key: &str) -> LvmReport {
     if !success {
-        return LvmReport { status: "unknown", rows: Vec::new() };
+        return LvmReport {
+            status: "unknown",
+            rows: Vec::new(),
+        };
     }
     let Ok(value) = serde_json::from_str::<Value>(stdout) else {
-        return LvmReport { status: "unknown", rows: Vec::new() };
+        return LvmReport {
+            status: "unknown",
+            rows: Vec::new(),
+        };
     };
     let Some(rows) = value
         .get("report")
@@ -25,18 +31,37 @@ fn parse_report(success: bool, stdout: &str, report_key: &str) -> LvmReport {
         .and_then(|reports| reports.iter().find_map(|report| report.get(report_key)))
         .and_then(Value::as_array)
     else {
-        return LvmReport { status: "unknown", rows: Vec::new() };
+        return LvmReport {
+            status: "unknown",
+            rows: Vec::new(),
+        };
     };
     if rows.iter().any(|row| !row.is_object()) {
-        return LvmReport { status: "unknown", rows: Vec::new() };
+        return LvmReport {
+            status: "unknown",
+            rows: Vec::new(),
+        };
     }
-    LvmReport { status: "observed", rows: rows.clone() }
+    LvmReport {
+        status: "observed",
+        rows: rows.clone(),
+    }
 }
 
 fn collect_report(program: &str, columns: &str, report_key: &str) -> LvmReport {
     let output = Command::new("timeout")
-        .args(["5s", program, "--readonly", "--reportformat", "json",
-               "--units", "b", "--nosuffix", "--options", columns])
+        .args([
+            "5s",
+            program,
+            "--readonly",
+            "--reportformat",
+            "json",
+            "--units",
+            "b",
+            "--nosuffix",
+            "--options",
+            columns,
+        ])
         .output();
     match output {
         Ok(output) => parse_report(
@@ -44,7 +69,10 @@ fn collect_report(program: &str, columns: &str, report_key: &str) -> LvmReport {
             &String::from_utf8_lossy(&output.stdout),
             report_key,
         ),
-        Err(_) => LvmReport { status: "unknown", rows: Vec::new() },
+        Err(_) => LvmReport {
+            status: "unknown",
+            rows: Vec::new(),
+        },
     }
 }
 
@@ -52,13 +80,19 @@ fn collect_report(program: &str, columns: &str, report_key: &str) -> LvmReport {
 /// the corresponding LVM inventory command succeeded and reported no objects.
 pub fn inventory() -> Value {
     let pvs = collect_report(
-        "pvs", "pv_name,vg_name,pv_size,pv_free,pv_attr", "pv",
+        "pvs",
+        "pv_name,vg_name,pv_size,pv_free,pv_attr",
+        "pv",
     );
     let vgs = collect_report(
-        "vgs", "vg_name,pv_count,lv_count,vg_size,vg_free,vg_attr", "vg",
+        "vgs",
+        "vg_name,pv_count,lv_count,vg_size,vg_free,vg_attr",
+        "vg",
     );
     let lvs = collect_report(
-        "lvs", "lv_name,vg_name,lv_size,lv_attr,segtype,devices", "lv",
+        "lvs",
+        "lv_name,vg_name,lv_size,lv_attr,segtype,devices",
+        "lv",
     );
     serde_json::json!({
         "read_only": true,
@@ -77,7 +111,7 @@ mod tests {
 
     #[test]
     fn parses_a_valid_empty_inventory_as_observed() {
-        let input = r#"{"report":[{"pv":[]}]}"#;
+        let input = r#"{ "report": [{ "pv": [] }] }"#;
         let result = parse_report(true, input, "pv");
         assert_eq!(result.status, "observed");
         assert!(result.rows.is_empty());
@@ -85,7 +119,7 @@ mod tests {
 
     #[test]
     fn parses_structured_rows_without_coercing_values() {
-        let input = r#"{"report":[{"vg":[{"vg_name":"cache-vg","pv_count":"2","vg_size":"1000"}]}]}"#;
+        let input = r#"{ "report": [{ "vg": [{ "vg_name": "cache-vg", "pv_count": "2", "vg_size": "1000" }] }] }"#;
         let result = parse_report(true, input, "vg");
         assert_eq!(result.status, "observed");
         assert_eq!(result.rows[0]["vg_name"], "cache-vg");
@@ -94,7 +128,7 @@ mod tests {
 
     #[test]
     fn command_failure_is_unknown_not_empty() {
-        let result = parse_report(false, r#"{"report":[{"pv":[]}]}"#, "pv");
+        let result = parse_report(false, r#"{ "report": [{ "pv": [] }] }"#, "pv");
         assert_eq!(result.status, "unknown");
         assert!(result.rows.is_empty());
     }
@@ -102,7 +136,10 @@ mod tests {
     #[test]
     fn malformed_or_missing_report_is_unknown() {
         assert_eq!(parse_report(true, "not json", "pv").status, "unknown");
-        assert_eq!(parse_report(true, r#"{"report":[]}"#, "pv").status, "unknown");
-        assert_eq!(parse_report(true, r#"{"report":[{"pv":[null]}]}"#, "pv").status, "unknown");
+        assert_eq!(parse_report(true, r#"{ "report": [] }"#, "pv").status, "unknown");
+        assert_eq!(
+            parse_report(true, r#"{ "report": [{ "pv": [null] }] }"#, "pv").status,
+            "unknown"
+        );
     }
 }
