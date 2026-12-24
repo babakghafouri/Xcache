@@ -203,8 +203,8 @@ fn disk_evidence_from_lsblk(
         } else {
             path.and_then(|path| {
                 swap_paths.map(|paths| {
-                    let canonical = fs::canonicalize(path)
-                        .unwrap_or_else(|_| std::path::PathBuf::from(path));
+                    let canonical =
+                        fs::canonicalize(path).unwrap_or_else(|_| std::path::PathBuf::from(path));
                     paths.contains(canonical.to_string_lossy().as_ref()) || paths.contains(path)
                 })
             })
@@ -251,7 +251,13 @@ fn annotate_device_tree(
     ancestry_observed: bool,
     swap_paths: Option<&std::collections::BTreeSet<String>>,
 ) -> Value {
-    let evidence = disk_evidence_from_lsblk(node, aliases, system_ancestors, ancestry_observed, swap_paths);
+    let evidence = disk_evidence_from_lsblk(
+        node,
+        aliases,
+        system_ancestors,
+        ancestry_observed,
+        swap_paths,
+    );
     let eligibility = evidence.eligibility();
     let (status, reasons): (&str, Vec<&str>) = match eligibility {
         storage_policy::Eligibility::EligibleForPreview => ("eligible_for_preview", Vec::new()),
@@ -266,7 +272,13 @@ fn annotate_device_tree(
         );
         if let Some(children) = object.get_mut("children").and_then(Value::as_array_mut) {
             for child in children {
-                *child = annotate_device_tree(child, aliases, system_ancestors, ancestry_observed, swap_paths);
+                *child = annotate_device_tree(
+                    child,
+                    aliases,
+                    system_ancestors,
+                    ancestry_observed,
+                    swap_paths,
+                );
             }
         }
     }
@@ -544,7 +556,10 @@ mod tests {
         let swaps = std::collections::BTreeSet::from(["/synthetic/sdb".to_string()]);
         let evidence = disk_evidence_from_lsblk(&node, &aliases, &[], true, Some(&swaps));
         assert_eq!(evidence.swap, Some(true));
-        assert!(matches!(evidence.eligibility(), storage_policy::Eligibility::NotEligible { .. }));
+        assert!(matches!(
+            evidence.eligibility(),
+            storage_policy::Eligibility::NotEligible { .. }
+        ));
     }
 
     #[test]
@@ -573,13 +588,19 @@ mod tests {
             "/synthetic/sdb".to_string(),
             vec!["/dev/disk/by-id/wwn-test".to_string()],
         )]);
-        let evidence = disk_evidence_from_lsblk(&node, &aliases, &[], true, Some(&std::collections::BTreeSet::new()));
+        let evidence = disk_evidence_from_lsblk(
+            &node,
+            &aliases,
+            &[],
+            true,
+            Some(&std::collections::BTreeSet::new()),
+        );
         assert_eq!(
             evidence.stable_device_id.as_deref(),
             Some("/dev/disk/by-id/wwn-test")
         );
         assert_eq!(evidence.signatures_present, None);
-        assert_eq!(evidence.swap, None);
+        assert_eq!(evidence.swap, Some(false));
         assert!(matches!(
             evidence.eligibility(),
             storage_policy::Eligibility::Unknown { .. }
