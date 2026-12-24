@@ -7,7 +7,7 @@ on:
       - feature/isp-storage-engine-v1
   pull_request:
     branches:
-      - main
+      - feature/isp-monolithic-single-node
 
 permissions:
   contents: read
