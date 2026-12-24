@@ -7,15 +7,14 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
-import json
 import os
-import shutil
 import ssl
 import tempfile
 import threading
 from datetime import datetime, timezone
 import urllib.error
 import urllib.request
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -27,7 +26,8 @@ from backend.dns_catalog import canonical_domain, merge_catalog, render_unbound
 class RemoteCatalog:
     version: str
     domains: tuple[str, ...]
-    etag: str | None
+    etag: str
+    addresses: tuple[str, ...] = ()
 
 
 class CatalogError(RuntimeError):
@@ -37,50 +37,93 @@ class CatalogError(RuntimeError):
 class XccCatalogClient:
     """Authenticated HTTPS catalog client; TLS verification is never disabled."""
 
-    def __init__(self, url: str, token: str, timeout: float = 10.0):
-        if not url.startswith("https://") or not token or "\n" in token:
-            raise ValueError("A valid HTTPS URL and runtime token are required")
+    def __init__(self, url: str, token: str, timeout: float = 10.0, addresses: str = "members"):
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
+            raise ValueError("A valid HTTPS catalog URL is required")
+        if not token or any(char in token for char in "\\r\\n"):
+            raise ValueError("A runtime bearer token is required")
+        if addresses != "members":
+            raise ValueError("Unsupported XCC address selector")
         self.url, self._token, self.timeout = url, token, timeout
+        self.addresses = addresses
         self._etag: str | None = None
         self._cached: RemoteCatalog | None = None
 
     @staticmethod
-    def _validate_payload(payload: object) -> tuple[str, tuple[str, ...]]:
-        if not isinstance(payload, dict) or set(payload) != {"version", "domains"}:
-            raise CatalogError("Catalog schema mismatch")
-        version, raw_domains = payload["version"], payload["domains"]
-        if not isinstance(version, str) or not version.strip() or len(version) > 128:
-            raise CatalogError("Catalog version is invalid")
-        if not isinstance(raw_domains, list) or len(raw_domains) > 100_000:
-            raise CatalogError("Catalog domains are invalid")
-        try:
-            domains = tuple(sorted({canonical_domain(item) for item in raw_domains}))
-        except (TypeError, ValueError):
-            raise CatalogError("Catalog contains an invalid domain") from None
-        return version, domains
+    def _validate_payload(payload: str) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
+        """Validate the versioned XCC list protocol; never interpret received text as commands."""
+        lines = payload.splitlines()
+        if not lines or lines[0] != "XCC DNS list 1":
+            raise CatalogError("Catalog protocol version mismatch")
+        domains, addresses = set(), set()
+        ended = False
+        for line in lines[1:]:
+            if line == "end":
+                ended = True
+                continue
+            if ended:
+                raise CatalogError("Catalog contains trailing data")
+            fields = line.split()
+            if len(fields) != 2:
+                raise CatalogError("Catalog record schema mismatch")
+            kind, value = fields
+            if kind == "ip":
+                try:
+                    addresses.add(str(ipaddress.IPv4Address(value)))
+                except ipaddress.AddressValueError:
+                    raise CatalogError("Catalog contains an invalid address") from None
+            elif kind == "name":
+                try:
+                    domains.add(canonical_domain(value))
+                except (TypeError, ValueError):
+                    raise CatalogError("Catalog contains an invalid domain") from None
+            else:
+                raise CatalogError("Catalog record type is invalid")
+        if not ended:
+            raise CatalogError("Catalog response is incomplete")
+        if domains and not addresses:
+            raise CatalogError("Catalog has domains but no cache addresses")
+        if len(domains) > 100_000 or len(addresses) > 64:
+            raise CatalogError("Catalog exceeds supported limits")
+        return "1", tuple(sorted(domains)), tuple(sorted(addresses))
 
     def fetch(self) -> RemoteCatalog:
-        headers = {"Accept": "application/json", "Authorization": f"Bearer {self._token}"}
+        parts = urlsplit(self.url)
+        query = dict(parse_qsl(parts.query, keep_blank_values=True))
+        query.update({"format": "list", "addresses": self.addresses})
+        url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
+        headers = {"Accept": "text/plain", "Authorization": f"Bearer {self._token}"}
         if self._etag:
             headers["If-None-Match"] = self._etag
-        request = urllib.request.Request(self.url, headers=headers)
+        request = urllib.request.Request(url, headers=headers)
         try:
             with urllib.request.urlopen(request, timeout=self.timeout, context=ssl.create_default_context()) as response:
                 if response.status != 200:
                     raise CatalogError("Unexpected catalog response")
-                payload = json.loads(response.read(2_000_001))
+                body = response.read(2_000_001)
+                if len(body) > 2_000_000:
+                    raise CatalogError("Catalog response exceeds size limit")
                 etag = response.headers.get("ETag")
         except urllib.error.HTTPError as exc:
-            if exc.code == 304 and self._cached:
+            if exc.code == 304:
+                if self._cached is None:
+                    raise CatalogError("Catalog returned 304 without a cached version") from None
                 return self._cached
             if exc.code in (401, 403):
                 raise CatalogError("Catalog authentication rejected") from None
             raise CatalogError(f"Catalog request failed ({exc.code})") from None
-        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, UnicodeDecodeError):
-            raise CatalogError("Catalog unavailable or invalid JSON") from None
+        except (urllib.error.URLError, TimeoutError, OSError, UnicodeDecodeError):
+            raise CatalogError("Catalog unavailable or invalid") from None
 
-        version, domains = self._validate_payload(payload)
-        result = RemoteCatalog(version, domains, etag)
+        if not isinstance(etag, str) or not etag.strip() or len(etag) > 256:
+            raise CatalogError("Catalog response is missing a valid ETag")
+        try:
+            payload = body.decode("utf-8", errors="strict")
+        except UnicodeDecodeError:
+            raise CatalogError("Catalog response is not UTF-8") from None
+        version, domains, addresses = self._validate_payload(payload)
+        result = RemoteCatalog(version, domains, etag, addresses)
         self._etag, self._cached = etag, result
         return result
 

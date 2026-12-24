@@ -1,4 +1,3 @@
-import json
 import urllib.error
 from pathlib import Path
 
@@ -85,15 +84,20 @@ def test_api_requires_https_and_runtime_token():
 
 
 def test_api_rejects_bad_schema_without_domain_guessing():
-    client = XccCatalogClient("https://xcc.invalid/catalog", "runtime-only")
-    for payload in ({}, {"version": "1", "domains": "example.com"}, {"version": "", "domains": []},
-                    {"version": "1", "domains": ["*.example.com"]}):
+    for payload in (
+        "",
+        "XCC DNS list 2\\nname example.com\\nend\\n",
+        "XCC DNS list 1\\nname *.example.com\\nip 192.0.2.1\\nend\\n",
+        "XCC DNS list 1\\nname example.com\\nend\\n",
+        "XCC DNS list 1\\nname example.com\\nip 999.1.1.1\\nend\\n",
+        "XCC DNS list 1\\nip 192.0.2.1\\nname example.com\\nend\\ntrailing\\n",
+    ):
         with pytest.raises(CatalogError):
-            client._validate_payload(payload)  # schema contract is shared with transport parser
+            XccCatalogClient._validate_payload(payload)
 
 
-def test_catalog_client_sends_bearer_and_etag_and_reuses_304(monkeypatch):
-    client = XccCatalogClient("https://xcc.invalid/catalog", "runtime-only")
+def test_catalog_client_sends_bearer_etag_and_list_contract_and_reuses_304(monkeypatch):
+    client = XccCatalogClient("https://xcc.invalid/catalog?tenant=test", "runtime-only")
     requests = []
 
     class Response:
@@ -107,7 +111,7 @@ def test_catalog_client_sends_bearer_and_etag_and_reuses_304(monkeypatch):
             return False
 
         def read(self, _limit):
-            return json.dumps({"version": "v1", "domains": ["Example.COM."]}).encode()
+            return b"XCC DNS list 1\\nip 192.0.2.44\\nname Example.COM.\\nend\\n"
 
     def respond(request, **_kwargs):
         requests.append(request)
@@ -120,9 +124,13 @@ def test_catalog_client_sends_bearer_and_etag_and_reuses_304(monkeypatch):
     first = client.fetch()
     second = client.fetch()
 
-    assert first.version == second.version == "v1"
+    assert first.version == second.version == "1"
     assert first.domains == second.domains == ("example.com",)
+    assert first.addresses == second.addresses == ("192.0.2.44",)
     assert requests[0].get_header("Authorization") == "Bearer runtime-only"
+    assert "format=list" in requests[0].full_url
+    assert "addresses=members" in requests[0].full_url
+    assert "tenant=test" in requests[0].full_url
     assert requests[1].get_header("If-none-match") == '"catalog-v1"'
 
 
@@ -141,3 +149,31 @@ def test_catalog_client_rejects_unauthorized_token_without_echoing_it(monkeypatc
 
 def test_status_never_claims_listener_health(tmp_path):
     assert synchronizer(tmp_path).status()["host_listener_state"] == "unknown"
+
+
+
+def test_catalog_304_without_cache_is_rejected(monkeypatch):
+    client = XccCatalogClient("https://xcc.invalid/catalog", "runtime-only")
+
+    def not_modified(request, **_kwargs):
+        raise urllib.error.HTTPError(request.full_url, 304, "Not Modified", {}, None)
+
+    monkeypatch.setattr("backend.dns_sync.urllib.request.urlopen", not_modified)
+    with pytest.raises(CatalogError, match="without a cached version"):
+        client.fetch()
+
+
+def test_catalog_rejects_missing_etag(monkeypatch):
+    client = XccCatalogClient("https://xcc.invalid/catalog", "runtime-only")
+
+    class Response:
+        status = 200
+        headers = {}
+        def __enter__(self): return self
+        def __exit__(self, *_): return False
+        def read(self, _limit):
+            return b"XCC DNS list 1\\nip 192.0.2.44\\nname example.com\\nend\\n"
+
+    monkeypatch.setattr("backend.dns_sync.urllib.request.urlopen", lambda *_a, **_k: Response())
+    with pytest.raises(CatalogError, match="ETag"):
+        client.fetch()
