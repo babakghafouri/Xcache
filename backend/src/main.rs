@@ -274,7 +274,10 @@ fn probe_lvm_physical_volume(path: &str) -> Option<bool> {
         ])
         .output()
         .ok()?;
-    lvm_pv_evidence_from_output(output.status.success(), &String::from_utf8_lossy(&output.stdout))
+    lvm_pv_evidence_from_output(
+        output.status.success(),
+        &String::from_utf8_lossy(&output.stdout),
+    )
 }
 
 /// A successful mdadm export containing MD_UUID is positive RAID-member evidence.
@@ -715,7 +718,10 @@ mod tests {
     #[test]
     fn lvm_probe_output_requires_success_and_device_paths() {
         assert_eq!(lvm_pv_evidence_from_output(true, ""), Some(false));
-        assert_eq!(lvm_pv_evidence_from_output(true, "  /dev/sdb  \n"), Some(true));
+        assert_eq!(
+            lvm_pv_evidence_from_output(true, "  /dev/sdb  \n"),
+            Some(true)
+        );
         assert_eq!(lvm_pv_evidence_from_output(false, ""), None);
         assert_eq!(lvm_pv_evidence_from_output(true, "not-a-device"), None);
     }
