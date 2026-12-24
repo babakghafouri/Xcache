@@ -71,7 +71,7 @@ public sealed class ApiKeyFileModeTests : IDisposable
     public void ALaterStartupDoesNotPrintTheFullApiKey()
     {
         var key = _apiKeyService.GetApiKey();
-        var printed = CaptureDisplay(revealKey: false);
+        var printed = CaptureDisplay();
 
         Assert.DoesNotContain(key, printed);
         Assert.Contains(_keyPath, printed);
