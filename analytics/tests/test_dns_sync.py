@@ -1,4 +1,5 @@
 import json
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -89,6 +90,53 @@ def test_api_rejects_bad_schema_without_domain_guessing():
                     {"version": "1", "domains": ["*.example.com"]}):
         with pytest.raises(CatalogError):
             client._validate_payload(payload)  # schema contract is shared with transport parser
+
+
+def test_catalog_client_sends_bearer_and_etag_and_reuses_304(monkeypatch):
+    client = XccCatalogClient("https://xcc.invalid/catalog", "runtime-only")
+    requests = []
+
+    class Response:
+        status = 200
+        headers = {"ETag": '"catalog-v1"'}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self, _limit):
+            return json.dumps({"version": "v1", "domains": ["Example.COM."]}).encode()
+
+    def respond(request, **_kwargs):
+        requests.append(request)
+        if len(requests) == 1:
+            return Response()
+        raise urllib.error.HTTPError(request.full_url, 304, "Not Modified", {}, None)
+
+    monkeypatch.setattr("backend.dns_sync.urllib.request.urlopen", respond)
+
+    first = client.fetch()
+    second = client.fetch()
+
+    assert first.version == second.version == "v1"
+    assert first.domains == second.domains == ("example.com",)
+    assert requests[0].get_header("Authorization") == "Bearer runtime-only"
+    assert requests[1].get_header("If-none-match") == '"catalog-v1"'
+
+
+def test_catalog_client_rejects_unauthorized_token_without_echoing_it(monkeypatch):
+    client = XccCatalogClient("https://xcc.invalid/catalog", "runtime-only")
+
+    def reject(request, **_kwargs):
+        raise urllib.error.HTTPError(request.full_url, 401, "Unauthorized", {}, None)
+
+    monkeypatch.setattr("backend.dns_sync.urllib.request.urlopen", reject)
+
+    with pytest.raises(CatalogError, match="authentication rejected") as error:
+        client.fetch()
+    assert "runtime-only" not in str(error.value)
 
 
 def test_status_never_claims_listener_health(tmp_path):
