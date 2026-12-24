@@ -79,12 +79,14 @@ public sealed class ApiKeyFileModeTests : IDisposable
     }
 
     [Fact]
-    public void AFirstStartPrintsTheFullApiKey()
+    public void AFirstStartDoesNotPrintTheFullApiKey()
     {
         var key = _apiKeyService.GetApiKey();
-        var printed = CaptureDisplay(revealKey: true);
+        var printed = CaptureDisplay();
 
-        Assert.Contains(key, printed);
+        Assert.DoesNotContain(key, printed);
+        Assert.Contains(_keyPath, printed);
+        Assert.Contains("lm_…", printed);
     }
 
     /// <summary>
@@ -94,7 +96,7 @@ public sealed class ApiKeyFileModeTests : IDisposable
     /// line first or a first start masks the key a new user needs to log in.
     /// </summary>
     [Fact]
-    public void TheStartupOrderRevealsTheKeyOnAFirstStart()
+    public void TheStartupBannerNeverRevealsTheKey()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory != null && !File.Exists(Path.Combine(directory.FullName, "lancache-manager.sln")))
@@ -105,26 +107,23 @@ public sealed class ApiKeyFileModeTests : IDisposable
         var root = directory?.FullName ?? throw new DirectoryNotFoundException("Repository root not found");
         var startup = File.ReadAllText(Path.Combine(root, "Api", "LancacheManager", "Program.cs"));
 
-        var read = startup.IndexOf("apiKeyService.GetApiKey();", StringComparison.Ordinal);
-        var banner = startup.IndexOf("apiKeyService.DisplayApiKey(", StringComparison.Ordinal);
+        Assert.Contains("apiKeyService.DisplayApiKey();", startup);
+        Assert.DoesNotContain("DisplayApiKey(revealKey:", startup);
 
-        Assert.True(read >= 0, "Startup never reads the API key, so the banner masks it on a first start");
-        Assert.True(read < banner, "Startup writes the banner before it reads the API key");
-
-        _apiKeyService.GetApiKey();
-        var printed = CaptureDisplay(revealKey: _apiKeyService.WasNewKeyGenerated);
-
-        Assert.Contains(File.ReadAllText(_keyPath).Trim(), printed);
+        var key = _apiKeyService.GetApiKey();
+        var printed = CaptureDisplay();
+        Assert.DoesNotContain(key, printed);
+        Assert.Contains(_keyPath, printed);
     }
 
-    private string CaptureDisplay(bool revealKey)
+    private string CaptureDisplay()
     {
         var original = Console.Out;
         var writer = new StringWriter();
         Console.SetOut(writer);
         try
         {
-            _apiKeyService.DisplayApiKey(revealKey);
+            _apiKeyService.DisplayApiKey();
         }
         finally
         {

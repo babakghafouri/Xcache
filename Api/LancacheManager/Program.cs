@@ -1193,12 +1193,11 @@ using (var scope = app.Services.CreateScope())
 // then skips because the destination now exists, leaving the real settings orphaned on disk.
 app.Services.GetRequiredService<IServiceScheduleRegistry>();
 
-// First start (no api_key.txt) prints the key. Later restarts only print the file path.
+// The API key is never printed to console output or logs; retrieve it through a protected operator channel.
 var apiKeyService = app.Services.GetRequiredService<ApiKeyService>();
-// The flag is only set once the key file has been read or created, and the argument below is read
-// before DisplayApiKey runs that read itself, so without this line a first start masks the key.
+// Ensure the owner-only key file exists before displaying the non-secret startup banner.
 apiKeyService.GetApiKey();
-apiKeyService.DisplayApiKey(revealKey: apiKeyService.WasNewKeyGenerated);
+apiKeyService.DisplayApiKey();
 
 // If a new API key was generated (data folder was deleted), invalidate all old sessions
 // so existing browser cookies cannot authenticate against the new key. The sessions being

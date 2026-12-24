@@ -198,12 +198,11 @@ public class ApiKeyService
 
 
     /// <summary>
-    /// Writes the startup banner. The full key is printed only when <paramref name="revealKey"/> is
-    /// true: the first start, when the file did not exist, and after a rotation. Later restarts
-    /// print the file path and a short hint, so a log scrape is not enough to use the recovery
-    /// endpoints that accept this key.
+    /// Writes a startup banner without exposing the installation key to console logs.
+    /// The key remains in its owner-only file and must be retrieved through a protected
+    /// operator channel when initial setup requires it.
     /// </summary>
-    public void DisplayApiKey(bool revealKey)
+    public void DisplayApiKey()
     {
         var apiKey = GetApiKey();
 
@@ -219,15 +218,8 @@ public class ApiKeyService
         Console.WriteLine($"  Running as UID: {puid} / GID: {pgid}");
         Console.WriteLine("");
         Console.WriteLine("  API KEY (installation ownership, recovery, Metrics, and API documentation)");
-        if (revealKey)
-        {
-            Console.WriteLine($"  {apiKey}");
-        }
-        else
-        {
-            Console.WriteLine("  Printed only when the key is first created or rotated.");
-            Console.WriteLine($"  Hint: {MaskedApiKey(apiKey)}");
-        }
+        Console.WriteLine("  The full key is never printed to console output or logs.");
+        Console.WriteLine($"  Hint: {MaskedApiKey(apiKey)}");
 
         Console.WriteLine("");
         Console.WriteLine($"  File: {_apiKeyPath}");
