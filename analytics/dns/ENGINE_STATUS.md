@@ -20,3 +20,9 @@
 - Persistent audit history and restart-safe rollback metadata.
 - Operator dashboard and end-to-end DNS tests in isolated network namespaces.
 - Production host validation remains an operator-owned task; no host was accessed or changed.
+
+## XCC API wire contract
+- The historical XCC DNS endpoint uses the versioned text response `XCC DNS list 1`, followed by validated `ip` and `name` records and a terminal `end` line.
+- Requests ask for `format=list&addresses=members`, send a runtime Bearer token over HTTPS with normal certificate verification, and use the response ETag for conditional retrieval.
+- Returned XCC addresses are retained as source metadata only; they are not promoted to the configurable cache target.
+- Invalid, incomplete, oversized, unversioned, unauthorized, or ETag-less responses fail closed. No response content is executed.
