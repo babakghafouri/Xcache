@@ -124,6 +124,25 @@ fn probe_disk_signature(path: &str) -> Option<bool> {
     signature_evidence_from_blkid_status(output.status.code())
 }
 
+/// Parse active swap block-device paths from /proc/swaps. Swap files are
+/// intentionally omitted: their backing filesystem is evaluated through mounts.
+fn parse_swap_device_paths(contents: &str) -> std::collections::BTreeSet<String> {
+    contents
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_whitespace().next())
+        .filter(|path| path.starts_with("/dev/"))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Read swap state independently of lsblk. A read failure remains unknown.
+fn active_swap_device_paths() -> Option<std::collections::BTreeSet<String>> {
+    fs::read_to_string("/proc/swaps")
+        .ok()
+        .map(|contents| parse_swap_device_paths(&contents))
+}
+
 /// Convert one lsblk JSON node into conservative policy evidence.
 /// Probes that lsblk cannot authoritatively answer remain unknown.
 fn disk_evidence_from_lsblk(
@@ -131,6 +150,7 @@ fn disk_evidence_from_lsblk(
     aliases: &std::collections::BTreeMap<String, Vec<String>>,
     system_ancestors: &[String],
     ancestry_observed: bool,
+    swap_paths: Option<&std::collections::BTreeSet<String>>,
 ) -> storage_policy::DiskEvidence {
     let path = node.get("path").and_then(Value::as_str);
     let kind = node.get("type").and_then(Value::as_str);
@@ -176,7 +196,7 @@ fn disk_evidence_from_lsblk(
         swap: if filesystem == Some("swap") {
             Some(true)
         } else {
-            None
+            path.and_then(|path| swap_paths.map(|paths| paths.contains(path)))
         },
         raid_member: if matches!(kind, Some("raid" | "md"))
             || filesystem == Some("linux_raid_member")
@@ -218,8 +238,9 @@ fn annotate_device_tree(
     aliases: &std::collections::BTreeMap<String, Vec<String>>,
     system_ancestors: &[String],
     ancestry_observed: bool,
+    swap_paths: Option<&std::collections::BTreeSet<String>>,
 ) -> Value {
-    let evidence = disk_evidence_from_lsblk(node, aliases, system_ancestors, ancestry_observed);
+    let evidence = disk_evidence_from_lsblk(node, aliases, system_ancestors, ancestry_observed, swap_paths);
     let eligibility = evidence.eligibility();
     let (status, reasons): (&str, Vec<&str>) = match eligibility {
         storage_policy::Eligibility::EligibleForPreview => ("eligible_for_preview", Vec::new()),
@@ -234,7 +255,7 @@ fn annotate_device_tree(
         );
         if let Some(children) = object.get_mut("children").and_then(Value::as_array_mut) {
             for child in children {
-                *child = annotate_device_tree(child, aliases, system_ancestors, ancestry_observed);
+                *child = annotate_device_tree(child, aliases, system_ancestors, ancestry_observed, swap_paths);
             }
         }
     }
@@ -305,12 +326,13 @@ async fn storage_devices(
             Err(_) => (std::collections::BTreeMap::new(), None),
         };
         let ancestry_observed = root_ancestry_status(&root_source, &system_ancestors) == "observed";
+        let swap_paths = active_swap_device_paths();
         let blockdevices = inventory["blockdevices"]
             .as_array()
             .map(|devices| {
                 devices
                     .iter()
-                    .map(|device| annotate_device_tree(device, &aliases, &system_ancestors, ancestry_observed))
+                    .map(|device| annotate_device_tree(device, &aliases, &system_ancestors, ancestry_observed, swap_paths.as_ref()))
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
@@ -491,6 +513,30 @@ mod tests {
     }
 
     #[test]
+    fn proc_swaps_parser_records_block_devices_but_not_swap_files() {
+        let contents = "Filename Type Size Used Priority\n/dev/sdb1 partition 1048572 0 -2\n/swapfile file 1048572 0 -3\n";
+        let paths = parse_swap_device_paths(contents);
+        assert!(paths.contains("/dev/sdb1"));
+        assert!(!paths.contains("/swapfile"));
+    }
+
+    #[test]
+    fn independently_observed_swap_device_is_rejected() {
+        let node = serde_json::json!({
+            "path": "/synthetic/sdb", "type": "disk", "fstype": null,
+            "mountpoints": [], "children": [], "ro": false
+        });
+        let aliases = std::collections::BTreeMap::from([(
+            "/synthetic/sdb".to_string(),
+            vec!["/dev/disk/by-id/wwn-test".to_string()],
+        )]);
+        let swaps = std::collections::BTreeSet::from(["/synthetic/sdb".to_string()]);
+        let evidence = disk_evidence_from_lsblk(&node, &aliases, &[], true, Some(&swaps));
+        assert_eq!(evidence.swap, Some(true));
+        assert!(matches!(evidence.eligibility(), storage_policy::Eligibility::NotEligible { .. }));
+    }
+
+    #[test]
     fn blkid_exit_codes_are_classified_conservatively() {
         assert_eq!(signature_evidence_from_blkid_status(Some(0)), Some(true));
         assert_eq!(signature_evidence_from_blkid_status(Some(2)), Some(false));
@@ -516,7 +562,7 @@ mod tests {
             "/synthetic/sdb".to_string(),
             vec!["/dev/disk/by-id/wwn-test".to_string()],
         )]);
-        let evidence = disk_evidence_from_lsblk(&node, &aliases, &[], true);
+        let evidence = disk_evidence_from_lsblk(&node, &aliases, &[], true, Some(&std::collections::BTreeSet::new()));
         assert_eq!(
             evidence.stable_device_id.as_deref(),
             Some("/dev/disk/by-id/wwn-test")
@@ -539,7 +585,7 @@ mod tests {
             "/synthetic/sdb".to_string(),
             vec!["/dev/disk/by-id/wwn-test".to_string()],
         )]);
-        let evidence = disk_evidence_from_lsblk(&node, &aliases, &[], true);
+        let evidence = disk_evidence_from_lsblk(&node, &aliases, &[], true, Some(&std::collections::BTreeSet::new()));
         assert!(matches!(
             evidence.eligibility(),
             storage_policy::Eligibility::NotEligible { .. }
