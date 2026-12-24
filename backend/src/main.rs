@@ -617,7 +617,13 @@ mod tests {
             "/synthetic/sdb".to_string(),
             vec!["/dev/disk/by-id/wwn-test".to_string()],
         )]);
-        let evidence = disk_evidence_from_lsblk(&node, &aliases, &[], true, Some(&std::collections::BTreeSet::new()));
+        let evidence = disk_evidence_from_lsblk(
+            &node,
+            &aliases,
+            &[],
+            true,
+            Some(&std::collections::BTreeSet::new()),
+        );
         assert!(matches!(
             evidence.eligibility(),
             storage_policy::Eligibility::NotEligible { .. }
