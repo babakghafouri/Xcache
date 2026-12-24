@@ -509,11 +509,11 @@ mod tests {
     #[test]
     fn lsblk_empty_fstype_never_proves_a_blank_disk() {
         let node = serde_json::json!({
-            "path": "/dev/sdb", "type": "disk", "fstype": null,
+            "path": "/synthetic/sdb", "type": "disk", "fstype": null,
             "mountpoints": [], "children": [], "ro": false
         });
         let aliases = std::collections::BTreeMap::from([(
-            "/dev/sdb".to_string(),
+            "/synthetic/sdb".to_string(),
             vec!["/dev/disk/by-id/wwn-test".to_string()],
         )]);
         let evidence = disk_evidence_from_lsblk(&node, &aliases, &[], true);
@@ -532,11 +532,11 @@ mod tests {
     #[test]
     fn lsblk_partition_and_mount_evidence_is_rejected() {
         let node = serde_json::json!({
-            "path": "/dev/sdb", "type": "disk", "fstype": null,
-            "mountpoints": ["/srv/data"], "children": [{"path": "/dev/sdb1"}], "ro": false
+            "path": "/synthetic/sdb", "type": "disk", "fstype": null,
+            "mountpoints": ["/srv/data"], "children": [{"path": "/synthetic/sdb1"}], "ro": false
         });
         let aliases = std::collections::BTreeMap::from([(
-            "/dev/sdb".to_string(),
+            "/synthetic/sdb".to_string(),
             vec!["/dev/disk/by-id/wwn-test".to_string()],
         )]);
         let evidence = disk_evidence_from_lsblk(&node, &aliases, &[], true);
