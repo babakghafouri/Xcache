@@ -189,7 +189,11 @@ fn disk_evidence_from_lsblk(
         signatures_present: filesystem
             .filter(|value| !value.is_empty())
             .map(|_| true)
-            .or_else(|| (kind == Some("disk")).then(|| path.and_then(probe_disk_signature)).flatten()),
+            .or_else(|| {
+                (kind == Some("disk"))
+                    .then(|| path.and_then(probe_disk_signature))
+                    .flatten()
+            }),
         lvm_physical_volume: if kind == Some("lvm") || filesystem == Some("LVM2_member") {
             Some(true)
         } else {
