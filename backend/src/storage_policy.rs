@@ -33,14 +33,62 @@ impl DiskEvidence {
         }
 
         check_whole_disk(self.whole_disk, &mut rejected, &mut unknown);
-        check(self.system_disk_or_ancestor, "system_disk_or_ancestor", "system_ancestry_unknown", &mut rejected, &mut unknown);
-        check(self.mounted, "mounted", "mount_state_unknown", &mut rejected, &mut unknown);
-        check(self.swap, "swap_device", "swap_state_unknown", &mut rejected, &mut unknown);
-        check(self.raid_member, "raid_member", "raid_state_unknown", &mut rejected, &mut unknown);
-        check(self.partitioned, "has_partitions", "partition_state_unknown", &mut rejected, &mut unknown);
-        check(self.signatures_present, "filesystem_or_raid_signature_present", "signature_scan_unknown", &mut rejected, &mut unknown);
-        check(self.lvm_physical_volume, "existing_lvm_physical_volume", "lvm_state_unknown", &mut rejected, &mut unknown);
-        check(self.read_only, "device_is_read_only", "read_only_state_unknown", &mut rejected, &mut unknown);
+        check(
+            self.system_disk_or_ancestor,
+            "system_disk_or_ancestor",
+            "system_ancestry_unknown",
+            &mut rejected,
+            &mut unknown,
+        );
+        check(
+            self.mounted,
+            "mounted",
+            "mount_state_unknown",
+            &mut rejected,
+            &mut unknown,
+        );
+        check(
+            self.swap,
+            "swap_device",
+            "swap_state_unknown",
+            &mut rejected,
+            &mut unknown,
+        );
+        check(
+            self.raid_member,
+            "raid_member",
+            "raid_state_unknown",
+            &mut rejected,
+            &mut unknown,
+        );
+        check(
+            self.partitioned,
+            "has_partitions",
+            "partition_state_unknown",
+            &mut rejected,
+            &mut unknown,
+        );
+        check(
+            self.signatures_present,
+            "filesystem_or_raid_signature_present",
+            "signature_scan_unknown",
+            &mut rejected,
+            &mut unknown,
+        );
+        check(
+            self.lvm_physical_volume,
+            "existing_lvm_physical_volume",
+            "lvm_state_unknown",
+            &mut rejected,
+            &mut unknown,
+        );
+        check(
+            self.read_only,
+            "device_is_read_only",
+            "read_only_state_unknown",
+            &mut rejected,
+            &mut unknown,
+        );
 
         if !rejected.is_empty() {
             Eligibility::NotEligible { reasons: rejected }
@@ -130,7 +178,10 @@ mod tests {
         for set_hazard in setters {
             let mut evidence = clean();
             set_hazard(&mut evidence);
-            assert!(matches!(evidence.eligibility(), Eligibility::NotEligible { .. }));
+            assert!(matches!(
+                evidence.eligibility(),
+                Eligibility::NotEligible { .. }
+            ));
         }
     }
 
@@ -138,7 +189,10 @@ mod tests {
     fn missing_stable_identity_is_unknown() {
         let mut evidence = clean();
         evidence.stable_device_id = None;
-        assert!(matches!(evidence.eligibility(), Eligibility::Unknown { .. }));
+        assert!(matches!(
+            evidence.eligibility(),
+            Eligibility::Unknown { .. }
+        ));
     }
 
     #[test]
