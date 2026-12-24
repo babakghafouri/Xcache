@@ -214,7 +214,7 @@ fn disk_evidence_from_lsblk(
         {
             Some(true)
         } else {
-            None
+            path.and_then(probe_raid_member)
         },
         partitioned,
         signatures_present: filesystem
@@ -232,6 +232,37 @@ fn disk_evidence_from_lsblk(
         },
         read_only,
     }
+}
+
+/// A successful mdadm export containing MD_UUID is positive RAID-member evidence.
+/// A missing utility, non-zero status, timeout, or unrecognized output remains UNKNOWN:
+/// mdadm's generic failure status is not proof that a device has no RAID metadata.
+fn raid_member_from_mdadm_export(success: bool, stdout: &str) -> Option<bool> {
+    if success
+        && stdout.lines().any(|line| {
+            line.strip_prefix("MD_UUID=")
+                .is_some_and(|uuid| !uuid.trim().is_empty())
+        })
+    {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+/// Read-only positive RAID probe. Negative results are deliberately inconclusive.
+fn probe_raid_member(path: &str) -> Option<bool> {
+    if !path.starts_with("/dev/") {
+        return None;
+    }
+    let output = Command::new("timeout")
+        .args(["5s", "mdadm", "--examine", "--export", "--", path])
+        .output()
+        .ok()?;
+    raid_member_from_mdadm_export(
+        output.status.success(),
+        std::str::from_utf8(&output.stdout).ok()?,
+    )
 }
 
 fn root_ancestry_status(root_source: &str, ancestors: &[String]) -> &'static str {
@@ -628,6 +659,23 @@ mod tests {
             evidence.eligibility(),
             storage_policy::Eligibility::NotEligible { .. }
         ));
+    }
+
+    #[test]
+    fn mdadm_export_requires_positive_uuid_evidence() {
+        assert_eq!(
+            raid_member_from_mdadm_export(true, "MD_UUID=1234-ABCD\\nMD_LEVEL=raid1\\n"),
+            Some(true)
+        );
+        assert_eq!(raid_member_from_mdadm_export(true, "MD_LEVEL=raid1\\n"), None);
+        assert_eq!(raid_member_from_mdadm_export(false, ""), None);
+        assert_eq!(raid_member_from_mdadm_export(false, "MD_UUID=1234-ABCD\\n"), None);
+    }
+
+    #[test]
+    fn raid_probe_rejects_non_device_paths_without_execution() {
+        assert_eq!(probe_raid_member("relative/sdb"), None);
+        assert_eq!(probe_raid_member("/etc/passwd"), None);
     }
 
     #[test]
