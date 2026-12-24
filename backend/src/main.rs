@@ -1,4 +1,5 @@
 pub mod storage_policy;
+pub mod storage_lvm;
 
 use axum::{
     extract::State,
@@ -527,6 +528,19 @@ async fn storage_summary(
     }
 }
 
+async fn storage_lvm_inventory(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<ApiError>)> {
+    if !authorized(&headers, &state) {
+        return Err(unauthorized());
+    }
+    let result = tokio::task::spawn_blocking(storage_lvm::inventory)
+        .await
+        .map_err(|_| internal_error("LVM inventory task failed"))?;
+    Ok(Json(result))
+}
+
 async fn unbound_status(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -579,6 +593,7 @@ async fn main() {
         .route("/", get(index))
         .route("/api/v1/health", get(health))
         .route("/api/v1/storage/devices", get(storage_devices))
+        .route("/api/v1/storage/lvm", get(storage_lvm_inventory))
         .route("/api/v1/storage/summary", get(storage_summary))
         .route("/api/v1/dns/unbound", get(unbound_status))
         .with_state(state);
