@@ -675,9 +675,15 @@ mod tests {
             raid_member_from_mdadm_export(true, "MD_UUID=1234-ABCD\nMD_LEVEL=raid1\n"),
             Some(true)
         );
-        assert_eq!(raid_member_from_mdadm_export(true, "MD_LEVEL=raid1\n"), None);
+        assert_eq!(
+            raid_member_from_mdadm_export(true, "MD_LEVEL=raid1\n"),
+            None
+        );
         assert_eq!(raid_member_from_mdadm_export(false, ""), None);
-        assert_eq!(raid_member_from_mdadm_export(false, "MD_UUID=1234-ABCD\n"), None);
+        assert_eq!(
+            raid_member_from_mdadm_export(false, "MD_UUID=1234-ABCD\n"),
+            None
+        );
     }
 
     #[test]
