@@ -102,6 +102,28 @@ fn stable_aliases(
 
 // A failed or empty ancestry probe is not evidence of an unprotected disk.
 
+/// Classify blkid low-level probe exit codes without treating execution errors as blank media.
+/// util-linux: 0 = signature found, 2 = no identifiable signature, 8 = ambivalent signatures.
+fn signature_evidence_from_blkid_status(code: Option<i32>) -> Option<bool> {
+    match code {
+        Some(0) | Some(8) => Some(true),
+        Some(2) => Some(false),
+        _ => None,
+    }
+}
+
+/// Probe only whole-disk nodes. The command is read-only and receives the device as one argv item.
+fn probe_disk_signature(path: &str) -> Option<bool> {
+    if !path.starts_with("/dev/") {
+        return None;
+    }
+    let output = Command::new("timeout")
+        .args(["5s", "blkid", "-p", "-o", "export", "--", path])
+        .output()
+        .ok()?;
+    signature_evidence_from_blkid_status(output.status.code())
+}
+
 /// Convert one lsblk JSON node into conservative policy evidence.
 /// Probes that lsblk cannot authoritatively answer remain unknown.
 fn disk_evidence_from_lsblk(
@@ -164,7 +186,10 @@ fn disk_evidence_from_lsblk(
             None
         },
         partitioned,
-        signatures_present: filesystem.filter(|value| !value.is_empty()).map(|_| true),
+        signatures_present: filesystem
+            .filter(|value| !value.is_empty())
+            .map(|_| true)
+            .or_else(|| (kind == Some("disk")).then(|| path.and_then(probe_disk_signature)).flatten()),
         lvm_physical_volume: if kind == Some("lvm") || filesystem == Some("LVM2_member") {
             Some(true)
         } else {
@@ -459,6 +484,22 @@ mod tests {
             },
             path,
         )
+    }
+
+    #[test]
+    fn blkid_exit_codes_are_classified_conservatively() {
+        assert_eq!(signature_evidence_from_blkid_status(Some(0)), Some(true));
+        assert_eq!(signature_evidence_from_blkid_status(Some(2)), Some(false));
+        assert_eq!(signature_evidence_from_blkid_status(Some(8)), Some(true));
+        assert_eq!(signature_evidence_from_blkid_status(Some(4)), None);
+        assert_eq!(signature_evidence_from_blkid_status(Some(124)), None);
+        assert_eq!(signature_evidence_from_blkid_status(None), None);
+    }
+
+    #[test]
+    fn signature_probe_rejects_non_device_paths_without_execution() {
+        assert_eq!(probe_disk_signature("relative/sdb"), None);
+        assert_eq!(probe_disk_signature("/etc/passwd"), None);
     }
 
     #[test]
