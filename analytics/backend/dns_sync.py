@@ -6,6 +6,7 @@ operator explicitly constructs a synchronizer with the required callbacks.
 from __future__ import annotations
 
 import hashlib
+import fcntl
 import ipaddress
 import json
 import os
@@ -16,6 +17,7 @@ import threading
 from datetime import datetime, timezone
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -107,13 +109,13 @@ class DnsSynchronizer:
         self.last_digest: str | None = None
         self.audit: list[dict] = []
 
-    def preview(self, default_catalog: dict, xcc_domains=(), custom_domains=()) -> dict:
+    def preview(self, default_catalog: dict, xcc_domains=(), custom_domains=(), *, catalog_version: str) -> dict:
         if self.mode == "external":
             return {"mode": "external", "apply_allowed": False, "reason": "External DNS is read-only"}
         merged = merge_catalog(default_catalog, xcc_domains, custom_domains, self.target)
         rendered = render_unbound(merged)
         return {
-            "mode": self.mode, "apply_allowed": True, "content": rendered,
+            "mode": self.mode, "apply_allowed": True, "catalog_version": catalog_version, "content": rendered,
             "sha256": hashlib.sha256(rendered.encode()).hexdigest(),
             "zone_count": len(merged["zones"]), "record_count": sum(map(len, merged["records"].values())),
             "duplicate_count": len(merged["duplicates"]), "conflicts": merged["conflicts"],
@@ -141,6 +143,19 @@ class DnsSynchronizer:
         finally:
             temp.unlink(missing_ok=True)
 
+    @contextmanager
+    def _process_lock(self):
+        """Serialize writers across threads, worker processes, and service instances."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = self.path.parent / f".{self.path.name}.xcache.lock"
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+
     def apply(self, preview: dict, *, expected_version: str) -> dict:
         if self.mode != "internal" or not preview.get("apply_allowed"):
             raise CatalogError("Apply is disabled for this DNS mode")
@@ -150,7 +165,9 @@ class DnsSynchronizer:
             raise CatalogError("Preview digest mismatch")
         if not expected_version:
             raise CatalogError("A catalog version is required")
-        with self._lock:
+        if preview.get("catalog_version") != expected_version:
+            raise CatalogError("Catalog preview is stale; fetch and preview the current version")
+        with self._lock, self._process_lock():
             self.last_sync = datetime.now(timezone.utc).isoformat()
             old = self.path.read_bytes() if self.path.exists() else None
             old_mode = self.path.stat().st_mode & 0o777 if self.path.exists() else 0o640
@@ -197,7 +214,7 @@ class DnsSynchronizer:
         source = Path(backup)
         if not source.is_file() or source.parent.resolve() != self.backup_dir.resolve():
             raise CatalogError("Unknown backup")
-        with self._lock:
+        with self._lock, self._process_lock():
             previous = self.path.read_bytes() if self.path.exists() else None
             mode = self.path.stat().st_mode & 0o777 if self.path.exists() else 0o640
             try:
