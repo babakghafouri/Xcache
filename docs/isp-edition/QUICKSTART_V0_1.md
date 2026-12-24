@@ -41,6 +41,7 @@ Do not publish port 8787 directly to the Internet. Remote access should go throu
 - GET /api/v1/health — agent health.
 - GET /api/v1/storage/devices — authenticated lsblk inventory.
 - GET /api/v1/storage/summary — authenticated cache mount capacity; explicitly reports unprovisioned when the cache path is only a directory on the OS disk.
+- GET /api/v1/storage/lvm — authenticated, read-only PV/VG/LV inventory. Each report has its own `observed` or `unknown` status; an empty observed list is distinct from a failed probe.
 - GET /api/v1/dns/unbound — authenticated Unbound service state and optional unbound-control statistics.
 
 All endpoints except health require Authorization: Bearer token.
