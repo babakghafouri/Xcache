@@ -76,7 +76,9 @@ fn command_output(program: &str, args: &[&str]) -> Result<String, String> {
 }
 
 // Stable aliases are informational; their presence does not authorize writes.
-fn stable_aliases(directory: &std::path::Path) -> std::io::Result<Value> {
+fn stable_aliases(
+    directory: &std::path::Path,
+) -> std::io::Result<std::collections::BTreeMap<String, Vec<String>>> {
     let mut aliases = std::collections::BTreeMap::<String, Vec<String>>::new();
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
@@ -95,7 +97,7 @@ fn stable_aliases(directory: &std::path::Path) -> std::io::Result<Value> {
     for paths in aliases.values_mut() {
         paths.sort();
     }
-    Ok(serde_json::json!(aliases))
+    Ok(aliases)
 }
 
 // A failed or empty ancestry probe is not evidence of an unprotected disk.
@@ -266,8 +268,13 @@ async fn storage_devices(
             Vec::new()
         };
 
-        let aliases_result = stable_aliases(std::path::Path::new("/dev/disk/by-id"));
-        let aliases = aliases_result.clone().unwrap_or_default();
+        let (aliases, aliases_value) = match stable_aliases(std::path::Path::new("/dev/disk/by-id")) {
+            Ok(aliases) => {
+                let value = serde_json::json!(aliases);
+                (aliases, Some(value))
+            }
+            Err(_) => (std::collections::BTreeMap::new(), None),
+        };
         let ancestry_observed = root_ancestry_status(&root_source, &system_ancestors) == "observed";
         let blockdevices = inventory["blockdevices"]
             .as_array()
@@ -279,7 +286,7 @@ async fn storage_devices(
             })
             .unwrap_or_default();
         Ok::<_, String>(serde_json::json!({
-            "stable_aliases": aliases_result.ok(),
+            "stable_aliases": aliases_value,
             "blockdevices": blockdevices,
             "root_ancestry_status": root_ancestry_status(&root_source, &system_ancestors),
             "root_source": root_source,
