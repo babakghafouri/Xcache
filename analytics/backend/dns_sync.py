@@ -41,9 +41,26 @@ class XccCatalogClient:
     """Authenticated HTTPS catalog client; TLS verification is never disabled."""
 
     def __init__(self, url: str, token: str, timeout: float = 10.0):
-        if not url.startswith("https://") or not token or "\n" in token:
+        # Parse the endpoint rather than trusting a string prefix. User-info and
+        # fragments are rejected so credentials cannot be smuggled in the URL.
+        try:
+            parsed = urlsplit(url)
+            valid_port = parsed.port is None or 1 <= parsed.port <= 65535
+        except (TypeError, ValueError):
+            valid_port = False
+            parsed = None
+        if (
+            parsed is None or parsed.scheme != "https" or not parsed.hostname
+            or parsed.username is not None or parsed.password is not None
+            or parsed.fragment or not valid_port
+            or any(ord(char) < 33 or ord(char) == 127 for char in url)
+            or not isinstance(token, str) or not token or token != token.strip()
+            or any(ord(char) < 33 or ord(char) == 127 for char in token)
+            or not isinstance(timeout, (int, float)) or isinstance(timeout, bool)
+            or not 0 < timeout <= 60
+        ):
             raise ValueError("A valid HTTPS URL and runtime token are required")
-        self.url, self._token, self.timeout = url, token, timeout
+        self.url, self._token, self.timeout = url, token, float(timeout)
         self._etag: str | None = None
         self._cached: RemoteCatalog | None = None
 
