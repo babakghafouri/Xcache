@@ -202,9 +202,7 @@ const XcacheNocOverview: React.FC<XcacheNocOverviewProps> = ({
               <span style={{ width: `${cacheFill}%` }} />
             </div>
           ) : (
-            <p className="xcache-noc__empty">
-              {t('dashboard.xcacheNoc.storage.unavailable')}
-            </p>
+            <p className="xcache-noc__empty">{t('dashboard.xcacheNoc.storage.unavailable')}</p>
           )}
           <div className="xcache-noc__storage-meta">
             <span>

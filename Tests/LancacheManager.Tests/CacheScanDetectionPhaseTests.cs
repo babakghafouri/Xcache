@@ -3777,6 +3777,12 @@ public sealed class CacheScanDetectionPhaseTests
         });
 
         Assert.Equal(OperationStatus.Failed, (await WaitForTerminalAsync(tracker, scanId)).Status);
+        if (outcomeSaveFails)
+        {
+            // The scan card can become terminal before the background retry has reacquired the repair.
+            // Wait for the repair worker to enter its held resume before asserting the persisted phase.
+            await ((PhaseReconciliation)ctx.Scan).RepairEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
         var pending = Assert.Single(ctx._operationStateService.GetPendingRepairs(), repair => repair.Id == scanId);
         Assert.Equal(outcomeSaveFails ? OperationRepairPhase.Running : OperationRepairPhase.Repairing, pending.Phase);
         held.SetResult();
@@ -5337,6 +5343,10 @@ public sealed class CacheScanDetectionPhaseTests
             capabilityService,
             Idle())
     {
+        /// <summary>Signals that the repair worker has entered its resume callback.</summary>
+        public TaskCompletionSource RepairEntered { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         /// <summary>When set, a repair stays in its resume until the test completes this.</summary>
         public TaskCompletionSource? HeldRepair { get; set; }
 
@@ -5345,6 +5355,7 @@ public sealed class CacheScanDetectionPhaseTests
             CancellationToken stoppingToken)
         {
             stoppingToken.ThrowIfCancellationRequested();
+            RepairEntered.TrySetResult();
             if (HeldRepair is not null)
             {
                 await HeldRepair.Task.WaitAsync(stoppingToken);
