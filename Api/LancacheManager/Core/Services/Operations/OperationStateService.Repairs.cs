@@ -60,6 +60,10 @@ public partial class OperationStateService
         try
         {
             var replacement = CopyRepair(repair);
+            // Defer cache-generation invalidation for game/service removals until StartWorkAsync
+            // has actually passed the repair blockers. Keep this invariant in the state service,
+            // rather than relying on every caller to remember the internal repair flag.
+            replacement.DeferCacheRemovalStartMark |= replacement.Type is OperationType.GameRemoval or OperationType.ServiceRemoval;
             ValidateNewRepair(replacement);
 
             await _repairStateGate.WaitAsync(cancellationToken);
@@ -85,7 +89,7 @@ public partial class OperationStateService
 
         // Game and service removals can wait for the cache lock after their repair is prepared.
         // Mark those only when the first mutation is authorized, not while they are waiting.
-        if (RemovesCacheFiles(repair.Type) && !repair.DeferCacheRemovalStartMark)
+        if (RemovesCacheFiles(replacement.Type) && !replacement.DeferCacheRemovalStartMark)
         {
             await MarkRemovalStartAsync(repair.Id);
         }
