@@ -3765,9 +3765,6 @@ public sealed class CacheScanDetectionPhaseTests
     public async Task TheScanWorkerEndsItsCardWhileItsRepairRunsOrItsOutcomeSaveRetries(bool outcomeSaveFails)
     {
         using var ctx = new PhaseContext();
-        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        ((PhaseReconciliation)ctx.Scan).HeldRepair = held;
-
         var (tracker, scanId) = await StartFailingScanAsync(ctx, () =>
         {
             if (outcomeSaveFails)
@@ -3777,15 +3774,18 @@ public sealed class CacheScanDetectionPhaseTests
         });
 
         Assert.Equal(OperationStatus.Failed, (await WaitForTerminalAsync(tracker, scanId)).Status);
-        if (outcomeSaveFails)
-        {
-            // The scan card can become terminal before the background retry has reacquired the repair.
-            // Wait for the repair worker to enter its held resume before asserting the persisted phase.
-            await ((PhaseReconciliation)ctx.Scan).RepairEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        }
         var pending = Assert.Single(ctx._operationStateService.GetPendingRepairs(), repair => repair.Id == scanId);
         Assert.Equal(outcomeSaveFails ? OperationRepairPhase.Running : OperationRepairPhase.Repairing, pending.Phase);
-        held.SetResult();
+        if (outcomeSaveFails)
+        {
+            // A failed outcome write queues a retry at the configured one-minute retry interval.
+            // The run card must end while that retry is pending; it must not wait for the retry worker.
+            var pendingOutcomes = (System.Collections.Concurrent.ConcurrentDictionary<Guid, Func<Task>>)
+                typeof(OperationStateService)
+                    .GetField("_pendingOutcomes", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .GetValue(ctx._operationStateService)!;
+            Assert.Contains(scanId, pendingOutcomes.Keys);
+        }
     }
 
     [Fact]
