@@ -85,14 +85,11 @@ public partial class OperationStateService
 
         // Game and service removals can wait for the cache lock after their repair is prepared.
         // Mark those only when the first mutation is authorized, not while they are waiting.
-        if (RemovesCacheFiles(repair.Type) && !MarksRemovalOnWorkStart(repair.Type))
+        if (RemovesCacheFiles(repair.Type) && !repair.DeferCacheRemovalStartMark)
         {
             await MarkRemovalStartAsync(repair.Id);
         }
     }
-
-    private static bool MarksRemovalOnWorkStart(OperationType type) =>
-        type is OperationType.GameRemoval or OperationType.ServiceRemoval;
 
     // Before the run's first delete, and outside the admission gate: the generation change waits for a Steam
     // Start's send (up to its 30 s answer), which must hold back no other repair and not the live ingest's log lock.
@@ -161,7 +158,7 @@ public partial class OperationStateService
                             RecordWorkStart(next, datasource);
                         },
                         cancellationToken);
-                    markRemovalStart = MarksRemovalOnWorkStart(current.Type);
+                    markRemovalStart = current.DeferCacheRemovalStartMark;
                     break;
                 }
             }
@@ -1818,6 +1815,7 @@ public partial class OperationStateService
         if (current.Version != replacement.Version
             || current.Id != replacement.Id
             || current.Type != replacement.Type
+            || current.DeferCacheRemovalStartMark != replacement.DeferCacheRemovalStartMark
             || !string.Equals(current.Name, replacement.Name, StringComparison.Ordinal)
             || current.StartedAt != replacement.StartedAt
             || !NoticeEqual(current.Notice, replacement.Notice)
