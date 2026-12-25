@@ -11,3 +11,4 @@
 .xc-atlas button[aria-pressed=true]{border-color:#0891b2;background:#0891b222}
 .xc-scale{display:block;width:94px;height:9px;border-radius:4px;background:linear-gradient(90deg,hsl(184 80% 73%),hsl(184 80% 28%))}
 @media(max-width:760px){.xc-atlas{grid-template-columns:1fr}.xc-atlas aside{max-height:160px}.xc-tools select{margin:0}}
+.xc-world{min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}.xc-tools>*{max-width:100%}.xc-atlas aside{min-width:0}

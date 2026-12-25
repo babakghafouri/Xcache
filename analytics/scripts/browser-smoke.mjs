@@ -161,7 +161,12 @@ try {
  await page.locator('dialog[open] .table-wrap tbody tr').filter({hasText:'192.0.2.10'}).waitFor();
  await page.getByRole('button',{name:'بستن ×',exact:true}).click();
  await page.setViewportSize({width:390,height:844});await fits();await shot('clients-mobile');
- await go('Geography / ASN');
+ await go('Network Intelligence');
+ await page.getByRole('img',{name:/Country traffic/}).waitFor();
+ assert.ok(await page.locator('.xc-atlas path').count()>150);
+ await page.getByRole('button',{name:'Zoom in',exact:true}).click();
+ assert.match(await page.locator('.xc-atlas svg g').getAttribute('transform'),/scale\(1\.5\)/);
+ await page.locator('.xc-world').getByRole('button',{name:'Reset',exact:true}).click();
  await page.locator('.country-tile').filter({hasText:'Unknown'}).waitFor();
  await fits();await shot('geography-mobile');
  await page.setViewportSize({width:2048,height:900});await shot('geography-light');
