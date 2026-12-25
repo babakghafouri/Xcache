@@ -317,7 +317,7 @@ fn raid_member_evidence(
     if raid_member_from_mdadm_export(mdadm_success, mdadm_stdout) == Some(true) {
         return Some(true);
     }
-    match (wipefs_no_signatures, signature_evidence_from_blkid_status(blkid_status)) {
+    match (\n        wipefs_no_signatures,\n        signature_evidence_from_blkid_status(blkid_status),\n    ) {
         (Some(true), Some(false)) => Some(false),
         _ => None,
     }
@@ -336,7 +336,7 @@ fn probe_raid_member(path: &str) -> Option<bool> {
     let mdadm_stdout = std::str::from_utf8(&mdadm.stdout).ok()?;
 
     let wipefs = Command::new("timeout")
-        .args(["5s", "wipefs", "--no-act", "--noheadings", "--output", "TYPE", "--", path])
+        .args([\n            "5s",\n            "wipefs",\n            "--no-act",\n            "--noheadings",\n            "--output",\n            "TYPE",\n            "--",\n            path,\n        ])
         .output()
         .ok()?;
     let wipefs_stdout = std::str::from_utf8(&wipefs.stdout).ok()?;
@@ -826,7 +826,7 @@ mod tests {
 
     #[test]
     fn raid_absence_requires_two_independent_clean_signature_probes() {
-        assert_eq!(raid_member_evidence(false, "", Some(false), Some(2)), Some(false));
+        assert_eq!(\n            raid_member_evidence(false, "", Some(false), Some(2)),\n            Some(false)\n        );
         assert_eq!(raid_member_evidence(false, "", None, Some(2)), None);
         assert_eq!(raid_member_evidence(false, "", Some(false), Some(4)), None);
         assert_eq!(raid_member_evidence(false, "", Some(true), Some(2)), None);
