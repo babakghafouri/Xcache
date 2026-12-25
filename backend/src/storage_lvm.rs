@@ -76,8 +76,42 @@ fn collect_report(program: &str, columns: &str, report_key: &str) -> LvmReport {
     }
 }
 
-/// Return independent PV, VG, and LV reports. Empty observed arrays mean that
-/// the corresponding LVM inventory command succeeded and reported no objects.
+/// Query one row per LV segment so multi-PV and striped/other layouts are not
+/// collapsed into a single LV summary. The raw device field is evidence only:
+/// callers must resolve every referenced PV to a canonical physical device
+/// before making any safety decision.
+fn collect_segment_report() -> LvmReport {
+    let output = Command::new("timeout")
+        .args([
+            "5s",
+            "lvs",
+            "--readonly",
+            "--segments",
+            "--reportformat",
+            "json",
+            "--units",
+            "b",
+            "--nosuffix",
+            "--options",
+            "lv_name,vg_name,segtype,seg_start,seg_size,devices",
+        ])
+        .output();
+    match output {
+        Ok(output) => parse_report(
+            output.status.success(),
+            &String::from_utf8_lossy(&output.stdout),
+            "lv",
+        ),
+        Err(_) => LvmReport {
+            status: "unknown",
+            rows: Vec::new(),
+        },
+    }
+}
+
+/// Return independent PV, VG, LV, and LV-segment reports. Empty observed
+/// arrays mean that the corresponding read-only LVM command succeeded and
+/// reported no objects. Segment rows are not yet a physical dependency graph.
 pub fn inventory() -> Value {
     let pvs = collect_report("pvs", "pv_name,vg_name,pv_size,pv_free,pv_attr", "pv");
     let vgs = collect_report(
@@ -90,13 +124,15 @@ pub fn inventory() -> Value {
         "lv_name,vg_name,lv_size,lv_attr,segtype,devices",
         "lv",
     );
+    let segments = collect_segment_report();
     serde_json::json!({
         "read_only": true,
         "mutation_enabled": false,
         "reports": {
             "physical_volumes": { "status": pvs.status, "items": pvs.rows },
             "volume_groups": { "status": vgs.status, "items": vgs.rows },
-            "logical_volumes": { "status": lvs.status, "items": lvs.rows }
+            "logical_volumes": { "status": lvs.status, "items": lvs.rows },
+            "logical_volume_segments": { "status": segments.status, "items": segments.rows }
         }
     })
 }
@@ -120,6 +156,39 @@ mod tests {
         assert_eq!(result.status, "observed");
         assert_eq!(result.rows[0]["vg_name"], "cache-vg");
         assert_eq!(result.rows[0]["pv_count"], "2");
+    }
+
+    #[test]
+    fn parses_each_lv_segment_and_preserves_device_mapping() {
+        let input = r#"{
+            "report": [{
+                "lv": [
+                    {"lv_name":"cache","vg_name":"vg0","segtype":"linear","seg_start":"0","seg_size":"100","devices":"/dev/sdb(0)"},
+                    {"lv_name":"cache","vg_name":"vg0","segtype":"linear","seg_start":"100","seg_size":"100","devices":"/dev/sdc(0)"}
+                ]
+            }]
+        }"#;
+        let result = parse_report(true, input, "lv");
+        assert_eq!(result.status, "observed");
+        assert_eq!(result.rows.len(), 2);
+        assert_eq!(result.rows[0]["devices"], "/dev/sdb(0)");
+        assert_eq!(result.rows[1]["devices"], "/dev/sdc(0)");
+        assert_eq!(result.rows[0]["segtype"], "linear");
+    }
+
+    #[test]
+    fn segment_report_failure_is_unknown_not_an_empty_layout() {
+        let result = parse_report(false, r#"{ "report": [{ "lv": [] }] }"#, "lv");
+        assert_eq!(result.status, "unknown");
+        assert!(result.rows.is_empty());
+    }
+
+    #[test]
+    fn malformed_segment_rows_are_unknown() {
+        assert_eq!(
+            parse_report(true, r#"{ "report": [{ "lv": [null] }] }"#, "lv").status,
+            "unknown"
+        );
     }
 
     #[test]
