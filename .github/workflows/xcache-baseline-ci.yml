@@ -1,7 +1,7 @@
 name: XCache baseline CI
 on:
   push:
-    branches: [feature/xcache-infrastructure-v1, main]
+    branches: [feature/xcache-infrastructure-v1, fix/xcache-production-readiness, main]
   pull_request:
     branches: [feature/xcache-infrastructure-v1, main]
   workflow_dispatch:
