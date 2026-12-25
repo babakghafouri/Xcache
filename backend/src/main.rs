@@ -237,11 +237,7 @@ fn disk_evidence_from_lsblk(
 
 /// Classify pvs output conservatively. Empty successful output means no PV was
 /// reported for the explicitly restricted device; malformed output is UNKNOWN.
-fn lvm_pv_evidence_from_output(
-    success: bool,
-    stdout: &str,
-    expected_path: &str,
-) -> Option<bool> {
+fn lvm_pv_evidence_from_output(success: bool, stdout: &str, expected_path: &str) -> Option<bool> {
     if !success || !expected_path.starts_with("/dev/") {
         return None;
     }
@@ -824,10 +820,7 @@ mod tests {
             lvm_pv_evidence_from_output(true, "not-a-device", "/dev/sdb"),
             None
         );
-        assert_eq!(
-            lvm_pv_evidence_from_output(true, "", "relative/sdb"),
-            None
-        );
+        assert_eq!(lvm_pv_evidence_from_output(true, "", "relative/sdb"), None);
     }
 
     #[test]
