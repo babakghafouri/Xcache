@@ -237,8 +237,12 @@ fn disk_evidence_from_lsblk(
 
 /// Classify pvs output conservatively. Empty successful output means no PV was
 /// reported for the explicitly restricted device; malformed output is UNKNOWN.
-fn lvm_pv_evidence_from_output(success: bool, stdout: &str) -> Option<bool> {
-    if !success {
+fn lvm_pv_evidence_from_output(
+    success: bool,
+    stdout: &str,
+    expected_path: &str,
+) -> Option<bool> {
+    if !success || !expected_path.starts_with("/dev/") {
         return None;
     }
     let entries: Vec<&str> = stdout
@@ -249,7 +253,9 @@ fn lvm_pv_evidence_from_output(success: bool, stdout: &str) -> Option<bool> {
     if entries.is_empty() {
         return Some(false);
     }
-    if entries.iter().all(|entry| entry.starts_with("/dev/")) {
+    // A PV reported for a different path is not evidence about this candidate.
+    // Mixed or unexpected output is ambiguous and therefore remains UNKNOWN.
+    if entries.iter().all(|entry| *entry == expected_path) {
         Some(true)
     } else {
         None
@@ -278,6 +284,7 @@ fn probe_lvm_physical_volume(path: &str) -> Option<bool> {
     lvm_pv_evidence_from_output(
         output.status.success(),
         &String::from_utf8_lossy(&output.stdout),
+        path,
     )
 }
 
@@ -795,14 +802,32 @@ mod tests {
     }
 
     #[test]
-    fn lvm_probe_output_requires_success_and_device_paths() {
-        assert_eq!(lvm_pv_evidence_from_output(true, ""), Some(false));
+    fn lvm_probe_output_must_match_the_exact_candidate_device() {
         assert_eq!(
-            lvm_pv_evidence_from_output(true, "  /dev/sdb  \n"),
+            lvm_pv_evidence_from_output(true, "", "/dev/sdb"),
+            Some(false)
+        );
+        assert_eq!(
+            lvm_pv_evidence_from_output(true, "  /dev/sdb  \n", "/dev/sdb"),
             Some(true)
         );
-        assert_eq!(lvm_pv_evidence_from_output(false, ""), None);
-        assert_eq!(lvm_pv_evidence_from_output(true, "not-a-device"), None);
+        assert_eq!(
+            lvm_pv_evidence_from_output(true, "/dev/sdc\n", "/dev/sdb"),
+            None
+        );
+        assert_eq!(
+            lvm_pv_evidence_from_output(true, "/dev/sdb\n/dev/sdc\n", "/dev/sdb"),
+            None
+        );
+        assert_eq!(lvm_pv_evidence_from_output(false, "", "/dev/sdb"), None);
+        assert_eq!(
+            lvm_pv_evidence_from_output(true, "not-a-device", "/dev/sdb"),
+            None
+        );
+        assert_eq!(
+            lvm_pv_evidence_from_output(true, "", "relative/sdb"),
+            None
+        );
     }
 
     #[test]
