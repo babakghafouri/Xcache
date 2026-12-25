@@ -1397,2084 +1397,1737 @@
   "records": [
     {
       "name": "activision.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "adl.windows.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "aibixby.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "akmcdn.mc.moontontech.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "akmcdn.ml.youngjoygame.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "akmcdn.ztdheros.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "amupdatedl.microsoft.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "amupdatedl2.microsoft.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "amupdatedl3.microsoft.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "amupdatedl4.microsoft.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "amupdatedl5.microsoft.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "appldnld.apple.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "archive.raspberrypi.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "archive.ubuntu.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "ardownload.adobe.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "ardownload2.adobe.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "armdl.adobe.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "asia-sysupakdl.vivoglobal.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "asia-sysupawdl.vivoglobal.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "asia-sysupwsdl.vivoglobal.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "assetcdn.101.arenanetworks.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "assetcdn.102.arenanetworks.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "assetcdn.103.arenanetworks.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "assets1.xboxlive.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "assets1.xboxlive.com.edgesuite.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "assets1.xboxlive.com.nsatc.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "assets2.xboxlive.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "atvi.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "avira-update.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "b.akamaiedge.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "battle.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "bigota.d.miui.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "blizzard.gcdn.cloudn.co.kr",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "blizzard.vo.llnwd.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "blur-updates.lanparty.fyi",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "blzddist1-a.akamaihd.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "blzddist2-a.akamaihd.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "blzddist3-a.akamaihd.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "blzdist-d2r.necdn.leihuo.netease.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "blzdist-d3.necdn.leihuo.netease.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "blzdist-d4.necdn.leihuo.netease.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "blzdist-hs.necdn.leihuo.netease.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "blzdist-ow.necdn.leihuo.netease.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "blzdist-phx.necdn.leihuo.netease.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "blzdist-s2.necdn.leihuo.netease.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "blzdist-wow.necdn.leihuo.netease.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "bn.d.miui.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "boombeachgame.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "brawlstarsgame.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "c2r.ts.cdn.office.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "c3cdn.ml.youngjoygame.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cache.nixos.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "callofduty.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "canary.lancache.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "canary.uklans.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "ccs.cdn.wup.shop.nintendo.net.edgesuite.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdimage.ubuntu.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdn-11.eft-store.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdn-eu1.homecomingservers.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdn-na1.homecomingservers.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdn-na2.homecomingservers.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdn-na3.homecomingservers.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdn-patch.swtor.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdn.blizzard.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdn.c.shop.nintendowifi.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdn.gaijin.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdn.shop.wii.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdn.t.shop.nintendowifi.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdn.ubi.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdn.unrealengine.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdn.zaonce.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdn1.epicgames.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdn1.unrealengine.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdn2.epicgames.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdn2.unrealengine.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdn3.unrealengine.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cdnorg.d.miui.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cfcdn.ml.youngjoygame.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cl-453343cd.gcdn.co",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "clashofclans.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "clashroyaleapp.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cloud.centos.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cloudflare.epicgamescdn.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cloudfront.aws.pkgbase.freebsd.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cod-assets.cdn.callofduty.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cod-assets.cdn.callofduty.com.edgesuite.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cod.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "codm.garena.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "content.warframe.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cstore-pub-cos-seewo-report-tx.seewo.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cstore-pub-start-tx.seewo.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "ctr.shop.nintendo.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "cycdn.ml.youngjoygame.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "d.akamaiedge.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "d1.xboxlive.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dalyfeds.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "deb.debian.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "debuginfo.centos.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dist.blizzard.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dist.blizzard.com.edgesuite.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "distfiles-cdn.gentoo.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "distfiles.gentoo.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl-cdn.alpinelinux.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl-plugin.mb-cdn.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl-st.mb-cdn.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl-upgrade.mb-cdn.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl-wot-ak.wargaming.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl-wot-cdx.wargaming.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl-wot-gc.wargaming.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl-wot-se.wargaming.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl-wotblitz-gc.wargaming.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl-wowp-ak.wargaming.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl-wowp-cdx.wargaming.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl-wowp-gc.wargaming.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl-wowp-se.wargaming.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl-wows-ak.wargaming.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl-wows-cdx.wargaming.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl-wows-gc.wargaming.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl-wows-se.wargaming.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl.delivery.mp.microsoft.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl.fedoraproject.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl.google.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl.mb-cdn.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl.rockylinux.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dl2.wargaming.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "do.dsp.mp.microsoft.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "docker.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "docker.io",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "download-installer.cdn.mozilla.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "download.cdn.mozilla.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "download.dgameglobal.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "download.epicgames.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "download.mikrotik.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "download.mozilla.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "download.nai.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "download.opensuse.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "download.proxmox.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "download.sgameglobal.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "download.xbox.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "download.xbox.com.edgesuite.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "download2.epicgames.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "download3.epicgames.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "download4.epicgames.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "downloads.asterisk.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dscd.akamaiedge.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dseasb33srnrn.cloudfront.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "dyn.riotcdn.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "e87.dsca.akamaiedge.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "e87.dspg.akamaiedge.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "ea.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "eaassets.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "easports.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "ecs-lp1.hac.shop.nintendo.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "edge.blizzard.top.comcast.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "edgedl.me.gvt1.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "egdownload.fastly-edge.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "egs-cloudfront-chunks.epicgamescdn.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "epicgames-download1.akamaized.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "epicgames.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "epicgames.dev",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "faceit-cdn.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "faceit.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "fastly-download.epicgames.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "file-igamecj.akamaized.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "file.igamecj.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "filedelivery.nexusmods.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "firsttouchgames.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "fnyfeds.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "ftgames.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "ftp.debian.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "galaxyappstore.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "geisha-wup.cdn.nintendo.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "geisha-wup.cdn.nintendo.net.edgekey.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "geo.mirror.pkgbuild.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "ghcr.io",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "gjacky.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "gpubgm.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "gs-sec.ww.np.dl.playstation.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "gs2-ww-prod.psn.akadns.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "gs2.sonycoment.loris-e.llnwd.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "gs2.ww.prod.dl.playstation.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "gs2.ww.prod.dl.playstation.net.edgesuite.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "gst.prod.dl.playstation.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "hac.lp1.d4c.nintendo.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "hac.lp1.eshop.nintendo.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "hac.p01.d4c.nintendo.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "hac.p01.eshop.nintendo.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "haydaygame.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "honzik.avcdn.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "hpytimes.info",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "http.kali.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "httpredir.debian.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "hugeota.d.miui.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "idbe-wup.cdn.nintendo.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "idbe-wup.cdn.nintendo.net.edgekey.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "igamecj.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "imlizhi-store-https.seewo.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "in-sysupwsdl.vivoglobal.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "ingest.sentry.io",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "int.down.360safe.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "kali.download",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "kanzashi-wup.cdn.nintendo.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "kktv9.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "kwaicdn.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "l3cdn.riotgames.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "level3.blizzard.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "level3.nwhttppatch.crypticstudios.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "linux.oracle.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "listdl.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "litmus.lancache.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "litmus.uklans.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "live.patcher.elderscrollsonline.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "lizhitalk-store.seewo.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "loris-e.llnwd.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "lvlt.cdn.ea.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "mafiacdn-ak.phantixgames.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "mafiacdn-aw.phantixgames.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "mafiacdn-gc.phantixgames.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "microsoft.com.edgesuite.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "mirror.centos.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "mirror.issabel.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "mirror.pkgbuild.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "mirror.stream.centos.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "mirrorlist.centos.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "mirrors.centos.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "mirrors.fedoraproject.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "mirrors.mageia.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "mirrors.rockylinux.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "naeu-o-dn.playblackdesert.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "nydus.battle.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "officecdn.microsoft.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "onezapp.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "origin-a.akamaihd.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "oscdn.apple.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "ospserver.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "packages.asterisk.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "packages.linuxmint.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "patch-dl.ffxiv.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "patchcdn.pathofexile.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "patches.rockstargames.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "patches.totemarts.games",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "patches.totemarts.services",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "pdn.sharezilla.ir",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "pkg-containers.githubusercontent.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "pkg.freebsd.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "play-fe.googleapis.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "playstation.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "playstation.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "playstation.net.edgekey.net.globalredir.akadns88.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "playstation.net.edgekey88.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "playstation.net.edgesuite.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "playstation4.sony.akadns.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "pldtcdn.ml.youngjoygame.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "pls.patch.daybreakgames.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "ports.ubuntu.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "prod-encdn-ak.pgr-game.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "ps4.update.playstation.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "ps5.update.playstation.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "psn.akadns.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "psnobj.prod.dl.playstation.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "pubgmobile.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "qn-store-pub-tx.seewo.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "r5prod.stryder.respawn.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "raspbian.raspberrypi.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "releases.ubuntu.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "repo-default.voidlinux.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "repo.almalinux.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "repo.issabel.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "repo.radeon.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "repository.eset.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "repositorynocdn.eset.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "riotgamespatcher-a.akamaihd.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "riotgamespatcher-a.akamaihd.net.edgesuite.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "rockstargames.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "rockstargames.com.edgekey.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "ru-sysupwsdl.vivoglobal.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "sa-o-dn.playblackdesert.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "samsung-dict.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "samsungapps.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "samsungcloudcdn.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "samsungdive.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "samsungdm.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "samsungvisioncloud.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "samurai-wup.cdn.nintendo.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "sbixby.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "security.debian.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "security.ubuntu.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "services.ptco",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "sgst.prod.dl.playstation.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "sony.akadns.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "squadbustersgame.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "steamcontent.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "steampipe.akamaized.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "steampowered.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "steamserver.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "steamstatic.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "supercell.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "swcdn.apple.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "swdist.apple.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "tdatamaster.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "theia.dl.playstation.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "tmdb.np.dl.playstation.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "tnt-ea.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "trigger.lancache.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "trigger.uklans.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "tscdn.m365.static.microsoft",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "txcdn.ml.youngjoygame.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "uef.np.dl.playstation.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "ultimateota.d.miui.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "update-app-dra.hihonorcdn.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "update-cloud.2d585.cdn.bitdefender.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "update-onprem.2d585.cdn.bitdefender.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "update.cloud.2d585.cdn.bitdefender.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "update.dbankcdn.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "update.freebsd.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "update.hicloud.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "update.hihonorcdn.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "update.microsoft.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "update.nai.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "update1.freebsd.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "update2.freebsd.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "updates-http.cdn-apple.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "upgr-mmxv.cdn.bitdefender.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "upgrade.bitdefender.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "upgrade.mikrotik.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "vasdgame.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "vault.centos.org",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "vulcan.dl.playstation.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "wg.gcdn.co",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "wgus-wotasia.wargaming.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "wgus-woteu.wargaming.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "windowsupdate.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "wscdn.mc.moontontech.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "wscdn.ml.youngjoygame.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "wscdn.ztdheros.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "wshareit.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "wup.eshop.nintendo.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "wup.shop.nintendo.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "xbox-mbr.xboxlive.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "xbox.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "xboxlive.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "xboxlive.com.akadns.net",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "xboxservices.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "xvcf1.xboxlive.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "xvcf2.xboxlive.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     },
     {
       "name": "yum.oracle.com",
-      "rrclass": "A",
-      "rrtype": "185.255.208.35",
+      "rrtype": "A",
       "targetRole": "configurable-cache-target"
     }
   ],
