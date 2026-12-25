@@ -1093,7 +1093,7 @@ async fn main() -> Result<()> {
     } else {
         pool.begin().await?
     };
-    let games_map = query_game_downloads(&mut *claims, None, &excluded_game_ids).await?;
+    let games_map = query_game_downloads(&mut claims, None, &excluded_game_ids).await?;
     write_progress(progress_path.as_deref(), "querying", "signalr.gameDetect.db.complete", json!({}), 30.0, 0, 0)?;
     reporter.emit_progress(30.0, "signalr.gameDetect.db.complete", json!({}));
 
@@ -1213,7 +1213,7 @@ async fn main() -> Result<()> {
     write_progress(progress_path.as_deref(), "matching", "signalr.gameDetect.epic.detecting", json!({}), 70.0, 0, 0)?;
     reporter.emit_progress(70.0, "signalr.gameDetect.epic.detecting", json!({}));
 
-    let epic_records = query_epic_game_downloads(&mut *claims).await?;
+    let epic_records = query_epic_game_downloads(&mut claims).await?;
 
     if !epic_records.is_empty() {
         let epic_map = group_epic_records(&epic_records);
@@ -1323,7 +1323,7 @@ async fn main() -> Result<()> {
     // Built on full scans only: incremental runs skip Phase 5 entirely.
     let mut late = LateAttribution::default();
 
-    let named_records = query_named_game_downloads(&mut *claims).await?;
+    let named_records = query_named_game_downloads(&mut claims).await?;
 
     if !named_records.is_empty() {
         let named_map = group_named_records(&named_records);
@@ -1488,7 +1488,7 @@ async fn main() -> Result<()> {
         write_progress(progress_path.as_deref(), "services", "signalr.gameDetect.services.detecting", json!({}), 80.0, 0, 0)?;
         reporter.emit_progress(80.0, "signalr.gameDetect.services.detecting", json!({}));
 
-        let services_map = query_service_downloads(&mut *claims).await?;
+        let services_map = query_service_downloads(&mut claims).await?;
         claims.rollback().await?;
         let total_services = services_map.len();
         let mut services_processed = 0;
