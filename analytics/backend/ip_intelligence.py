@@ -182,7 +182,9 @@ def lookup_rdap(value):
     try:
         global _last_request
         with _lock:
-            wait = max(0.0, 0.25 - (time.monotonic() - _last_request))
+            now = time.monotonic()
+            wait = max(0.0, _last_request + 0.25 - now)
+            _last_request = max(now, _last_request + 0.25)
         if wait:
             time.sleep(wait)
         picked = _pick_network(address)
@@ -191,8 +193,6 @@ def lookup_rdap(value):
             ttl = 300
         else:
             base, network = picked
-            with _lock:
-                _last_request = time.monotonic()
             data = _https_json(base + "ip/" + urllib.parse.quote(str(address), safe=""))
             result = {"enabled": True, "status": "ok", "data": _rdap_summary(data, base, network, address)}
             ttl = 3600
