@@ -184,3 +184,32 @@ def test_catalog_client_rejects_unauthorized_token_without_echoing_it(monkeypatc
 
 def test_status_never_claims_listener_health(tmp_path):
     assert synchronizer(tmp_path).status()["host_listener_state"] == "unknown"
+
+
+
+def test_revert_failure_restores_absence_when_no_prior_config(tmp_path):
+    def fail_reload():
+        raise RuntimeError("reload failed")
+
+    engine = synchronizer(tmp_path, reload=fail_reload)
+    path = tmp_path / "unbound.conf"
+    backup = tmp_path / "backups" / "prior.conf.bak"
+    backup.parent.mkdir()
+    backup.write_text("server:\\n")
+    with pytest.raises(CatalogError, match="previous configuration state restored"):
+        engine.revert(backup)
+    assert not path.exists()
+    assert engine.status()["error"] == "RuntimeError"
+    assert engine.audit[-1]["result"] == "rolled_back"
+
+
+def test_revert_rejects_symlink_backup(tmp_path):
+    engine = synchronizer(tmp_path)
+    outside = tmp_path / "outside.bak"
+    outside.write_text("server:\\n")
+    link = tmp_path / "backups" / "linked.bak"
+    link.parent.mkdir()
+    link.symlink_to(outside)
+    with pytest.raises(CatalogError, match="Unknown backup"):
+        engine.revert(link)
+    assert not (tmp_path / "unbound.conf").exists()

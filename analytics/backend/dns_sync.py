@@ -212,11 +212,12 @@ class DnsSynchronizer:
         if self.mode != "internal":
             raise CatalogError("Revert is disabled for external DNS")
         source = Path(backup)
-        if not source.is_file() or source.parent.resolve() != self.backup_dir.resolve():
+        if source.is_symlink() or not source.is_file() or source.parent.resolve() != self.backup_dir.resolve():
             raise CatalogError("Unknown backup")
         with self._lock, self._process_lock():
             previous = self.path.read_bytes() if self.path.exists() else None
             mode = self.path.stat().st_mode & 0o777 if self.path.exists() else 0o640
+            self.last_sync = datetime.now(timezone.utc).isoformat()
             try:
                 data = source.read_bytes()
                 candidate_fd, candidate_name = tempfile.mkstemp(prefix=".xcache-dns-revert-", dir=self.path.parent)
@@ -232,16 +233,23 @@ class DnsSynchronizer:
                 self.reload()
                 if not self.healthy():
                     raise CatalogError("DNS health verification failed")
-            except Exception:
-                if previous is not None:
+            except Exception as exc:
+                if previous is None:
+                    self.path.unlink(missing_ok=True)
+                else:
                     self._atomic_write(self.path, previous, mode)
-                    try:
-                        self.reload()
-                    except Exception:
-                        pass
-                raise CatalogError("DNS revert failed; current configuration restored") from None
-            self.audit.append({"action": "revert", "result": "success", "sha256": hashlib.sha256(data).hexdigest()})
-            return {"reverted": True, "sha256": hashlib.sha256(data).hexdigest()}
+                try:
+                    self.reload()
+                except Exception:
+                    pass
+                self.last_error = type(exc).__name__
+                self.audit.append({"action": "revert", "result": "rolled_back", "error": self.last_error})
+                raise CatalogError("DNS revert failed; previous configuration state restored") from None
+            self.last_error = None
+            self.last_success = self.last_sync
+            self.last_digest = hashlib.sha256(data).hexdigest()
+            self.audit.append({"action": "revert", "result": "success", "sha256": self.last_digest})
+            return {"reverted": True, "sha256": self.last_digest}
 
     def status(self) -> dict:
         return {
