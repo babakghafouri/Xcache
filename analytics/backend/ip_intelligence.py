@@ -191,8 +191,9 @@ def lookup_rdap(value):
             ttl = 300
         else:
             base, network = picked
+            with _lock:
+                _last_request = time.monotonic()
             data = _https_json(base + "ip/" + urllib.parse.quote(str(address), safe=""))
-            _last_request = time.monotonic()
             result = {"enabled": True, "status": "ok", "data": _rdap_summary(data, base, network, address)}
             ttl = 3600
         with _lock:
@@ -202,6 +203,12 @@ def lookup_rdap(value):
                 _cache.popitem(last=False)
         return result
     except Exception:
-        return {"enabled": True, "status": "unavailable", "data": None}
+        result = {"enabled": True, "status": "unavailable", "data": None}
+        with _lock:
+            _cache[key] = (time.monotonic() + 60, result)
+            _cache.move_to_end(key)
+            while len(_cache) > 2048:
+                _cache.popitem(last=False)
+        return result
     finally:
         _semaphore.release()
