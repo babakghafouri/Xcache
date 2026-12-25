@@ -819,8 +819,8 @@ mod tests {
     #[test]
     fn wipefs_empty_output_is_negative_only_after_success() {
         assert_eq!(wipefs_signature_evidence(true, ""), Some(false));
-        assert_eq!(wipefs_signature_evidence(true, "  \\n"), Some(false));
-        assert_eq!(wipefs_signature_evidence(true, "linux_raid_member\\n"), Some(true));
+        assert_eq!(wipefs_signature_evidence(true, "  \n"), Some(false));
+        assert_eq!(wipefs_signature_evidence(true, "linux_raid_member\n"), Some(true));
         assert_eq!(wipefs_signature_evidence(false, ""), None);
     }
 
@@ -831,7 +831,7 @@ mod tests {
         assert_eq!(raid_member_evidence(false, "", Some(false), Some(4)), None);
         assert_eq!(raid_member_evidence(false, "", Some(true), Some(2)), None);
         assert_eq!(
-            raid_member_evidence(true, "MD_UUID=1234-ABCD\\n", Some(false), Some(2)),
+            raid_member_evidence(true, "MD_UUID=1234-ABCD\n", Some(false), Some(2)),
             Some(true)
         );
     }
