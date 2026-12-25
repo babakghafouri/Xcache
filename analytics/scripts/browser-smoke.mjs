@@ -164,7 +164,7 @@ try {
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
  if(dir)await page.screenshot({path:dir+'/apps-mobile.png',fullPage:true});
  await go('Traffic overview');
- await page.locator('.dash-app-row').waitFor();
+ await page.locator('[data-card="apps"] .dash-app-row').first().waitFor();
  await fits();await shot('dashboard-mobile');
  await page.setViewportSize({width:2048,height:900});
  await go('Clients');
