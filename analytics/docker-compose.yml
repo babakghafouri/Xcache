@@ -1,0 +1,142 @@
+name: lancache-analytics
+x-python: &python
+  restart: unless-stopped
+  init: true
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  environment: &db-env
+    CH_HOST: clickhouse
+    CH_USER: analytics
+    CH_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env}
+    CH_DATABASE: analytics
+  depends_on:
+    clickhouse:
+      condition: service_healthy
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: analytics
+      CLICKHOUSE_USER: analytics
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: '1'
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./clickhouse/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    networks: [data]
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+    healthcheck:
+      test: [CMD-SHELL, 'clickhouse-client --user "$${CLICKHOUSE_USER}" --password "$${CLICKHOUSE_PASSWORD}" --database analytics --query "EXISTS TABLE traffic" | grep -qx 1']
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+  collector:
+    <<: *python
+    build: {context: ., dockerfile: collector/Dockerfile}
+    environment:
+      <<: *db-env
+      LOG_PATH: /var/log/lancache/${LOG_FILENAME:-access.log}
+      GEOIP_DIR: /geoip
+      BACKFILL_ROTATED: ${BACKFILL_ROTATED:-false}
+      START_AT_END: ${START_AT_END:-false}
+      BATCH_SIZE: ${BATCH_SIZE:-2000}
+      FLUSH_SECONDS: ${FLUSH_SECONDS:-1}
+      ROTATION_GRACE_SECONDS: ${ROTATION_GRACE_SECONDS:-60}
+      SPOOL_MAX_ROWS: ${SPOOL_MAX_ROWS:-200000}
+      ALERT_DISK_WARN_PCT: ${ALERT_DISK_WARN_PCT:-85}
+      ALERT_DISK_CRITICAL_PCT: ${ALERT_DISK_CRITICAL_PCT:-95}
+      ALERT_QUEUE_WARN_PCT: ${ALERT_QUEUE_WARN_PCT:-80}
+      ALERT_QUEUE_CRITICAL_PCT: ${ALERT_QUEUE_CRITICAL_PCT:-95}
+      ALERT_CPU_WARN_PCT: ${ALERT_CPU_WARN_PCT:-85}
+      ALERT_CPU_CRITICAL_PCT: ${ALERT_CPU_CRITICAL_PCT:-95}
+      ALERT_RAM_WARN_PCT: ${ALERT_RAM_WARN_PCT:-85}
+      ALERT_RAM_CRITICAL_PCT: ${ALERT_RAM_CRITICAL_PCT:-95}
+      ALERT_SWAP_WARN_PCT: ${ALERT_SWAP_WARN_PCT:-85}
+      ALERT_SWAP_CRITICAL_PCT: ${ALERT_SWAP_CRITICAL_PCT:-95}
+      STORE_QUERY_STRING: ${STORE_QUERY_STRING:-false}
+      REPLAY_CURRENT_LOG: ${REPLAY_CURRENT_LOG:-false}
+      REPLAY_ROWS_PER_SECOND: ${REPLAY_ROWS_PER_SECOND:-1000}
+      REPLAY_MIN_FREE_GB: ${REPLAY_MIN_FREE_GB:-20}
+    group_add: ['${LOG_GID:-10001}']
+    volumes:
+      - type: bind
+        source: ${LANCACHE_LOG_DIR:-/var/log/lancache}
+        target: /var/log/lancache
+        read_only: true
+        bind: {create_host_path: false}
+      - ${GEOIP_DIR:-./geoip}:/geoip:ro
+      - collector-state:/state
+    networks: [data]
+    stop_grace_period: 30s
+    healthcheck:
+      test: [CMD, python, -m, collector.health]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+  backend:
+    <<: *python
+    build: {context: ., dockerfile: backend/Dockerfile}
+    environment:
+      <<: *db-env
+      CACHE_CAPACITY_CONFIGURED: ${CACHE_CAPACITY_PATH:+true}
+      COLLECTOR_STATE_PATH: /collector-state
+      BATCH_SIZE: ${BATCH_SIZE:-2000}
+      SPOOL_MAX_ROWS: ${SPOOL_MAX_ROWS:-200000}
+      ALERT_DISK_WARN_PCT: ${ALERT_DISK_WARN_PCT:-85}
+      ALERT_DISK_CRITICAL_PCT: ${ALERT_DISK_CRITICAL_PCT:-95}
+      ALERT_QUEUE_WARN_PCT: ${ALERT_QUEUE_WARN_PCT:-80}
+      ALERT_QUEUE_CRITICAL_PCT: ${ALERT_QUEUE_CRITICAL_PCT:-95}
+      ALERT_CPU_WARN_PCT: ${ALERT_CPU_WARN_PCT:-85}
+      ALERT_CPU_CRITICAL_PCT: ${ALERT_CPU_CRITICAL_PCT:-95}
+      ALERT_RAM_WARN_PCT: ${ALERT_RAM_WARN_PCT:-85}
+      ALERT_RAM_CRITICAL_PCT: ${ALERT_RAM_CRITICAL_PCT:-95}
+      ALERT_SWAP_WARN_PCT: ${ALERT_SWAP_WARN_PCT:-85}
+      ALERT_SWAP_CRITICAL_PCT: ${ALERT_SWAP_CRITICAL_PCT:-95}
+      ALERT_RESOURCE_SUSTAINED_SECONDS: ${ALERT_RESOURCE_SUSTAINED_SECONDS:-10}
+    volumes:
+      - type: bind
+        source: ${CACHE_CAPACITY_PATH:-./capacity-probe}
+        target: /host/cache-capacity
+        read_only: true
+        bind: {create_host_path: false}
+      # Mount the procfs root once: individual procfs pseudo-files are not reliable bind-mount sources.
+      # Read-only access is sufficient for the host resource samplers.
+      - collector-state:/collector-state:ro
+      - type: bind
+        source: /proc
+        target: /host/proc
+        read_only: true
+        bind: {create_host_path: false}
+    networks: [data, web]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  frontend:
+    build: {context: frontend}
+    restart: unless-stopped
+    environment:
+      DASHBOARD_USER: ${DASHBOARD_USER:-admin}
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?Set DASHBOARD_PASSWORD in .env}
+    ports: ['${DASHBOARD_BIND:-127.0.0.1}:${DASHBOARD_PORT:-8088}:8080']
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: [CMD-SHELL, 'wget -q -O /dev/null http://127.0.0.1:8080/health || exit 1']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks: [web]
+    security_opt: [no-new-privileges:true]
+volumes:
+  clickhouse-data:
+  collector-state:
+networks:
+  data: {internal: true}
+  web: {}

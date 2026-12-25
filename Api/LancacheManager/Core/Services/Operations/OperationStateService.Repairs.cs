@@ -83,22 +83,29 @@ public partial class OperationStateService
             _admissionGate.Release();
         }
 
-        // Before the run's first delete, and after the admission gate: the generation change waits for a Steam
-        // Start's send (up to its 30 s answer), which must hold back no other repair and not the live ingest's log lock.
-        if (RemovesCacheFiles(repair.Type))
+        // Game and service removals can wait for the cache lock after their repair is prepared.
+        // Mark those only when the first mutation is authorized, not while they are waiting.
+        if (RemovesCacheFiles(repair.Type) && !repair.DeferCacheRemovalStartMark)
         {
-            // The repair is saved, so a failure here must not stop the run that owns it: a refused run would leave a
-            // saved repair for the next start to replay. The end changes the generation and marks the figure again.
-            try
-            {
-                await using var scope = _scopes.CreateAsyncScope();
-                await scope.ServiceProvider.GetRequiredService<CacheManagementService>().MarkRemovalStartAsync();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Could not mark the Cache Size figure outdated at the start of operation {OperationId}",
-                    repair.Id);
-            }
+            await MarkRemovalStartAsync(repair.Id);
+        }
+    }
+
+    // Before the run's first delete, and outside the admission gate: the generation change waits for a Steam
+    // Start's send (up to its 30 s answer), which must hold back no other repair and not the live ingest's log lock.
+    private async Task MarkRemovalStartAsync(Guid operationId)
+    {
+        // The repair is already saved, so a failure here must not stop the run that owns it.
+        // The end changes the generation and marks the figure again.
+        try
+        {
+            await using var scope = _scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<CacheManagementService>().MarkRemovalStartAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not mark the Cache Size figure outdated at the start of operation {OperationId}",
+                operationId);
         }
     }
 
@@ -109,6 +116,7 @@ public partial class OperationStateService
     {
         await WaitForRecoveryOwnershipAsync(cancellationToken);
 
+        bool markRemovalStart;
         while (true)
         {
             Task? blocker = null;
@@ -150,7 +158,8 @@ public partial class OperationStateService
                             RecordWorkStart(next, datasource);
                         },
                         cancellationToken);
-                    return;
+                    markRemovalStart = current.DeferCacheRemovalStartMark;
+                    break;
                 }
             }
             finally
@@ -159,6 +168,11 @@ public partial class OperationStateService
             }
 
             await blocker.WaitAsync(cancellationToken);
+        }
+
+        if (markRemovalStart)
+        {
+            await MarkRemovalStartAsync(operationId);
         }
     }
 
@@ -1801,6 +1815,7 @@ public partial class OperationStateService
         if (current.Version != replacement.Version
             || current.Id != replacement.Id
             || current.Type != replacement.Type
+            || current.DeferCacheRemovalStartMark != replacement.DeferCacheRemovalStartMark
             || !string.Equals(current.Name, replacement.Name, StringComparison.Ordinal)
             || current.StartedAt != replacement.StartedAt
             || !NoticeEqual(current.Notice, replacement.Notice)

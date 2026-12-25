@@ -1,0 +1,55 @@
+name: XCache analytics validation
+on:
+  push:
+    branches: [main, feature/xcache-analytics-mikrodash]
+    paths: ['analytics/**', '.github/workflows/xcache-analytics.yml']
+  pull_request:
+    paths: ['analytics/**', '.github/workflows/xcache-analytics.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: xcache-analytics-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: analytics
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with: {python-version: '3.12'}
+      - run: pip install -r backend/requirements.txt -r collector/requirements.txt pytest==8.3.5
+      - run: python -m pytest -q
+      - uses: actions/setup-node@v7.2.0
+        with: {node-version: '22'}
+      - run: npm ci --no-audit --no-fund && npm run build
+        working-directory: analytics/frontend
+  integration:
+    # Playwright 1.51 supports Ubuntu 24.04, not the ubuntu-latest 26.04 image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with: {node-version: '22'}
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/xcache-browser" --no-audit --no-fund playwright@1.51.1
+          "$RUNNER_TEMP/xcache-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Reproduce restrictive production checkout (umask 077)
+        run: |
+          chmod -R go-rwx analytics/backend analytics/common analytics/collector
+          chmod go-rwx analytics/frontend/nginx.conf analytics/frontend/auth.sh
+          test "$(stat -c %a analytics/backend/main.py)" = 600
+      - run: bash analytics/scripts/smoke.sh
+        env:
+          XCACHE_BROWSER_MODULE: ${{ runner.temp }}/xcache-browser/node_modules/playwright/index.mjs
+          XCACHE_SCREENSHOT_DIR: ${{ runner.temp }}/xcache-screenshots
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: xcache-ui-screenshots
+          path: ${{ runner.temp }}/xcache-screenshots
+          if-no-files-found: ignore

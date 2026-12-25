@@ -288,6 +288,7 @@ public partial class CacheManagementService
         OperationRepair repair,
         CancellationToken cancellationToken)
     {
+        repair.DeferCacheRemovalStartMark = repair.Type is OperationType.GameRemoval or OperationType.ServiceRemoval;
         return _operationStateService.PrepareRepairAsync(repair, cancellationToken);
     }
 

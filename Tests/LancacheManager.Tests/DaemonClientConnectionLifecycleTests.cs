@@ -1873,9 +1873,20 @@ public sealed class DaemonClientConnectionLifecycleTests
         var commands = (System.Collections.IEnumerable)typeof(DaemonClientBase)
             .GetField("_pendingCommands", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(client)!;
-        return commands.Cast<object>()
-            .Select(command => (string)command.GetType().GetProperty("Key")!.GetValue(command)!)
-            .ToList();
+        // Enumerate into a manually-grown list. ConcurrentDictionary can change while this
+        // diagnostic snapshot is taken; LINQ's optimized Select(...).ToList() path may size its
+        // destination from a transient Count and throw IndexOutOfRangeException under that race.
+        var ids = new List<string>();
+        foreach (var command in commands)
+        {
+            var key = command!.GetType().GetProperty("Key")!.GetValue(command) as string;
+            if (key is not null)
+            {
+                ids.Add(key);
+            }
+        }
+
+        return ids;
     }
 
     private sealed record DaemonRequest(string Id, string Type);

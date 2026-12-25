@@ -4788,6 +4788,10 @@ public sealed class OperationRepairTests : IDisposable
         public RemovalRepairHarness.RemovalRustProcessHelper RemovalRust { get; private set; } = null!;
         public UnmappedFileRemovalTests.ScriptedImporter Importer { get; } = new();
         public OperationStateService Owner => Repairs.Owner;
+
+        // Follow the same preparation path as game/service removal in production.
+        public Task PrepareRemovalAsync(OperationRepair repair, CancellationToken cancellationToken)
+            => _management.PrepareRepairAsync(repair, cancellationToken);
         public ScheduledRunReporterTests.CapturingNotificationService Notifications { get; } = new();
         public CapturingLogger<OperationStateService> Log { get; } = new();
         public CountingContexts CorruptionContexts { get; }

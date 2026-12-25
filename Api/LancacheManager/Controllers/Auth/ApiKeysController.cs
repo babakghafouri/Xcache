@@ -178,7 +178,6 @@ public class ApiKeysController : ControllerBase
 
         // Saved before anything is signed out or wiped, so a key that cannot be saved leaves every login as it was.
         var (oldKey, newKey) = _apiKeyService.RegenerateApiKey();
-        _apiKeyService.DisplayApiKey(revealKey: true);
 
         // Stop process work before taking the three admission gates in their fixed order.
         try { await _steamKit2Service.ClearAllSteamAuthAsync(); }
