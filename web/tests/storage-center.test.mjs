@@ -109,3 +109,29 @@ test('device eligibility reasons render as text without interpreting API data as
   assert.match(metadata.textContent, /Eligibility: unknown \(signature_scan_unknown\)/);
   assert.doesNotMatch(script, /\.innerHTML\s*=/);
 });
+
+test('root system protection marker is inherited by descendant devices', async () => {
+  const payloads = {
+    '/api/v1/storage/summary': { mounted: false },
+    '/api/v1/storage/devices': {
+      blockdevices: [{
+        path: '/dev/sda', type: 'disk', size: 1000, children: [{
+          path: '/dev/sda1', type: 'part', size: 900, children: []
+        }]
+      }],
+      system_ancestors: ['/dev/sda1', '/dev/sda'],
+      root_ancestry_status: 'observed', root_source: '/dev/sda1', stable_aliases: {}
+    },
+    '/api/v1/dns/unbound': { active: false, statistics_available: false },
+    '/api/v1/health': { ok: true }
+  };
+  const h = harness(async path => ({
+    ok: true, statusText: 'OK', json: async () => payloads[path]
+  }));
+
+  await h.refresh();
+
+  const rows = h.get('devices').children;
+  assert.match(rows[0].children[0].children[0].textContent, /SYSTEM DISK/);
+  assert.match(rows[1].children[0].children[0].textContent, /SYSTEM DISK/);
+});
