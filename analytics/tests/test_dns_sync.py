@@ -37,8 +37,9 @@ def test_apply_is_atomic_backed_up_and_reversible(tmp_path):
 
 
 def test_failed_validation_preserves_previous_file_and_reports_rollback(tmp_path):
-    def fail(_):
-        raise ValueError("invalid")
+    def fail(path):
+        if path.read_text() == "server:\\n":
+            raise ValueError("invalid candidate")
     engine = synchronizer(tmp_path, validate=fail)
     path = tmp_path / "unbound.conf"
     path.write_text("old")
@@ -214,11 +215,11 @@ def test_revert_failure_restores_absence_when_no_prior_config(tmp_path):
     backup = tmp_path / "backups" / "prior.conf.bak"
     backup.parent.mkdir()
     backup.write_text("server:\\n")
-    with pytest.raises(CatalogError, match="previous configuration state restored"):
+    with pytest.raises(CatalogError, match="daemon rollback could not be verified"):
         engine.revert(backup)
     assert not path.exists()
-    assert engine.status()["error"] == "RuntimeError"
-    assert engine.audit[-1]["result"] == "rolled_back"
+    assert engine.status()["error"] == "RollbackVerificationFailed"
+    assert engine.audit[-1]["result"] == "rollback_unverified"
 
 
 def test_revert_rejects_symlink_backup(tmp_path):
