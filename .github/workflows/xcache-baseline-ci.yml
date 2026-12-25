@@ -58,6 +58,9 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy
       - run: cargo +stable clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo +stable test --workspace --locked --all-targets --all-features
+        env:
+          DATABASE_URL: postgresql://xcache_test:xcache_ci_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/xcache_test
+          LANCACHE_TEST_DATABASE_URL: postgresql://xcache_test:xcache_ci_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/xcache_test
       - run: cargo +stable build --workspace --locked --release --all-features
         env:
           DATABASE_URL: postgresql://xcache_test:xcache_ci_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/xcache_test
