@@ -220,7 +220,7 @@ def test_revert_rejects_symlink_backup(tmp_path):
     ("https://xcc.example/catalog#token", "runtime-only", 10),
     ("https://xcc.example:99999/catalog", "runtime-only", 10),
     ("https://xcc.example/catalog", " token", 10),
-    ("https://xcc.example/catalog", "token\\nforged", 10),
+    ("https://xcc.example/catalog", "token\nforged", 10),
     ("https://xcc.example/catalog", "runtime-only", 0),
     ("https://xcc.example/catalog", "runtime-only", 61),
 ])
