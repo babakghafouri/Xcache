@@ -22,12 +22,12 @@ const rate=value=>Number.isFinite(Number(value))?bytes(value)+'/s':'—';
 const bitrate=value=>{if(!Number.isFinite(Number(value)))return '—';const units=['bit/s','Kbit/s','Mbit/s','Gbit/s','Tbit/s'];let n=Number(value),i=0;while(Math.abs(n)>=1000&&i<units.length-1){n/=1000;i++;}return n.toFixed(i?1:0)+' '+units[i];};
 const pct=value=>Number.isFinite(Number(value))?Number(value).toFixed(1)+'%':'—';
 const number=value=>Number.isFinite(Number(value))?Number(value).toLocaleString():'—';
-const statusLabel=value=>({healthy:'HEALTHY',warning:'WARNING',stale:'STALE',degraded:'DEGRADED',unknown:'UNKNOWN',critical:'CRITICAL',ok:'HEALTHY'}[value]||String(value||'UNKNOWN').toUpperCase());
+const statusLabel=value=>({healthy:'HEALTHY',warning:'WARNING',stale:'STALE',degraded:'DEGRADED',unknown:'UNKNOWN',unavailable:'UNAVAILABLE',critical:'CRITICAL',ok:'HEALTHY'}[value]||String(value||'UNKNOWN').toUpperCase());
 function Metric({label,value,detail}){return <div className="xcc-metric"><span>{label}</span><strong>{value??'—'}</strong>{detail&&<small>{detail}</small>}</div>}
-function State({value}){const normalized=value==='ok'?'ok':(['healthy','available','connected'].includes(value)?'ok':(['critical','stale','degraded','warning'].includes(value)?'bad':'unknown'));return <span className={'xcc-control-state '+normalized}>{statusLabel(value)}</span>}
+function State({value}){const normalized=value==='ok'?'ok':(['healthy','available','connected'].includes(value)?'ok':(['critical','stale','degraded','warning','unavailable'].includes(value)?'bad':'unknown'));return <span className={'xcc-control-state '+normalized}>{statusLabel(value)}</span>}
 function ResourceCard({item,value,error,loading}){
   const received=value!==undefined&&value!==null;
-  const state=error?'unknown':!received?'unknown':value.available===false?'unknown':value.status||'ok';
+  const state=error?'unknown':!received?'unknown':value.available===false?'unavailable':value.status||'ok';
   let metrics=[];
   if(item.id==='resources'){
     const c=value?.current||{};
