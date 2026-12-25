@@ -305,9 +305,11 @@ async fn delete_sweeps_again_when_newer_log_row_arrives_for_object() {
 
 /// A saved sweep whose version, datasource, cache_dir, key_scheme, slice_sizes, or
 /// objects differ — or that is missing or unreadable — is ignored and a fresh sweep deletes slice 60.
+type SweepMutation = (&'static str, fn(&Path));
+
 #[tokio::test]
 async fn delete_sweeps_again_when_saved_sweep_fields_differ_or_file_is_invalid() {
-    let cases: &[(&str, fn(&Path))] = &[
+    let cases: &[SweepMutation] = &[
         ("version", |p| {
             let mut s: SavedSweep = serde_json::from_slice(&fs::read(p).unwrap()).unwrap();
             s.version = 99;
@@ -590,9 +592,9 @@ async fn eviction_hole_in_walked_chain_forces_resweep_and_deletes_tail_slices() 
 
     assert!(!walked_slices[0].exists());
     assert!(!walked_slices[1].exists());
-    for idx in 10..=20 {
+    for (idx, slice_path) in walked_slices.iter().enumerate().take(21).skip(10) {
         assert!(
-            !walked_slices[idx].exists(),
+            !slice_path.exists(),
             "slice {idx} behind the new eviction hole must be deleted by the resweep"
         );
     }
