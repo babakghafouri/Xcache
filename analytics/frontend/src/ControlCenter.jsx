@@ -19,6 +19,7 @@ const bytes=value=>{
   return n.toFixed(i?1:0)+' '+units[i];
 };
 const rate=value=>Number.isFinite(Number(value))?bytes(value)+'/s':'—';
+const bitrate=value=>{if(!Number.isFinite(Number(value)))return '—';const units=['bit/s','Kbit/s','Mbit/s','Gbit/s','Tbit/s'];let n=Number(value),i=0;while(Math.abs(n)>=1000&&i<units.length-1){n/=1000;i++;}return n.toFixed(i?1:0)+' '+units[i];};
 const pct=value=>Number.isFinite(Number(value))?Number(value).toFixed(1)+'%':'—';
 const number=value=>Number.isFinite(Number(value))?Number(value).toLocaleString():'—';
 const statusLabel=value=>({healthy:'HEALTHY',warning:'WARNING',stale:'STALE',degraded:'DEGRADED',unknown:'UNKNOWN',critical:'CRITICAL',ok:'HEALTHY'}[value]||String(value||'UNKNOWN').toUpperCase());
@@ -33,7 +34,7 @@ function ResourceCard({item,value,error,loading}){
     metrics=[['CPU',pct(c.cpu_pct)],['RAM',pct(c.ram_pct),bytes(c.ram_used_bytes)+' / '+bytes(c.ram_total_bytes)],['Swap',pct(c.swap_pct)],['Logical CPUs',number(c.logical_cpus)],['Load 1 / 5 / 15', [c.load_1,c.load_5,c.load_15].every(Number.isFinite)?[c.load_1,c.load_5,c.load_15].map(v=>v.toFixed(2)).join(' / '):'—']];
   }else if(item.id==='network'){
     const p=value?.points?.at(-1)||{};
-    metrics=[['Interface',value?.interface||'—'],['RX',rate(p.rx_bps)],['TX',rate(p.tx_bps)],['Interfaces',number(value?.interfaces?.length)]];
+    metrics=[['Interface',value?.interface||'—'],['RX',bitrate(p.rx_bps)],['TX',bitrate(p.tx_bps)],['Interfaces',number(value?.interfaces?.length)]];
   }else if(item.id==='storage-io'){
     const c=value?.current||{};
     metrics=[['Device',value?.device||'—'],['Read',rate(c.read_bps)],['Write',rate(c.write_bps)],['Read / Write IOPS',Number.isFinite(c.read_iops)&&Number.isFinite(c.write_iops)?number(c.read_iops.toFixed(1))+' / '+number(c.write_iops.toFixed(1)):'—']];
