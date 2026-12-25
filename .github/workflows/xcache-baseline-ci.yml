@@ -19,6 +19,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --component rustfmt
+      - run: cargo +stable fmt --all -- --check
 
   rust:
     runs-on: ubuntu-latest
@@ -54,7 +55,6 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
       - run: rustup toolchain install stable --profile minimal --component clippy
-      - run: cargo +stable fmt --all -- --check
       - run: cargo +stable clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo +stable test --workspace --locked --all-targets --all-features
       - run: cargo +stable build --workspace --locked --release --all-features
