@@ -1,14 +1,15 @@
 name: XCache baseline CI
 on:
   push:
-    branches: [feature/xcache-infrastructure-v1, feature/xcache-analytics-mikrodash, main]
+    branches: [feature/xcache-infrastructure-v1, feature/xcache-analytics-mikrodash, feature/xcache-xcc-control-center, main]
   pull_request:
-    branches: [feature/xcache-infrastructure-v1, main]
+    branches: [feature/xcache-infrastructure-v1, feature/xcache-analytics-mikrodash, main]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: xcache-baseline-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  # Keep push and pull_request validation independent for the same PR head.
+  group: xcache-baseline-${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
   rust:

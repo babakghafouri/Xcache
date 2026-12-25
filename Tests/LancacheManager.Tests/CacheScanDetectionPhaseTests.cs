@@ -3765,9 +3765,12 @@ public sealed class CacheScanDetectionPhaseTests
     public async Task TheScanWorkerEndsItsCardWhileItsRepairRunsOrItsOutcomeSaveRetries(bool outcomeSaveFails)
     {
         using var ctx = new PhaseContext();
-        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        ((PhaseReconciliation)ctx.Scan).HeldRepair = held;
-
+        TaskCompletionSource? heldRepair = null;
+        if (!outcomeSaveFails)
+        {
+            heldRepair = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            ((PhaseReconciliation)ctx.Scan).HeldRepair = heldRepair;
+        }
         var (tracker, scanId) = await StartFailingScanAsync(ctx, () =>
         {
             if (outcomeSaveFails)
@@ -3777,9 +3780,25 @@ public sealed class CacheScanDetectionPhaseTests
         });
 
         Assert.Equal(OperationStatus.Failed, (await WaitForTerminalAsync(tracker, scanId)).Status);
+        if (heldRepair is not null)
+        {
+            // Keep the worker inside the resume callback until the pending phase is asserted.
+            // The run-card terminal event can race ahead of the background worker starting.
+            await ((PhaseReconciliation)ctx.Scan).RepairEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
         var pending = Assert.Single(ctx._operationStateService.GetPendingRepairs(), repair => repair.Id == scanId);
         Assert.Equal(outcomeSaveFails ? OperationRepairPhase.Running : OperationRepairPhase.Repairing, pending.Phase);
-        held.SetResult();
+        if (outcomeSaveFails)
+        {
+            // A failed outcome write queues a retry at the configured one-minute retry interval.
+            // The run card must end while that retry is pending; it must not wait for the retry worker.
+            var pendingOutcomes = (System.Collections.Concurrent.ConcurrentDictionary<Guid, Func<Task>>)
+                typeof(OperationStateService)
+                    .GetField("_pendingOutcomes", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .GetValue(ctx._operationStateService)!;
+            Assert.Contains(scanId, pendingOutcomes.Keys);
+        }
+        heldRepair?.SetResult();
     }
 
     [Fact]
@@ -5337,6 +5356,10 @@ public sealed class CacheScanDetectionPhaseTests
             capabilityService,
             Idle())
     {
+        /// <summary>Signals that the repair worker has entered its resume callback.</summary>
+        public TaskCompletionSource RepairEntered { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         /// <summary>When set, a repair stays in its resume until the test completes this.</summary>
         public TaskCompletionSource? HeldRepair { get; set; }
 
@@ -5345,6 +5368,7 @@ public sealed class CacheScanDetectionPhaseTests
             CancellationToken stoppingToken)
         {
             stoppingToken.ThrowIfCancellationRequested();
+            RepairEntered.TrySetResult();
             if (HeldRepair is not null)
             {
                 await HeldRepair.Task.WaitAsync(stoppingToken);

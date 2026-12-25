@@ -266,3 +266,12 @@ Create an empty dedicated directory on the actual cache data filesystem (verify 
 Configure warning/critical percentages with \`ALERT_DISK_WARN_PCT\`, \`ALERT_DISK_CRITICAL_PCT\` and the corresponding \`ALERT_QUEUE_*\`, \`ALERT_CPU_*\`, \`ALERT_RAM_*\`, \`ALERT_SWAP_*\` variables in \`.env.example\`. The Compose service passes these values to the Backend, where they are evaluated. Defaults are 85/95 percent except queue (80/95). Values must be finite and between 0 and 100; warning must be lower than critical. Invalid pairs revert to defaults. A stale Collector heartbeat is critical; an unknown heartbeat or unreadable spool is a warning. Missing resource samples cannot establish healthy utilization; an unconfigured optional cache capacity path is not itself an alert. An empty alert list therefore does not prove that all sources are available. Review the individual telemetry cards as well.
 
 Alerts do not restart services, delete cache, change retention or send external notifications. During an active replay, do not restart the Collector or change its rate in response to an alert without operator approval. Threshold changes require recreating only the Backend service so the new environment is loaded; the ClickHouse and Collector services and their data volumes do not need to be recreated.
+
+
+## XCache Control Center
+
+The Control Center is part of this repository's own Analytics application. It calls the local FastAPI endpoints through the existing same-origin Nginx route and does not depend on a separately installed LANCache Manager.
+
+Current cards report only available local telemetry: host resources, network interfaces, storage I/O, configured cache-capacity probe, ClickHouse filesystem capacity, collector health, and active alerts. These sources have distinct scopes. In particular, ClickHouse capacity must not be presented as LANCache content-cache capacity, and storage I/O counters must not be presented as cache inventory.
+
+Cache-object inventory, prefill scheduling/execution, cache integrity verification, cache-volume placement, DNS/Unbound controls, and remote-node management are roadmap items. They are not shipped by this read-only telemetry page. Do not expose destructive controls until the underlying operation, authorization, audit trail, idempotency, confirmation, and recovery tests exist.

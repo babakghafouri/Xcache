@@ -37,7 +37,7 @@ public sealed class TwoEditionRemovalTests
         }
         var root = Path.Combine(Path.GetTempPath(), "lm-two-edition-removal-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
-        using var processManager = new ProcessManager(NullLogger<ProcessManager>.Instance);
+        var processManager = new ProcessManager(NullLogger<ProcessManager>.Instance);
         try
         {
             var notifications = (ProgressRecorder)(object)
@@ -81,6 +81,9 @@ public sealed class TwoEditionRemovalTests
         }
         finally
         {
+            // Dispose the process manager before removing its working tree. A completed removal can
+            // still have process-manager-owned cleanup handles touching operation files until disposal.
+            processManager.Dispose();
             Directory.Delete(root, recursive: true);
         }
     }
