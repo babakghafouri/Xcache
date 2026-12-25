@@ -1,0 +1,24 @@
+.xc-world{border:1px solid var(--border);border-radius:12px;padding:14px;margin:14px 0;background:var(--bg-card,#fff);color:var(--text-main);font-size:12px}
+.xc-world:fullscreen{overflow:auto;background:var(--bg-card,#152338)}
+.xc-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.xc-tools strong{font-size:16px}.xc-tools select{margin-inline-start:auto}
+.xc-world :is(button,select){border:1px solid var(--border);border-radius:7px;padding:7px 10px;background:var(--bg-card);color:inherit;cursor:pointer}
+.xc-atlas{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,24%);gap:14px;margin:14px 0}
+.xc-atlas svg{width:100%;touch-action:none;cursor:grab;background:linear-gradient(150deg,#0891b207,#0284c714);border-radius:10px}
+.xc-atlas path:hover{stroke:#f59e0b;stroke-width:1.6}
+.xc-atlas aside{display:flex;flex-direction:column;gap:7px;max-height:48vh;overflow:auto}
+.xc-atlas aside button{text-align:start;font-variant-numeric:tabular-nums}
+.xc-atlas button[aria-pressed=true]{border-color:#0891b2;background:#0891b222}
+.xc-scale{display:block;width:94px;height:9px;border-radius:4px;background:linear-gradient(90deg,hsl(195 84% 32%),hsl(195 84% 61%))}
+@media(max-width:760px){.xc-atlas{grid-template-columns:1fr}.xc-atlas aside{max-height:160px}.xc-tools select{margin:0}}
+.xc-world{min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}.xc-tools>*{max-width:100%}.xc-atlas aside{min-width:0}
+
+.xc-world-compact .xc-atlas{grid-template-columns:minmax(0,1fr) minmax(100px,23%);gap:8px;margin:8px 0}.xc-world-compact .xc-atlas aside{max-height:180px}.xc-world-compact .xc-tools{gap:6px}.xc-world-compact .xc-tools select{margin-inline-start:0}
+@container(max-width:540px){.xc-world-compact .xc-atlas{grid-template-columns:1fr}.xc-world-compact .xc-atlas aside{max-height:100px}}
+
+.xc-world .xc-atlas.xc-map,.xc-world .xc-atlas.xc-list{display:block}
+.xc-world .xc-map svg{display:block;background:radial-gradient(ellipse at 60% 40%,#102b40,#091522);max-height:68vh}
+.xc-world .xc-map aside{flex-direction:row;align-items:center;padding-top:8px;white-space:nowrap;overflow:auto}
+.xc-world .xc-list svg{display:none}
+.xc-world .xc-list aside{max-height:55vh}
+.xc-tools button[aria-pressed=true]{color:var(--accent-rx);border-color:var(--accent-rx)}

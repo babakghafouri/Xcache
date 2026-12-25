@@ -83,6 +83,7 @@ services:
     environment:
       <<: *db-env
       CACHE_CAPACITY_CONFIGURED: ${CACHE_CAPACITY_PATH:+true}
+      XCA_RDAP_ENABLED: ${XCA_RDAP_ENABLED:-false}
       COLLECTOR_STATE_PATH: /collector-state
       BATCH_SIZE: ${BATCH_SIZE:-2000}
       SPOOL_MAX_ROWS: ${SPOOL_MAX_ROWS:-200000}
@@ -105,6 +106,7 @@ services:
         bind: {create_host_path: false}
       # Mount the procfs root once: individual procfs pseudo-files are not reliable bind-mount sources.
       # Read-only access is sufficient for the host resource samplers.
+      - ${GEOIP_DIR:-./geoip}:/geoip:ro
       - collector-state:/collector-state:ro
       - type: bind
         source: /proc
