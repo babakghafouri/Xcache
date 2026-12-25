@@ -303,7 +303,7 @@ fn wipefs_signature_evidence(success: bool, stdout: &str) -> Option<bool> {
     if !success {
         return None;
     }
-    Some(!stdout.lines().all(str::trim).all(str::is_empty))
+    Some(stdout.lines().any(|line| !line.trim().is_empty()))
 }
 
 /// RAID absence requires two independent successful negative probes.
