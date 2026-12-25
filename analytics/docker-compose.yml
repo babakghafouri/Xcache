@@ -83,6 +83,7 @@ services:
     environment:
       <<: *db-env
       CACHE_CAPACITY_CONFIGURED: ${CACHE_CAPACITY_PATH:+true}
+      XCA_RDAP_ENABLED: ${XCA_RDAP_ENABLED:-false}
       COLLECTOR_STATE_PATH: /collector-state
       BATCH_SIZE: ${BATCH_SIZE:-2000}
       SPOOL_MAX_ROWS: ${SPOOL_MAX_ROWS:-200000}
