@@ -146,13 +146,21 @@ def _rdap_summary(data, base, network, address):
             dates[event["eventAction"]] = event.get("eventDate")
     entities = data.get("entities") if isinstance(data.get("entities"), list) else []
     abuse_available = any("abuse" in (e.get("roles") or []) for e in entities if isinstance(e, dict))
+    cidrs = data.get("cidr0_cidrs") if isinstance(data.get("cidr0_cidrs"), list) else []
+    cidr = str(network)
+    if cidrs and isinstance(cidrs[0], dict):
+        item = cidrs[0]
+        prefix = item.get("v4prefix") or item.get("v6prefix")
+        length = item.get("length")
+        if prefix and isinstance(length, int) and 0 <= length <= address.max_prefixlen:
+            cidr = f"{prefix}/{length}"
     return {
         "source": "RDAP",
-        "source_url": base + urllib.parse.quote(str(data.get("handle") or network), safe=""),
+        "source_url": base + "ip/" + urllib.parse.quote(str(address), safe=""),
         "rir": urllib.parse.urlsplit(base).hostname,
         "name": data.get("name"),
         "handle": data.get("handle"),
-        "cidr": data.get("cidr0_cidrs", [{}])[0].get("v4prefix") if data.get("cidr0_cidrs") else str(network),
+        "cidr": cidr,
         "start_address": data.get("startAddress"),
         "end_address": data.get("endAddress"),
         "registration_country": data.get("country"),
