@@ -80,3 +80,32 @@ test('older concurrent refresh cannot overwrite the newest response', async () =
   assert.equal(h.get('dns').textContent, 'Running');
   assert.equal(h.get('agentbadge').textContent, 'Healthy');
 });
+
+test('device eligibility reasons render as text without interpreting API data as HTML', async () => {
+  const devicePath = '<img src=x onerror=alert(1)>';
+  const payloads = {
+    '/api/v1/storage/summary': { mounted: false },
+    '/api/v1/storage/devices': {
+      blockdevices: [{
+        path: devicePath, type: 'disk', size: 1024, children: [],
+        storage_eligibility: { status: 'unknown', reasons: ['signature_scan_unknown'] }
+      }],
+      system_ancestors: [], root_ancestry_status: 'unknown', root_source: '',
+      stable_aliases: {}
+    },
+    '/api/v1/dns/unbound': { active: false, statistics_available: false },
+    '/api/v1/health': { ok: true }
+  };
+  const h = harness(async path => ({
+    ok: true, statusText: 'OK', json: async () => payloads[path]
+  }));
+
+  await h.refresh();
+
+  const row = h.get('devices').children[0];
+  const name = row.children[0].children[0];
+  const metadata = row.children[0].children[1];
+  assert.equal(name.textContent, devicePath);
+  assert.match(metadata.textContent, /Eligibility: unknown \(signature_scan_unknown\)/);
+  assert.doesNotMatch(script, /\.innerHTML\s*=/);
+});
