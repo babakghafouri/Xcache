@@ -903,8 +903,14 @@ mod tests {
             }], "ro": false
         });
         let aliases = std::collections::BTreeMap::from([
-            ("/synthetic/sda".to_string(), vec!["/dev/disk/by-id/wwn-root".to_string()]),
-            ("/synthetic/sda1".to_string(), vec!["/dev/disk/by-id/wwn-root-part1".to_string()]),
+            (
+                "/synthetic/sda".to_string(),
+                vec!["/dev/disk/by-id/wwn-root".to_string()],
+            ),
+            (
+                "/synthetic/sda1".to_string(),
+                vec!["/dev/disk/by-id/wwn-root-part1".to_string()],
+            ),
         ]);
         let annotated = annotate_device_tree(
             &tree,
@@ -915,10 +921,7 @@ mod tests {
             Some(&std::collections::BTreeSet::new()),
         );
         let child = &annotated["children"][0];
-        assert_eq!(
-            child["storage_eligibility"]["status"],
-            "not_eligible"
-        );
+        assert_eq!(child["storage_eligibility"]["status"], "not_eligible");
         assert!(child["storage_eligibility"]["reasons"]
             .as_array()
             .expect("eligibility reasons")
