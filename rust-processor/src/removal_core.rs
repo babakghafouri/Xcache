@@ -1114,8 +1114,7 @@ pub fn remove_cache_files(
         }
 
         // Report progress (10% - 70% range during cache removal).
-        if total_paths > 0 {
-            let current_pct = (checked * 100) / total_paths;
+        if let Some(current_pct) = checked.checked_mul(100).and_then(|value| value.checked_div(total_paths)) {
             let prev_pct = last_reported_percent.load(Ordering::Relaxed);
             let advanced_percent = current_pct > prev_pct;
             let should_write = match cadence {
