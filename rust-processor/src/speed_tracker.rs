@@ -4,6 +4,8 @@ use chrono_tz::Tz;
 use serde::Serialize;
 use sqlx::PgPool;
 use sqlx::Row;
+type NamedGameGroups = HashMap<Option<String>, (Vec<SpeedLogEntry>, HashMap<String, usize>)>;
+
 use std::collections::{HashMap, VecDeque};
 use std::env;
 use std::fs::File;
@@ -1068,10 +1070,7 @@ impl SpeedTracker {
 
         for ((source_root, client_ip, service), entries) in service_groups {
             if service.contains("epic") {
-                let mut groups: HashMap<
-                    Option<String>,
-                    (Vec<SpeedLogEntry>, HashMap<String, usize>),
-                > = HashMap::new();
+                let mut groups: NamedGameGroups = HashMap::new();
                 for entry in entries {
                     let found = self.lookup_epic_game(&entry.request_url).await;
                     let group = groups
@@ -1180,10 +1179,7 @@ impl SpeedTracker {
                     );
                 }
             } else if service.contains("wsus") || service.contains("xboxlive") {
-                let mut groups: HashMap<
-                    Option<String>,
-                    (Vec<SpeedLogEntry>, HashMap<String, usize>),
-                > = HashMap::new();
+                let mut groups: NamedGameGroups = HashMap::new();
                 for entry in entries {
                     let found = self.lookup_xbox_game(&entry.request_url).await;
                     let group = groups
@@ -1706,7 +1702,7 @@ fn parse_source_args(args: &[String]) -> Result<Vec<(String, PathBuf)>> {
             anyhow::bail!("each --source requires a datasource name and log directory");
         }
         let mut configured = Vec::new();
-        for group in args.chunks_exact(3) {
+        for group in args.as_chunks::<3>().0 {
             if group[0] != "--source" {
                 anyhow::bail!(
                     "named --source arguments cannot be mixed with positional directories"
