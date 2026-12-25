@@ -371,7 +371,7 @@ pub fn detect_filesystem_type(path: &Path) -> FilesystemType {
     }
 
     let stat = unsafe { stat.assume_init() };
-    let fs_type = stat.f_type as i64;
+    let fs_type = stat.f_type;
 
     match fs_type {
         x if x == NFS_SUPER_MAGIC || x == NFS_V4_MAGIC => FilesystemType::Nfs,
