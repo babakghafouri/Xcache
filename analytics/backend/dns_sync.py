@@ -174,6 +174,19 @@ class DnsSynchronizer:
             fcntl.flock(fd, fcntl.LOCK_UN)
             os.close(fd)
 
+    def _restore_and_verify(self, previous: bytes | None, mode: int) -> bool:
+        """Restore prior bytes and verify that the daemon accepted the restored state."""
+        try:
+            if previous is None:
+                self.path.unlink(missing_ok=True)
+            else:
+                self._atomic_write(self.path, previous, mode)
+                self.validate(self.path)
+            self.reload()
+            return bool(self.healthy())
+        except Exception:
+            return False
+
     def apply(self, preview: dict, *, expected_version: str) -> dict:
         if self.mode != "internal" or not preview.get("apply_allowed"):
             raise CatalogError("Apply is disabled for this DNS mode")
@@ -208,17 +221,17 @@ class DnsSynchronizer:
                 if not self.healthy():
                     raise CatalogError("DNS health verification failed")
             except Exception as exc:
-                if old is None:
-                    self.path.unlink(missing_ok=True)
-                else:
-                    self._atomic_write(self.path, old, old_mode)
-                try:
-                    self.reload()
-                except Exception:
-                    pass
-                self.last_error = type(exc).__name__
-                self.audit.append({"action": "apply", "result": "rolled_back", "version": expected_version})
-                raise CatalogError("DNS apply failed; previous configuration restored") from None
+                rollback_verified = self._restore_and_verify(old, old_mode)
+                self.last_error = type(exc).__name__ if rollback_verified else "RollbackVerificationFailed"
+                self.audit.append({
+                    "action": "apply",
+                    "result": "rolled_back" if rollback_verified else "rollback_unverified",
+                    "version": expected_version,
+                    "failure": type(exc).__name__,
+                })
+                if rollback_verified:
+                    raise CatalogError("DNS apply failed; previous configuration restored and health verified") from None
+                raise CatalogError("DNS apply failed; previous file was restored but daemon rollback could not be verified") from None
             self.last_error = None
             self.last_success = self.last_sync
             self.last_digest = digest
@@ -252,17 +265,16 @@ class DnsSynchronizer:
                 if not self.healthy():
                     raise CatalogError("DNS health verification failed")
             except Exception as exc:
-                if previous is None:
-                    self.path.unlink(missing_ok=True)
-                else:
-                    self._atomic_write(self.path, previous, mode)
-                try:
-                    self.reload()
-                except Exception:
-                    pass
-                self.last_error = type(exc).__name__
-                self.audit.append({"action": "revert", "result": "rolled_back", "error": self.last_error})
-                raise CatalogError("DNS revert failed; previous configuration state restored") from None
+                rollback_verified = self._restore_and_verify(previous, mode)
+                self.last_error = type(exc).__name__ if rollback_verified else "RollbackVerificationFailed"
+                self.audit.append({
+                    "action": "revert",
+                    "result": "rolled_back" if rollback_verified else "rollback_unverified",
+                    "failure": type(exc).__name__,
+                })
+                if rollback_verified:
+                    raise CatalogError("DNS revert failed; previous configuration restored and health verified") from None
+                raise CatalogError("DNS revert failed; previous file was restored but daemon rollback could not be verified") from None
             self.last_error = None
             self.last_success = self.last_sync
             self.last_digest = hashlib.sha256(data).hexdigest()

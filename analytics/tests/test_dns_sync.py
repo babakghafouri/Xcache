@@ -62,6 +62,24 @@ def test_failed_reload_or_health_restores_previous_file(tmp_path):
     assert path.read_text() == "old"
 
 
+def test_apply_reports_unverified_runtime_when_rollback_reload_fails(tmp_path):
+    calls = []
+
+    def reload():
+        calls.append(len(calls) + 1)
+        if len(calls) == 1 or len(calls) == 2:
+            raise RuntimeError("reload unavailable")
+
+    engine = synchronizer(tmp_path, reload=reload)
+    path = tmp_path / "unbound.conf"
+    path.write_text("old")
+    with pytest.raises(CatalogError, match="daemon rollback could not be verified"):
+        engine.apply(preview(), expected_version="v1")
+    assert path.read_text() == "old"
+    assert engine.status()["error"] == "RollbackVerificationFailed"
+    assert engine.audit[-1]["result"] == "rollback_unverified"
+
+
 def test_health_failure_rolls_back(tmp_path):
     engine = synchronizer(tmp_path, healthy=lambda: False)
     path = tmp_path / "unbound.conf"
