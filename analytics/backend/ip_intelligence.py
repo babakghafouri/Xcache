@@ -13,7 +13,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
-from datetime import datetime, timezone
 
 CGNAT = ipaddress.ip_network("100.64.0.0/10")
 ULA = ipaddress.ip_network("fc00::/7")
@@ -139,7 +138,7 @@ def _pick_network(address):
     return base, net
 
 
-def _rdap_summary(data, base, network):
+def _rdap_summary(data, base, network, address):
     events = data.get("events") if isinstance(data.get("events"), list) else []
     dates = {}
     for event in events:
@@ -194,7 +193,7 @@ def lookup_rdap(value):
             base, network = picked
             data = _https_json(base + "ip/" + urllib.parse.quote(str(address), safe=""))
             _last_request = time.monotonic()
-            result = {"enabled": True, "status": "ok", "data": _rdap_summary(data, base, network)}
+            result = {"enabled": True, "status": "ok", "data": _rdap_summary(data, base, network, address)}
             ttl = 3600
         with _lock:
             _cache[key] = (time.monotonic() + ttl, result)
