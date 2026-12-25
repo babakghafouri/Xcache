@@ -213,3 +213,17 @@ def test_revert_rejects_symlink_backup(tmp_path):
     with pytest.raises(CatalogError, match="Unknown backup"):
         engine.revert(link)
     assert not (tmp_path / "unbound.conf").exists()
+
+
+@pytest.mark.parametrize("url,token,timeout", [
+    ("https://user:pass@xcc.example/catalog", "runtime-only", 10),
+    ("https://xcc.example/catalog#token", "runtime-only", 10),
+    ("https://xcc.example:99999/catalog", "runtime-only", 10),
+    ("https://xcc.example/catalog", " token", 10),
+    ("https://xcc.example/catalog", "token\\nforged", 10),
+    ("https://xcc.example/catalog", "runtime-only", 0),
+    ("https://xcc.example/catalog", "runtime-only", 61),
+])
+def test_api_rejects_ambiguous_endpoint_or_invalid_runtime_credentials(url, token, timeout):
+    with pytest.raises(ValueError):
+        XccCatalogClient(url, token, timeout=timeout)
