@@ -1236,7 +1236,7 @@ impl WorkerPathAccess {
     fn new(root: &Path) -> Result<Self> {
         #[cfg(target_os = "linux")]
         {
-            return LinuxRootedAccess::new(root).map(Self::Rooted);
+            LinuxRootedAccess::new(root).map(Self::Rooted)
         }
         #[cfg(not(target_os = "linux"))]
         {
@@ -1796,7 +1796,7 @@ fn service_from_key_hex(evidence: &StructuralEvidence) -> String {
     let bytes = evidence
         .cache_key
         .as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>().0.iter()
         .map(|pair| {
             let text = std::str::from_utf8(pair).ok()?;
             u8::from_str_radix(text, 16).ok()
@@ -2508,7 +2508,7 @@ fn run_parallel_inspection<F: FnMut() -> bool>(
                     discovered.iter().map(|_| ReuseDecision::Inspect).collect()
                 };
                 for ((path, path_digest), decision) in
-                    discovered.into_iter().zip(decisions.into_iter())
+                    discovered.into_iter().zip(decisions)
                 {
                     match decision {
                         ReuseDecision::Inspect => pending_tasks.push_back(InspectionTask {
