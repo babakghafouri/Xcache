@@ -321,7 +321,7 @@ fn raid_member_evidence(
         wipefs_no_signatures,
         signature_evidence_from_blkid_status(blkid_status),
     ) {
-        (Some(true), Some(false)) => Some(false),
+        (Some(false), Some(false)) => Some(false),
         _ => None,
     }
 }
