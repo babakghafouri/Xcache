@@ -3765,6 +3765,12 @@ public sealed class CacheScanDetectionPhaseTests
     public async Task TheScanWorkerEndsItsCardWhileItsRepairRunsOrItsOutcomeSaveRetries(bool outcomeSaveFails)
     {
         using var ctx = new PhaseContext();
+        TaskCompletionSource? heldRepair = null;
+        if (!outcomeSaveFails)
+        {
+            heldRepair = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            ((PhaseReconciliation)ctx.Scan).HeldRepair = heldRepair;
+        }
         var (tracker, scanId) = await StartFailingScanAsync(ctx, () =>
         {
             if (outcomeSaveFails)
@@ -3774,9 +3780,9 @@ public sealed class CacheScanDetectionPhaseTests
         });
 
         Assert.Equal(OperationStatus.Failed, (await WaitForTerminalAsync(tracker, scanId)).Status);
-        if (!outcomeSaveFails)
+        if (heldRepair is not null)
         {
-            // Wait until the repair worker has observed the persisted repair before asserting its phase.
+            // Keep the worker inside the resume callback until the pending phase is asserted.
             // The run-card terminal event can race ahead of the background worker starting.
             await ((PhaseReconciliation)ctx.Scan).RepairEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         }
@@ -3792,6 +3798,7 @@ public sealed class CacheScanDetectionPhaseTests
                     .GetValue(ctx._operationStateService)!;
             Assert.Contains(scanId, pendingOutcomes.Keys);
         }
+        heldRepair?.SetResult();
     }
 
     [Fact]
