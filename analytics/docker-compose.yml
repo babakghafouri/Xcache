@@ -106,6 +106,7 @@ services:
         bind: {create_host_path: false}
       # Mount the procfs root once: individual procfs pseudo-files are not reliable bind-mount sources.
       # Read-only access is sufficient for the host resource samplers.
+      - ${GEOIP_DIR:-./geoip}:/geoip:ro
       - collector-state:/collector-state:ro
       - type: bind
         source: /proc

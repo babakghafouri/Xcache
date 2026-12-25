@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "world-atlas": "2.0.2",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "recharts": "3.11.3",

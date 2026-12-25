@@ -1,3 +1,6 @@
 clickhouse-connect==0.8.18
 fastapi==0.115.12
 uvicorn[standard]==0.34.2
+maxminddb==2.6.3
+IP2Location==8.12.0
+httpx==0.28.1

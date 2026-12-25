@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from fastapi import Body, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
 from common.db import connect
+from backend.geo_local import geo, summarize
 from backend.network import NetworkSampler
 from backend.resources import ResourceSampler
 from backend.storage import StorageSampler
@@ -405,8 +406,18 @@ def service_series(period:str='24h',start:datetime|None=None,end:datetime|None=N
 @app.get('/api/geography')
 def geography(period:str='24h',start:datetime|None=None,end:datetime|None=None):
     w,p,*_=conditions(period,start,end)
-    return query(f'''SELECT country,region,city,asn,isp,{METRICS},uniqExact(client_ip) AS unique_ips
-      FROM {BASE} WHERE {w} GROUP BY country,region,city,asn,isp ORDER BY total_bytes DESC LIMIT 100''',p)
+    data = query(f'''SELECT client_ip, argMax(country,ts) AS country, argMax(region,ts) AS region,
+      argMax(city,ts) AS city, argMax(asn,ts) AS asn, argMax(isp,ts) AS isp, {METRICS}
+      FROM {BASE} WHERE {w} GROUP BY client_ip ORDER BY total_bytes DESC LIMIT 15001''',p)
+    rows = summarize(data[:15000])
+    if rows:
+        rows[0]['limited'] = len(data) > 15000
+    return rows
+
+
+@app.get('/api/network-intelligence/sources')
+def geo_sources():
+    return {'sources': geo.sources, 'external_rdap': os.getenv('XCA_RDAP_ENABLED','false').lower() in ('true','1','yes')}
 
 @app.get('/api/network-intelligence/ip')
 async def network_intelligence_ip(ip: str, period: str = '24h', start: datetime | None = None, end: datetime | None = None):
@@ -415,13 +426,14 @@ async def network_intelligence_ip(ip: str, period: str = '24h', start: datetime 
     if not classification['valid']:
         raise HTTPException(422, 'Invalid IP address')
     w, p, *_ = conditions(period, start, end, classification['ip'])
-    observed = query(f'''SELECT any(country) AS country, any(region) AS region,
+    observed = await run_in_threadpool(query, f'''SELECT any(country) AS country, any(region) AS region,
         any(city) AS city, any(asn) AS asn, any(isp) AS isp, {METRICS},
         min(ts) AS first_seen, max(ts) AS last_seen, uniqExact(cache_id) AS cache_nodes
         FROM {BASE} WHERE {w} GROUP BY client_ip LIMIT 1''', p)
     rdap = await run_in_threadpool(lookup_rdap, classification['ip'])
     return {
         'classification': classification,
+        'local': geo.lookup(classification['ip']),
         'observed_cache_traffic': observed[0] if observed else None,
         'rdap': rdap,
         'geography_note': 'GeoIP values are approximate and reflect locally enriched cache-log observations only.',
