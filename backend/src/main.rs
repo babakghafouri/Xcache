@@ -312,8 +312,18 @@ fn probe_raid_member(path: &str) -> Option<bool> {
     )
 }
 
+/// A root ancestry chain is observed only when the exact root source is
+/// present and every reported entry is a device path. Non-empty but unrelated
+/// output is not proof of protection and must remain unknown.
 fn root_ancestry_status(root_source: &str, ancestors: &[String]) -> &'static str {
-    if root_source.starts_with("/dev/") && !ancestors.is_empty() {
+    if !root_source.starts_with("/dev/")
+        || ancestors.is_empty()
+        || ancestors.iter().any(|path| !path.starts_with("/dev/"))
+    {
+        return "unknown";
+    }
+
+    if ancestors.iter().any(|path| path == root_source) {
         "observed"
     } else {
         "unknown"
@@ -771,15 +781,31 @@ mod tests {
     }
 
     #[test]
-    fn root_ancestry_failure_is_unknown() {
+    fn root_ancestry_requires_the_exact_root_source_in_the_chain() {
+        assert_eq!(
+            root_ancestry_status("/dev/sda1", &["/dev/sda1".into(), "/dev/sda".into()]),
+            "observed"
+        );
+    }
+
+    #[test]
+    fn root_ancestry_rejects_nonempty_but_unrelated_output() {
+        assert_eq!(
+            root_ancestry_status("/dev/sda1", &["/dev/nvme0n1".into()]),
+            "unknown"
+        );
+    }
+
+    #[test]
+    fn root_ancestry_rejects_missing_or_non_device_evidence() {
         assert_eq!(root_ancestry_status("/dev/sda1", &[]), "unknown");
         assert_eq!(
             root_ancestry_status("overlay", &["/dev/sda".into()]),
             "unknown"
         );
         assert_eq!(
-            root_ancestry_status("/dev/sda1", &["/dev/sda".into()]),
-            "observed"
+            root_ancestry_status("/dev/sda1", &["/dev/sda1".into(), "not-a-device".into()]),
+            "unknown"
         );
     }
 
