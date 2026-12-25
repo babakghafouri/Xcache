@@ -11,6 +11,15 @@ concurrency:
   group: xcache-baseline-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
+  rust-format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component rustfmt
+
   rust:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -44,7 +53,7 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('rust-processor/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-
-      - run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt
+      - run: rustup toolchain install stable --profile minimal --component clippy
       - run: cargo +stable fmt --all -- --check
       - run: cargo +stable clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo +stable test --workspace --locked --all-targets --all-features
