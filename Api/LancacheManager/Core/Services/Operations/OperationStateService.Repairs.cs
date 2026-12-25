@@ -56,10 +56,11 @@ public partial class OperationStateService
     public async Task PrepareRepairAsync(OperationRepair repair, CancellationToken cancellationToken)
     {
         await WaitForRecoveryOwnershipAsync(cancellationToken);
+        OperationRepair replacement;
         await _admissionGate.WaitAsync(cancellationToken);
         try
         {
-            var replacement = CopyRepair(repair);
+            replacement = CopyRepair(repair);
             // Defer cache-generation invalidation for game/service removals until StartWorkAsync
             // has actually passed the repair blockers. Keep this invariant in the state service,
             // rather than relying on every caller to remember the internal repair flag.
@@ -91,7 +92,7 @@ public partial class OperationStateService
         // Mark those only when the first mutation is authorized, not while they are waiting.
         if (RemovesCacheFiles(replacement.Type) && !replacement.DeferCacheRemovalStartMark)
         {
-            await MarkRemovalStartAsync(repair.Id);
+            await MarkRemovalStartAsync(replacement.Id);
         }
     }
 
