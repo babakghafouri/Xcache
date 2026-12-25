@@ -120,4 +120,25 @@ public sealed class DatasourceStorageProbeTests
         Assert.NotNull(health.IsMountPoint);
         Assert.NotEqual("unknown", health.Status);
     }
+    [Fact]
+    public void ReadHealth_OnLinuxHandlesUtf8DatasourcePaths()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        var path = Path.Combine(Path.GetTempPath(), "xcache-ذخیره-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        try
+        {
+            var health = DatasourceStorageProbe.ReadHealth(path, 1);
+            Assert.NotNull(health.MountPath);
+            Assert.NotNull(health.IsReadOnly);
+            Assert.NotEqual("missing", health.Status);
+            Assert.NotEqual("unknown", health.Status);
+        }
+        finally
+        {
+            Directory.Delete(path);
+        }
+    }
+
 }
