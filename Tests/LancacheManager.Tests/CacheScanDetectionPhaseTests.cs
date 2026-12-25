@@ -3774,6 +3774,12 @@ public sealed class CacheScanDetectionPhaseTests
         });
 
         Assert.Equal(OperationStatus.Failed, (await WaitForTerminalAsync(tracker, scanId)).Status);
+        if (!outcomeSaveFails)
+        {
+            // Wait until the repair worker has observed the persisted repair before asserting its phase.
+            // The run-card terminal event can race ahead of the background worker starting.
+            await ((PhaseReconciliation)ctx.Scan).RepairEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
         var pending = Assert.Single(ctx._operationStateService.GetPendingRepairs(), repair => repair.Id == scanId);
         Assert.Equal(outcomeSaveFails ? OperationRepairPhase.Running : OperationRepairPhase.Repairing, pending.Phase);
         if (outcomeSaveFails)
