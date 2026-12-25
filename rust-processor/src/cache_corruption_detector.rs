@@ -1226,9 +1226,15 @@ mod tests {
                 .collect::<Vec<_>>(),
         );
 
-        let result = CorruptionDetector::new(&cache_dir, 3, 1, scan_start(), vec![cache_utils::DEFAULT_SLICE_SIZE])
-            .generate_report(&log_dir, chrono_tz::UTC, None)
-            .unwrap();
+        let result = CorruptionDetector::new(
+            &cache_dir,
+            3,
+            1,
+            scan_start(),
+            vec![cache_utils::DEFAULT_SLICE_SIZE],
+        )
+        .generate_report(&log_dir, chrono_tz::UTC, None)
+        .unwrap();
 
         assert_eq!(result.total, 0);
     }
@@ -1334,10 +1340,16 @@ mod tests {
                 .collect::<Vec<_>>(),
         );
 
-        let result = CorruptionDetector::new(&cache_dir, 3, 1, scan_start(), vec![cache_utils::DEFAULT_SLICE_SIZE])
-            .with_key_scheme(cache_utils::CacheKeyScheme::BareMetal)
-            .generate_report(&log_dir, chrono_tz::UTC, None)
-            .unwrap();
+        let result = CorruptionDetector::new(
+            &cache_dir,
+            3,
+            1,
+            scan_start(),
+            vec![cache_utils::DEFAULT_SLICE_SIZE],
+        )
+        .with_key_scheme(cache_utils::CacheKeyScheme::BareMetal)
+        .generate_report(&log_dir, chrono_tz::UTC, None)
+        .unwrap();
 
         assert_eq!(result.total, 0);
     }
@@ -1360,9 +1372,15 @@ mod tests {
         threshold: usize,
         lookback: u32,
     ) -> CorruptionReport {
-        CorruptionDetector::new(cache_dir, threshold, lookback, scan_start(), vec![cache_utils::DEFAULT_SLICE_SIZE])
-            .generate_report(log_dir, chrono_tz::UTC, None)
-            .unwrap()
+        CorruptionDetector::new(
+            cache_dir,
+            threshold,
+            lookback,
+            scan_start(),
+            vec![cache_utils::DEFAULT_SLICE_SIZE],
+        )
+        .generate_report(log_dir, chrono_tz::UTC, None)
+        .unwrap()
     }
 
     fn repeated(
@@ -1421,9 +1439,15 @@ mod tests {
         let log_dir = temp.path().join("logs");
         fs::create_dir_all(&log_dir).unwrap();
 
-        let error = CorruptionDetector::new(temp.path(), 3, 1, scan_start(), vec![cache_utils::DEFAULT_SLICE_SIZE])
-            .generate_report(&log_dir, chrono_tz::UTC, None)
-            .unwrap_err();
+        let error = CorruptionDetector::new(
+            temp.path(),
+            3,
+            1,
+            scan_start(),
+            vec![cache_utils::DEFAULT_SLICE_SIZE],
+        )
+        .generate_report(&log_dir, chrono_tz::UTC, None)
+        .unwrap_err();
 
         assert!(error.to_string().contains("no access log files"));
     }
@@ -1465,7 +1489,8 @@ mod tests {
         let log_dir = temp.path().join("logs");
         let url = "/depot/424242/chunk/eight";
         let eight_mib = 8 * cache_utils::DEFAULT_SLICE_SIZE;
-        let slice_path = cache_utils::calculate_cache_path(&cache_dir, "steam", url, 0, eight_mib - 1);
+        let slice_path =
+            cache_utils::calculate_cache_path(&cache_dir, "steam", url, 0, eight_mib - 1);
         write_slice(&slice_path);
         write_log(
             &log_dir,
@@ -1506,9 +1531,15 @@ mod tests {
         fs::create_dir_all(&log_dir).unwrap();
         fs::write(log_dir.join("access.log.1.gz"), b"not a gzip stream").unwrap();
 
-        let error = CorruptionDetector::new(temp.path(), 3, 1, scan_start(), vec![cache_utils::DEFAULT_SLICE_SIZE])
-            .generate_report(&log_dir, chrono_tz::UTC, None)
-            .unwrap_err();
+        let error = CorruptionDetector::new(
+            temp.path(),
+            3,
+            1,
+            scan_start(),
+            vec![cache_utils::DEFAULT_SLICE_SIZE],
+        )
+        .generate_report(&log_dir, chrono_tz::UTC, None)
+        .unwrap_err();
 
         assert!(error
             .to_string()
@@ -1715,10 +1746,16 @@ mod tests {
                 .collect::<Vec<_>>(),
         );
 
-        let result = CorruptionDetector::new(&cache_dir, 3, 1, scan_start(), vec![cache_utils::DEFAULT_SLICE_SIZE])
-            .with_key_scheme(cache_utils::CacheKeyScheme::BareMetal)
-            .generate_report(&log_dir, chrono_tz::UTC, None)
-            .unwrap();
+        let result = CorruptionDetector::new(
+            &cache_dir,
+            3,
+            1,
+            scan_start(),
+            vec![cache_utils::DEFAULT_SLICE_SIZE],
+        )
+        .with_key_scheme(cache_utils::CacheKeyScheme::BareMetal)
+        .generate_report(&log_dir, chrono_tz::UTC, None)
+        .unwrap();
 
         assert_eq!(result.total, 1);
         assert_eq!(
@@ -1760,10 +1797,16 @@ mod tests {
                 .collect::<Vec<_>>(),
         );
 
-        let result = CorruptionDetector::new(&cache_dir, 3, 1, scan_start(), vec![cache_utils::DEFAULT_SLICE_SIZE])
-            .with_key_scheme(cache_utils::CacheKeyScheme::BareMetal)
-            .generate_report(&log_dir, chrono_tz::UTC, None)
-            .unwrap();
+        let result = CorruptionDetector::new(
+            &cache_dir,
+            3,
+            1,
+            scan_start(),
+            vec![cache_utils::DEFAULT_SLICE_SIZE],
+        )
+        .with_key_scheme(cache_utils::CacheKeyScheme::BareMetal)
+        .generate_report(&log_dir, chrono_tz::UTC, None)
+        .unwrap();
 
         assert_eq!(result.total, 1);
         assert_eq!(
@@ -1811,10 +1854,16 @@ mod tests {
                     .collect::<Vec<_>>(),
             );
 
-            let result = CorruptionDetector::new(&cache_dir, 3, 1, scan_start(), vec![cache_utils::DEFAULT_SLICE_SIZE])
-                .with_key_scheme(cache_utils::CacheKeyScheme::BareMetal)
-                .generate_report(&log_dir, chrono_tz::UTC, None)
-                .unwrap();
+            let result = CorruptionDetector::new(
+                &cache_dir,
+                3,
+                1,
+                scan_start(),
+                vec![cache_utils::DEFAULT_SLICE_SIZE],
+            )
+            .with_key_scheme(cache_utils::CacheKeyScheme::BareMetal)
+            .generate_report(&log_dir, chrono_tz::UTC, None)
+            .unwrap();
 
             assert_eq!(result.total, 1, "{service}");
             assert_eq!(
@@ -1865,10 +1914,16 @@ mod tests {
                 .collect::<Vec<_>>(),
         );
 
-        let result = CorruptionDetector::new(&cache_dir, 3, 1, scan_start(), vec![cache_utils::DEFAULT_SLICE_SIZE])
-            .with_key_scheme(cache_utils::CacheKeyScheme::BareMetal)
-            .generate_report(&log_dir, chrono_tz::UTC, None)
-            .unwrap();
+        let result = CorruptionDetector::new(
+            &cache_dir,
+            3,
+            1,
+            scan_start(),
+            vec![cache_utils::DEFAULT_SLICE_SIZE],
+        )
+        .with_key_scheme(cache_utils::CacheKeyScheme::BareMetal)
+        .generate_report(&log_dir, chrono_tz::UTC, None)
+        .unwrap();
 
         assert_eq!(result.total, 1);
         assert_eq!(
@@ -2133,7 +2188,13 @@ mod tests {
         let cache_dir = temp.path().join("cache");
         let log_dir = temp.path().join("logs");
         let path = ranged_path(&cache_dir, "/unmounted.bin");
-        let folder = cache_dir.join(path.strip_prefix(&cache_dir).unwrap().components().next().unwrap());
+        let folder = cache_dir.join(
+            path.strip_prefix(&cache_dir)
+                .unwrap()
+                .components()
+                .next()
+                .unwrap(),
+        );
         fs::create_dir_all(&cache_dir).unwrap();
         symlink(temp.path().join("unmounted-disk"), &folder).unwrap();
         write_log(
@@ -2152,9 +2213,15 @@ mod tests {
                 .collect::<Vec<_>>(),
         );
 
-        let error = CorruptionDetector::new(&cache_dir, 3, 1, scan_start(), vec![cache_utils::DEFAULT_SLICE_SIZE])
-            .generate_report(&log_dir, chrono_tz::UTC, None)
-            .unwrap_err();
+        let error = CorruptionDetector::new(
+            &cache_dir,
+            3,
+            1,
+            scan_start(),
+            vec![cache_utils::DEFAULT_SLICE_SIZE],
+        )
+        .generate_report(&log_dir, chrono_tz::UTC, None)
+        .unwrap_err();
 
         assert!(error.to_string().contains("/unmounted.bin"));
         assert!(error.to_string().contains("no report was produced"));
@@ -2227,11 +2294,15 @@ mod tests {
         let log_dir = temp.path().join("logs");
         fs::create_dir_all(&log_dir).unwrap();
         for (threshold, lookback) in [(4, 1), (3, 0), (3, 366)] {
-            assert!(
-                CorruptionDetector::new(temp.path(), threshold, lookback, scan_start(), vec![cache_utils::DEFAULT_SLICE_SIZE])
-                    .generate_report(&log_dir, chrono_tz::UTC, None)
-                    .is_err()
-            );
+            assert!(CorruptionDetector::new(
+                temp.path(),
+                threshold,
+                lookback,
+                scan_start(),
+                vec![cache_utils::DEFAULT_SLICE_SIZE]
+            )
+            .generate_report(&log_dir, chrono_tz::UTC, None)
+            .is_err());
         }
     }
 

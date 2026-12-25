@@ -183,7 +183,11 @@ async fn epic_and_service_removals_keep_cache_files_of_downloads_logged_after_th
 
         let pool = PgPoolOptions::new()
             .max_connections(2)
-            .connect_with(base_options.clone().options([("search_path", schema.as_str())]))
+            .connect_with(
+                base_options
+                    .clone()
+                    .options([("search_path", schema.as_str())]),
+            )
             .await
             .unwrap();
         sqlx::raw_sql(

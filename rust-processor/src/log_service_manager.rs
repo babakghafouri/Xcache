@@ -738,10 +738,7 @@ where
                     false,
                     0.0,
                     "canceled".to_string(),
-                    format!(
-                        "Log file deletion canceled after {} file(s)",
-                        files_deleted
-                    ),
+                    format!("Log file deletion canceled after {} file(s)", files_deleted),
                     0,
                     0,
                     files_deleted,
@@ -3465,9 +3462,8 @@ mod tests {
         let active_path = directory.path().join("access.log");
         fs::write(&active_path, b"keep").expect("write active log");
         let canceled_progress = directory.path().join("canceled-progress.json");
-        let canceled =
-            delete_log_file(&active_path, &canceled_progress, &reporter, None, || true)
-                .expect("cancel deletion");
+        let canceled = delete_log_file(&active_path, &canceled_progress, &reporter, None, || true)
+            .expect("cancel deletion");
         assert!(canceled.canceled);
         assert!(active_path.exists());
         assert_eq!(read_progress(&canceled_progress)["status"], "canceled");

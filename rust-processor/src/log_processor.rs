@@ -697,10 +697,7 @@ impl Processor {
         self.write_terminal(
             "canceled",
             "canceled",
-            &format!(
-                "Canceled: {} lines parsed, {} entries saved",
-                parsed, saved
-            ),
+            &format!("Canceled: {} lines parsed, {} entries saved", parsed, saved),
         )
     }
 
@@ -2267,7 +2264,8 @@ impl Processor {
             } else {
                 (None, None)
             }
-        } else if self.auto_map_depots && service_utils::is_blizzard_service(&service.to_lowercase())
+        } else if self.auto_map_depots
+            && service_utils::is_blizzard_service(&service.to_lowercase())
         {
             // Blizzard has no integer app id; resolve the TACT CDN-path / product
             // segment -> game name (products/aliases) or the shared label (shared
@@ -2468,7 +2466,9 @@ impl Processor {
                 .fetch_optional(&mut **tx)
                 .await?
                 .map(|row| row.get::<i64, _>("Id"))
-        } else if service_utils::is_riot_service(&service.to_lowercase()) && primary_cdn_host.is_some() {
+        } else if service_utils::is_riot_service(&service.to_lowercase())
+            && primary_cdn_host.is_some()
+        {
             sqlx::query("SELECT \"Id\" FROM \"Downloads\" WHERE \"ClientIp\" = $1 AND \"Service\" = $2 AND \"DepotId\" IS NULL AND \"GameName\" IS NULL AND \"StartTimeUtc\" <= $3 AND \"EndTimeUtc\" >= $4 AND \"IsEvicted\" = false AND \"Datasource\" = $5 ORDER BY \"StartTimeUtc\" DESC LIMIT 1")
                 .persistent(false)
                 .bind(client_ip)
@@ -3064,7 +3064,8 @@ mod classification_tests {
 
     #[test]
     fn heartbeat_without_a_valid_run_token_stays_ignored() {
-        let bad_token = prefill_heartbeat_line("172.16.2.104", "-", "lancache-prefill-run/not-a-uuid");
+        let bad_token =
+            prefill_heartbeat_line("172.16.2.104", "-", "lancache-prefill-run/not-a-uuid");
         assert!(matches!(
             classify(bad_token.as_bytes(), true, &SourceKind::Monolithic),
             ParseOutcome::RecognizedIgnored(IgnoredReason::Heartbeat)
@@ -3074,11 +3075,8 @@ mod classification_tests {
             classify(plain.as_bytes(), true, &SourceKind::Monolithic),
             ParseOutcome::RecognizedIgnored(IgnoredReason::Heartbeat)
         ));
-        let status_check = prefill_heartbeat_line(
-            "172.16.2.104",
-            "-",
-            "lancache-manager-status-check/1.0",
-        );
+        let status_check =
+            prefill_heartbeat_line("172.16.2.104", "-", "lancache-manager-status-check/1.0");
         assert!(matches!(
             classify(status_check.as_bytes(), true, &SourceKind::Monolithic),
             ParseOutcome::RecognizedIgnored(IgnoredReason::Probe)
@@ -3216,7 +3214,11 @@ mod classification_tests {
         let stored = ingest_keyed_line(&pool, &blizzard_line("/tpr/hs/data/ab/cd/abcdef")).await;
         assert_eq!(
             stored,
-            (Some("Hearthstone".to_string()), Some("hsb".to_string()), None)
+            (
+                Some("Hearthstone".to_string()),
+                Some("hsb".to_string()),
+                None
+            )
         );
     }
 

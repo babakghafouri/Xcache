@@ -581,7 +581,7 @@ fn parse_rsync_deleted_files(stats: &str) -> Option<u64> {
 
         // Try multiple formats that rsync might use
         if let Some(rest) = trimmed.strip_prefix("Number of deleted files:") {
-            let value_part = rest.trim().split_whitespace().next()?;
+            let value_part = rest.split_whitespace().next()?;
             eprintln!(
                 "  Found 'Number of deleted files:' with value: {}",
                 value_part

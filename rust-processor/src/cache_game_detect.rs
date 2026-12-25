@@ -12,8 +12,8 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use lancache_processor::cache_utils;
 use lancache_processor::cache_structural_scanner::stable_age;
+use lancache_processor::cache_utils;
 use lancache_processor::cancel;
 use lancache_processor::removal_core::CacheRemovalOutcome;
 use lancache_processor::service_utils;
@@ -27,8 +27,8 @@ use cache_detect_matching::{
     group_named_records, unevict_candidates_incremental, unevict_candidates_with_index,
 };
 use cache_detect_queries::{
-    begin_claim_snapshot, query_epic_game_downloads, query_evicted_game_download_urls, query_game_downloads,
-    query_named_game_downloads, query_service_downloads, unevict_downloads,
+    begin_claim_snapshot, query_epic_game_downloads, query_evicted_game_download_urls,
+    query_game_downloads, query_named_game_downloads, query_service_downloads, unevict_downloads,
 };
 use lancache_processor::db;
 use lancache_processor::progress_events;
@@ -432,7 +432,9 @@ fn scan_cache_directory(
 /// Identity of the detection row a late-attributed cache file belongs to. Values in
 /// `LateAttribution::bases` index into its `owners` list.
 enum LateOwner {
-    Service { service_name: String },
+    Service {
+        service_name: String,
+    },
     NamedGame {
         service: String,
         game_name: String,
@@ -1824,7 +1826,11 @@ mod tests {
                 slice_sizes: None,
             };
             set_store_app_id(&mut info, service, "league_of_legends");
-            assert_eq!(info.riot_app_id.as_deref(), Some("league_of_legends"), "{service}");
+            assert_eq!(
+                info.riot_app_id.as_deref(),
+                Some("league_of_legends"),
+                "{service}"
+            );
         }
     }
 
@@ -2145,7 +2151,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
 
         assert!(json.contains("\"steam_app_id\":440"), "{json}");
-        assert!(json.contains("\"slice_sizes\":\"1048576,8388608\""), "{json}");
+        assert!(
+            json.contains("\"slice_sizes\":\"1048576,8388608\""),
+            "{json}"
+        );
         assert!(json.contains("\"depot_ids\":[441]"), "{json}");
         assert!(json.contains("\"service_name\":\"wsus\""), "{json}");
         assert!(json.contains("\"cache_files_found\":3"), "{json}");
@@ -2249,9 +2258,18 @@ mod tests {
         assert_eq!(index.len(), file_count);
         assert_eq!(scanned_files, file_count + 1);
         assert_eq!(scanned_bytes, index.values().sum::<u64>());
-        let during_walk: Vec<&u64> = counts.iter().filter(|&&files| files < scanned_files as u64).collect();
-        assert!(during_walk.len() >= 2, "counts seen while walking: {counts:?}");
-        assert!(counts.windows(2).all(|pair| pair[0] < pair[1]), "{counts:?}");
+        let during_walk: Vec<&u64> = counts
+            .iter()
+            .filter(|&&files| files < scanned_files as u64)
+            .collect();
+        assert!(
+            during_walk.len() >= 2,
+            "counts seen while walking: {counts:?}"
+        );
+        assert!(
+            counts.windows(2).all(|pair| pair[0] < pair[1]),
+            "{counts:?}"
+        );
 
         let last_tick = fs::read_to_string(&progress).unwrap();
         let written: serde_json::Value = serde_json::from_str(&last_tick).unwrap();
@@ -2361,7 +2379,13 @@ mod tests {
         with_excluded_ids.insert(3, "excluded.json");
         assert!(Args::try_parse_from(with_excluded_ids).is_err());
 
-        let limit_without_run = ["cache_game_detect", "/cache", "out.json", "--max-files", "1"];
+        let limit_without_run = [
+            "cache_game_detect",
+            "/cache",
+            "out.json",
+            "--max-files",
+            "1",
+        ];
         assert!(Args::try_parse_from(limit_without_run).is_err());
     }
 

@@ -311,13 +311,18 @@ pub fn load_saved_sweep(
 
 /// The log row id the keep set is read against: the host's cut when it passed one, so the remover
 /// and the host's log step keep the same late downloads, else the newest row now.
-pub async fn keep_set_boundary(pool: &sqlx::PgPool, newest_log_entry_id: Option<i64>) -> Result<i64> {
+pub async fn keep_set_boundary(
+    pool: &sqlx::PgPool,
+    newest_log_entry_id: Option<i64>,
+) -> Result<i64> {
     match newest_log_entry_id {
         Some(id) => Ok(id),
-        None => Ok(sqlx::query_scalar::<_, Option<i64>>("SELECT MAX(\"Id\") FROM \"LogEntries\"")
-            .fetch_one(pool)
-            .await?
-            .unwrap_or(0)),
+        None => Ok(
+            sqlx::query_scalar::<_, Option<i64>>("SELECT MAX(\"Id\") FROM \"LogEntries\"")
+                .fetch_one(pool)
+                .await?
+                .unwrap_or(0),
+        ),
     }
 }
 
@@ -546,8 +551,7 @@ pub fn collect_cache_digests<'a>(
                 if seen.contains(&digest) {
                     continue;
                 }
-                let base =
-                    cache_utils::calculate_md5_digest(cache_utils::cache_key_base_of(key));
+                let base = cache_utils::calculate_md5_digest(cache_utils::cache_key_base_of(key));
                 let Some(&url) = base_urls.get(&base) else {
                     continue;
                 };
@@ -560,16 +564,14 @@ pub fn collect_cache_digests<'a>(
             let cutoff = std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_secs(
                 saved.sweep_started_secs.saturating_sub(2),
             ));
-            let recent_sweep =
-                key_header_residue(cache_dir, &bases, &seen, cutoff, &|sweep| {
-                    on_sweep(stage_key, sweep)
-                })?;
+            let recent_sweep = key_header_residue(cache_dir, &bases, &seen, cutoff, &|sweep| {
+                on_sweep(stage_key, sweep)
+            })?;
             for (digest, key) in recent_sweep.residue {
                 if !seen.insert(digest) {
                     continue;
                 }
-                let base =
-                    cache_utils::calculate_md5_digest(cache_utils::cache_key_base_of(&key));
+                let base = cache_utils::calculate_md5_digest(cache_utils::cache_key_base_of(&key));
                 if let Some(&url) = base_urls.get(&base) {
                     files.push((digest, Some(key), url));
                 }
@@ -656,7 +658,8 @@ pub fn every_slice_claimed<'a>(
             claimed_any = true;
             // The cached response's headers follow the KEY line inside the same first 8 KiB the KEY read covers.
             let mut head = Vec::new();
-            let Ok(file) = fs::File::open(cache_utils::cache_path_for_digest(cache_dir, first)) else {
+            let Ok(file) = fs::File::open(cache_utils::cache_path_for_digest(cache_dir, first))
+            else {
                 return false;
             };
             if file.take(8192).read_to_end(&mut head).is_err() {
@@ -876,8 +879,7 @@ pub fn count_cache_files(
     }
     if !cancel::is_canceled() {
         if let (Some(save), Some(residue)) = (save_sweep, collected.fresh_residue) {
-            let bases =
-                object_key_bases(url_data.iter().map(|(url, (service, _))| (service, url)));
+            let bases = object_key_bases(url_data.iter().map(|(url, (service, _))| (service, url)));
             let key_scheme = match scheme {
                 cache_utils::CacheKeyScheme::Monolithic => "monolithic",
                 cache_utils::CacheKeyScheme::BareMetal => "bare_metal",
@@ -1009,16 +1011,17 @@ pub fn remove_cache_files(
         let path = cache_utils::cache_path_for_digest(cache_dir, *digest);
 
         // A URL a download logged since the keep set was read requested keeps its file.
-        let present = !kept_urls.contains(*url) && match cache_utils::cache_file_presence(cache_dir, &path) {
-            Ok(present) => present,
-            Err(e) => {
-                // Behind a folder the app cannot search, or under a linked cache folder whose disk is
-                // gone, the file may still be there, so the removal keeps the history.
-                eprintln!("  cannot check {}: {}", path.display(), e);
-                undeleted_files.fetch_add(1, Ordering::Relaxed);
-                false
-            }
-        };
+        let present = !kept_urls.contains(*url)
+            && match cache_utils::cache_file_presence(cache_dir, &path) {
+                Ok(present) => present,
+                Err(e) => {
+                    // Behind a folder the app cannot search, or under a linked cache folder whose disk is
+                    // gone, the file may still be there, so the removal keeps the history.
+                    eprintln!("  cannot check {}: {}", path.display(), e);
+                    undeleted_files.fetch_add(1, Ordering::Relaxed);
+                    false
+                }
+            };
         if present {
             // Refuse a file that is a link, or anything outside the cache root other than under a
             // linked 2-hex cache folder. Such a file stays on disk, so the removal must not delete
@@ -1039,10 +1042,12 @@ pub fn remove_cache_files(
             // report that every candidate was processed.
             let verified_for_deletion = match scheme {
                 cache_utils::CacheKeyScheme::Monolithic => true,
-                cache_utils::CacheKeyScheme::BareMetal => expected_key
-                    .as_deref()
-                    .and_then(|expected| cache_utils::cache_file_key_matches(&path, expected))
-                    == Some(true),
+                cache_utils::CacheKeyScheme::BareMetal => {
+                    expected_key
+                        .as_deref()
+                        .and_then(|expected| cache_utils::cache_file_key_matches(&path, expected))
+                        == Some(true)
+                }
             };
 
             if !verified_for_deletion {
@@ -1099,7 +1104,11 @@ pub fn remove_cache_files(
                         if e.kind() == std::io::ErrorKind::PermissionDenied {
                             let err_count = permission_errors.fetch_add(1, Ordering::Relaxed) + 1;
                             if err_count <= 5 {
-                                eprintln!("  ERROR: Permission denied deleting {}: {}", path.display(), e);
+                                eprintln!(
+                                    "  ERROR: Permission denied deleting {}: {}",
+                                    path.display(),
+                                    e
+                                );
                             }
                         } else if e.kind() != std::io::ErrorKind::NotFound {
                             // A busy file, an I/O error or a read-only mount leaves the file on disk.
@@ -1114,14 +1123,22 @@ pub fn remove_cache_files(
         }
 
         // Report progress (10% - 70% range during cache removal).
-        if let Some(current_pct) = checked.checked_mul(100).and_then(|value| value.checked_div(total_paths)) {
+        if let Some(current_pct) = checked
+            .checked_mul(100)
+            .and_then(|value| value.checked_div(total_paths))
+        {
             let prev_pct = last_reported_percent.load(Ordering::Relaxed);
             let advanced_percent = current_pct > prev_pct;
             let should_write = match cadence {
                 ProgressCadence::OnPercentAdvance => {
                     advanced_percent
                         && last_reported_percent
-                            .compare_exchange(prev_pct, current_pct, Ordering::SeqCst, Ordering::Relaxed)
+                            .compare_exchange(
+                                prev_pct,
+                                current_pct,
+                                Ordering::SeqCst,
+                                Ordering::Relaxed,
+                            )
                             .is_ok()
                 }
                 ProgressCadence::OnPercentAdvanceOrEveryEighth => {
@@ -1132,7 +1149,12 @@ pub fn remove_cache_files(
                     if advanced_percent || every_n_files {
                         if advanced_percent {
                             last_reported_percent
-                                .compare_exchange(prev_pct, current_pct, Ordering::SeqCst, Ordering::Relaxed)
+                                .compare_exchange(
+                                    prev_pct,
+                                    current_pct,
+                                    Ordering::SeqCst,
+                                    Ordering::Relaxed,
+                                )
                                 .is_ok()
                         } else {
                             true
@@ -1171,7 +1193,9 @@ pub fn remove_cache_files(
         if let Some(late_holders) = late_holders {
             kept_urls = late_holders()?;
         }
-        batch.par_iter().for_each(|entry| delete_one(entry, &kept_urls));
+        batch
+            .par_iter()
+            .for_each(|entry| delete_one(entry, &kept_urls));
     }
 
     let final_deleted = deleted_files.load(Ordering::Relaxed);
@@ -1593,8 +1617,14 @@ mod tests {
             }
         }
         let urls = HashMap::from([
-            ("/depot/1/chunk/eight".to_string(), (service.to_string(), 0_i64)),
-            ("/depot/2/chunk/one".to_string(), (service.to_string(), 0_i64)),
+            (
+                "/depot/1/chunk/eight".to_string(),
+                (service.to_string(), 0_i64),
+            ),
+            (
+                "/depot/2/chunk/one".to_string(),
+                (service.to_string(), 0_i64),
+            ),
         ]);
         let progress_path = temp.path().join("progress.json");
         let reporter = ProgressReporter::new(false);
@@ -1935,7 +1965,10 @@ mod tests {
         .err()
         .expect("a cache file that cannot be checked stops the removal");
 
-        assert!(error.to_string().contains("could not be checked"), "{error}");
+        assert!(
+            error.to_string().contains("could not be checked"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -2023,7 +2056,8 @@ mod tests {
         let held = "/depot/1/chunk/held";
         let removed = "/depot/1/chunk/removed";
         let held_path = cache_utils::calculate_cache_path_no_range(temp.path(), "steam", held);
-        let removed_path = cache_utils::calculate_cache_path_no_range(temp.path(), "steam", removed);
+        let removed_path =
+            cache_utils::calculate_cache_path_no_range(temp.path(), "steam", removed);
         write_cache_file(&held_path, None);
         write_cache_file(&removed_path, None);
         let urls = HashMap::from([
@@ -2046,7 +2080,10 @@ mod tests {
         )
         .unwrap();
 
-        assert!(held_path.exists(), "the file a late download holds was deleted");
+        assert!(
+            held_path.exists(),
+            "the file a late download holds was deleted"
+        );
         assert!(!removed_path.exists());
         assert_eq!(outcome.deleted_files, 1);
         assert_eq!(outcome.undeleted_files, 0);

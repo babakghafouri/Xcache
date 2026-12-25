@@ -522,7 +522,10 @@ mod tests {
 
     #[test]
     fn normalize_url_collapses_runs_of_slashes() {
-        assert_eq!(LogParser::normalize_url("blizzard", "///a//b////c/"), "/a/b/c/");
+        assert_eq!(
+            LogParser::normalize_url("blizzard", "///a//b////c/"),
+            "/a/b/c/"
+        );
     }
 
     // Bare-metal Epic and Riot cache keys include the query, so only Steam's is dropped; the raw
@@ -774,7 +777,11 @@ mod tests {
                 "[{service}] 192.0.2.40 / - - - [12/Sep/2026:18:22:34 +1000] \"GET /channels/public/bundles/hash.bundle HTTP/1.1\" 200 1 \"-\" \"RiotClient\" \"HIT\" \"LOL.dyn.riotcdn.net\" \"-\""
             );
             let entry = parser.parse_line(&line).expect("riot text record");
-            assert_eq!(entry.cdn_host.as_deref(), Some("lol.dyn.riotcdn.net"), "{service}");
+            assert_eq!(
+                entry.cdn_host.as_deref(),
+                Some("lol.dyn.riotcdn.net"),
+                "{service}"
+            );
         }
     }
 

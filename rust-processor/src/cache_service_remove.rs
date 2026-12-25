@@ -499,7 +499,10 @@ mod tests {
             true,
         )
         .unwrap();
-        assert_eq!((monolithic.deleted_files, monolithic.verification_skips), (1, 0));
+        assert_eq!(
+            (monolithic.deleted_files, monolithic.verification_skips),
+            (1, 0)
+        );
 
         let expected_key = cache_utils::bare_metal_object_key_base(service, url).unwrap();
         let bare_missing_temp = tempfile::tempdir().unwrap();
@@ -517,7 +520,10 @@ mod tests {
             true,
         )
         .unwrap();
-        assert_eq!((bare_missing.deleted_files, bare_missing.verification_skips), (0, 1));
+        assert_eq!(
+            (bare_missing.deleted_files, bare_missing.verification_skips),
+            (0, 1)
+        );
 
         let bare_match_temp = tempfile::tempdir().unwrap();
         let bare_match_path = cache_utils::cache_path_for_digest(
@@ -534,7 +540,10 @@ mod tests {
             true,
         )
         .unwrap();
-        assert_eq!((bare_match.deleted_files, bare_match.verification_skips), (1, 0));
+        assert_eq!(
+            (bare_match.deleted_files, bare_match.verification_skips),
+            (1, 0)
+        );
     }
 
     #[test]
@@ -717,7 +726,8 @@ mod tests {
     }
 
     #[test]
-    fn service_mixed_slice_size_object_complete_at_eight_mib_still_counts_and_deletes_one_mib_slice() {
+    fn service_mixed_slice_size_object_complete_at_eight_mib_still_counts_and_deletes_one_mib_slice(
+    ) {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("cache");
         let url = "/bundle/mixed";
@@ -842,7 +852,10 @@ mod tests {
         )
         .unwrap_err();
 
-        assert!(error.to_string().contains("could not be checked"), "{error}");
+        assert!(
+            error.to_string().contains("could not be checked"),
+            "{error}"
+        );
         assert_eq!(fs::read(folder).unwrap(), b"not a folder");
     }
 
@@ -912,7 +925,10 @@ mod tests {
         )
         .unwrap_err();
 
-        assert!(error.to_string().contains("could not be checked"), "{error}");
+        assert!(
+            error.to_string().contains("could not be checked"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -990,9 +1006,7 @@ mod tests {
                 saved_sweep: None,
             },
             Some(&progress),
-            &|stage_key, sweep| {
-                removal_core::report_sweep_progress(&progress, stage_key, sweep)
-            },
+            &|stage_key, sweep| removal_core::report_sweep_progress(&progress, stage_key, sweep),
         )
         .unwrap()
         .files

@@ -1091,10 +1091,12 @@ pub fn existing_bare_metal_keyed_paths_for_url(
 
     let (slices, found_sizes) = walk_ranged_slices(&base, slice_sizes, |key| {
         let path = cache_path_for_digest(cache_dir, calculate_md5_digest(key));
-        Ok::<_, io::Error>(cache_file_presence(cache_dir, &path)?.then(|| KeyedCachePath {
-            path,
-            key: key.to_string(),
-        }))
+        Ok::<_, io::Error>(
+            cache_file_presence(cache_dir, &path)?.then(|| KeyedCachePath {
+                path,
+                key: key.to_string(),
+            }),
+        )
     })?;
     files.extend(slices);
     Ok(UrlCacheFiles {
@@ -1221,11 +1223,13 @@ pub fn existing_keyed_digests_for_url_with_scheme(
     let presence =
         |digest: u128| cache_file_presence(cache_dir, &cache_path_for_digest(cache_dir, digest));
     Ok(match scheme {
-        CacheKeyScheme::Monolithic => existing_cache_digests_for_url(service, url, slice_sizes, presence)?
-            .files
-            .into_iter()
-            .map(|digest| (digest, None))
-            .collect(),
+        CacheKeyScheme::Monolithic => {
+            existing_cache_digests_for_url(service, url, slice_sizes, presence)?
+                .files
+                .into_iter()
+                .map(|digest| (digest, None))
+                .collect()
+        }
         CacheKeyScheme::BareMetal => {
             existing_bare_metal_keyed_digests_for_url(service, url, slice_sizes, presence)?
                 .files
@@ -1382,12 +1386,12 @@ where
             continue;
         };
         keyed_files += 1;
-        let range_length = key.rfind("bytes=").and_then(|idx| {
-            match parse_http_byte_range(&key[idx..]) {
-                Some(ObservedByteRange::Inclusive { start, end }) => Some(end - start + 1),
-                _ => None,
-            }
-        });
+        let range_length =
+            key.rfind("bytes=")
+                .and_then(|idx| match parse_http_byte_range(&key[idx..]) {
+                    Some(ObservedByteRange::Inclusive { start, end }) => Some(end - start + 1),
+                    _ => None,
+                });
         if let Some(size) = range_length {
             match counts.iter_mut().find(|(seen, _)| *seen == size) {
                 Some((_, count)) => *count += 1,
@@ -1408,7 +1412,11 @@ where
 fn sample_error(path: &Path, error: io::Error) -> io::Error {
     io::Error::new(
         error.kind(),
-        format!("could not read the slice size from {}: {}", path.display(), error),
+        format!(
+            "could not read the slice size from {}: {}",
+            path.display(),
+            error
+        ),
     )
 }
 
@@ -2230,8 +2238,8 @@ mod tests {
         assert_eq!(
             aligned_slice_ranges(
                 &ObservedByteRange::Inclusive {
-                start: 1_048_575,
-                end: 1_048_576,
+                    start: 1_048_575,
+                    end: 1_048_576,
                 },
                 DEFAULT_SLICE_SIZE
             ),
@@ -2240,8 +2248,8 @@ mod tests {
         assert_eq!(
             aligned_slice_ranges(
                 &ObservedByteRange::Inclusive {
-                start: u64::MAX,
-                end: u64::MAX,
+                    start: u64::MAX,
+                    end: u64::MAX,
                 },
                 DEFAULT_SLICE_SIZE
             ),
@@ -2318,15 +2326,14 @@ mod tests {
     #[test]
     fn no_range_mapping_keeps_no_range_and_noslice_alternatives() {
         let cache_dir = Path::new("/cache");
-        let mapping =
-            physical_slices_for_request(
-                cache_dir,
-                "Steam",
-                "/depot/1/chunk/a?token=ignored",
-                "-",
-                DEFAULT_SLICE_SIZE,
-            )
-                .expect("no-range mapping");
+        let mapping = physical_slices_for_request(
+            cache_dir,
+            "Steam",
+            "/depot/1/chunk/a?token=ignored",
+            "-",
+            DEFAULT_SLICE_SIZE,
+        )
+        .expect("no-range mapping");
         assert_eq!(mapping.normalized_uri, "/depot/1/chunk/a");
         assert_eq!(mapping.observed_range, ObservedByteRange::NoRange);
         assert_eq!(mapping.slices.len(), 2);
@@ -2437,8 +2444,12 @@ mod tests {
                 DEFAULT_MAX_CHUNKS,
                 &[DEFAULT_SLICE_SIZE],
             );
-            let hashes =
-                cache_hash_candidates_for_probe(service, url, DEFAULT_MAX_CHUNKS, &[DEFAULT_SLICE_SIZE]);
+            let hashes = cache_hash_candidates_for_probe(
+                service,
+                url,
+                DEFAULT_MAX_CHUNKS,
+                &[DEFAULT_SLICE_SIZE],
+            );
 
             assert_eq!(
                 paths.len(),
@@ -2629,8 +2640,12 @@ mod tests {
             nginx_cache_uri(url)
         ));
 
-        let hashes =
-            cache_hash_candidates_for_probe(service, url, DEFAULT_MAX_CHUNKS, &[DEFAULT_SLICE_SIZE]);
+        let hashes = cache_hash_candidates_for_probe(
+            service,
+            url,
+            DEFAULT_MAX_CHUNKS,
+            &[DEFAULT_SLICE_SIZE],
+        );
         assert!(
             hashes.contains(&expected_noslice),
             "probe candidates must contain the ::noslice key {} for ({}, {})",
@@ -2722,9 +2737,10 @@ mod tests {
             })
             .collect();
 
-        let Ok(hits) = existing_cache_digests_for_url(service, url, &[DEFAULT_SLICE_SIZE], |digest| {
-            Ok::<_, std::convert::Infallible>(present.contains(&digest))
-        });
+        let Ok(hits) =
+            existing_cache_digests_for_url(service, url, &[DEFAULT_SLICE_SIZE], |digest| {
+                Ok::<_, std::convert::Infallible>(present.contains(&digest))
+            });
         assert_eq!(hits.files.len(), PRESENT_SLICES);
         assert_eq!(hits.slice_sizes, vec![DEFAULT_SLICE_SIZE]);
     }
@@ -2774,7 +2790,9 @@ mod tests {
     #[test]
     fn a_slice_size_that_is_not_a_power_of_two_is_found_only_when_listed() {
         let ten_mib = 10 * DEFAULT_SLICE_SIZE;
-        let present: HashSet<u128> = slice_digests("/depot/ten", ten_mib, 2).into_iter().collect();
+        let present: HashSet<u128> = slice_digests("/depot/ten", ten_mib, 2)
+            .into_iter()
+            .collect();
 
         assert_eq!(
             walk_present(&present, "/depot/ten", &[DEFAULT_SLICE_SIZE]),
@@ -2796,12 +2814,10 @@ mod tests {
         let slice_one = calculate_md5_digest(&slice_one_key);
         let present = HashSet::from([slice_one]);
 
-        let Ok(hits) = existing_cache_digests_for_url(
-            "steam",
-            url,
-            &[eight_mib, one_mib],
-            |digest| Ok::<_, std::convert::Infallible>(present.contains(&digest)),
-        );
+        let Ok(hits) =
+            existing_cache_digests_for_url("steam", url, &[eight_mib, one_mib], |digest| {
+                Ok::<_, std::convert::Infallible>(present.contains(&digest))
+            });
         assert_eq!(hits.files, vec![slice_one]);
     }
 
@@ -2815,12 +2831,10 @@ mod tests {
         let mut present: HashSet<u128> = slice_digests(url, eight_mib, 3).into_iter().collect();
         present.insert(one_mib_slice_one);
 
-        let Ok(hits) = existing_cache_digests_for_url(
-            "steam",
-            url,
-            &[eight_mib, one_mib],
-            |digest| Ok::<_, std::convert::Infallible>(present.contains(&digest)),
-        );
+        let Ok(hits) =
+            existing_cache_digests_for_url("steam", url, &[eight_mib, one_mib], |digest| {
+                Ok::<_, std::convert::Infallible>(present.contains(&digest))
+            });
         assert_eq!(hits.files.len(), 4);
         assert_eq!(hits.slice_sizes, vec![eight_mib]);
     }
@@ -2886,10 +2900,11 @@ mod tests {
     #[test]
     fn a_failed_file_check_stops_the_walk() {
         let mut checks = 0usize;
-        let result = existing_cache_digests_for_url("steam", "/depot/x", &[DEFAULT_SLICE_SIZE], |_| {
-            checks += 1;
-            Err::<bool, &str>("stat failed")
-        });
+        let result =
+            existing_cache_digests_for_url("steam", "/depot/x", &[DEFAULT_SLICE_SIZE], |_| {
+                checks += 1;
+                Err::<bool, &str>("stat failed")
+            });
 
         assert_eq!(result.err(), Some("stat failed"));
         assert_eq!(checks, 1);
@@ -2898,7 +2913,10 @@ mod tests {
     #[test]
     fn slice_size_argument_is_auto_or_a_positive_byte_count() {
         assert_eq!(parse_slice_size_arg("auto"), Ok(None));
-        assert_eq!(parse_slice_size_arg("8388608"), Ok(Some(8 * DEFAULT_SLICE_SIZE)));
+        assert_eq!(
+            parse_slice_size_arg("8388608"),
+            Ok(Some(8 * DEFAULT_SLICE_SIZE))
+        );
         assert!(parse_slice_size_arg("0").is_err());
         assert!(parse_slice_size_arg("-1").is_err());
         assert!(parse_slice_size_arg("8M").is_err());
@@ -2909,17 +2927,18 @@ mod tests {
         let keyed = |range: &str| format!("header\nKEY: steam/depot/a{range}\n").into_bytes();
         let files = ["gone", "plain", "eight-a", "one", "eight-b"].map(PathBuf::from);
 
-        let sample = slice_sizes_from_files(files, |path: &Path| {
-            match path.to_str().unwrap() {
-                "gone" => Err(io::Error::from(io::ErrorKind::NotFound)),
-                "plain" => Ok(io::Cursor::new(b"no key line".to_vec())),
-                "one" => Ok(io::Cursor::new(keyed("bytes=0-1048575"))),
-                _ => Ok(io::Cursor::new(keyed("bytes=0-8388607"))),
-            }
+        let sample = slice_sizes_from_files(files, |path: &Path| match path.to_str().unwrap() {
+            "gone" => Err(io::Error::from(io::ErrorKind::NotFound)),
+            "plain" => Ok(io::Cursor::new(b"no key line".to_vec())),
+            "one" => Ok(io::Cursor::new(keyed("bytes=0-1048575"))),
+            _ => Ok(io::Cursor::new(keyed("bytes=0-8388607"))),
         })
         .unwrap();
 
-        assert_eq!(sample.sizes, vec![8 * DEFAULT_SLICE_SIZE, DEFAULT_SLICE_SIZE]);
+        assert_eq!(
+            sample.sizes,
+            vec![8 * DEFAULT_SLICE_SIZE, DEFAULT_SLICE_SIZE]
+        );
         assert_eq!(sample.files_opened, 4);
     }
 
@@ -2965,9 +2984,10 @@ mod tests {
         assert_eq!(open_error.kind(), io::ErrorKind::PermissionDenied);
         assert!(open_error.to_string().contains("locked"));
 
-        let read_error = slice_sizes_from_files([PathBuf::from("broken")], |_: &Path| Ok(FailingRead))
-            .err()
-            .unwrap();
+        let read_error =
+            slice_sizes_from_files([PathBuf::from("broken")], |_: &Path| Ok(FailingRead))
+                .err()
+                .unwrap();
         assert!(read_error.to_string().contains("read failed"));
     }
 
@@ -3098,7 +3118,9 @@ mod tests {
         }
 
         // The all-slice existence walk (what removal now uses) must find EVERY written slice.
-        let found = existing_cache_paths_for_url(cache_dir, service, url, &[DEFAULT_SLICE_SIZE]).unwrap().files;
+        let found = existing_cache_paths_for_url(cache_dir, service, url, &[DEFAULT_SLICE_SIZE])
+            .unwrap()
+            .files;
         assert_eq!(
             found.len(),
             written.len(),
@@ -3241,13 +3263,12 @@ mod bare_metal_key_tests {
         .into_iter()
         .collect();
 
-        let hits =
-            existing_bare_metal_keyed_hashes_for_url(
-                "blizzard",
-                "/tpr/wow/data/ab/cd/ef",
-                &[DEFAULT_SLICE_SIZE],
-                |h| present.contains(h),
-            );
+        let hits = existing_bare_metal_keyed_hashes_for_url(
+            "blizzard",
+            "/tpr/wow/data/ab/cd/ef",
+            &[DEFAULT_SLICE_SIZE],
+            |h| present.contains(h),
+        );
         let keys: Vec<&str> = hits.iter().map(|(_, k)| k.as_str()).collect();
         assert_eq!(
             keys,
@@ -3257,16 +3278,23 @@ mod bare_metal_key_tests {
 
     #[test]
     fn unknown_service_enumerates_nothing() {
-        let hits =
-            existing_bare_metal_keyed_hashes_for_url("nintendo", "/x", &[DEFAULT_SLICE_SIZE], |_| true);
+        let hits = existing_bare_metal_keyed_hashes_for_url(
+            "nintendo",
+            "/x",
+            &[DEFAULT_SLICE_SIZE],
+            |_| true,
+        );
         assert!(hits.is_empty());
         let tmp = tempfile::tempdir().unwrap();
-        assert!(
-            existing_bare_metal_keyed_paths_for_url(tmp.path(), "nintendo", "/x", &[DEFAULT_SLICE_SIZE])
-                .unwrap()
-                .files
-                .is_empty()
-        );
+        assert!(existing_bare_metal_keyed_paths_for_url(
+            tmp.path(),
+            "nintendo",
+            "/x",
+            &[DEFAULT_SLICE_SIZE]
+        )
+        .unwrap()
+        .files
+        .is_empty());
     }
 
     #[test]

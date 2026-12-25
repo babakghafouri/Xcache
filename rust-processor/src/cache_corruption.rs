@@ -280,10 +280,9 @@ fn structural_expected_key(
     if evidence.cache_key_encoding != "hex" || !evidence.cache_key.len().is_multiple_of(2) {
         return None;
     }
-    let bytes = evidence
-        .cache_key
-        .as_bytes()
-        .chunks_exact(2)
+    let (pairs, _) = evidence.cache_key.as_bytes().as_chunks::<2>();
+    let bytes = pairs
+        .iter()
         .map(|pair| {
             let pair = std::str::from_utf8(pair).ok()?;
             u8::from_str_radix(pair, 16).ok()
@@ -905,9 +904,13 @@ fn seed_scan_progress(
     }
 }
 
+struct CachePaths<'a> {
+    log_dir: &'a Path,
+    cache_dir: &'a Path,
+}
+
 fn generate_report(
-    log_dir: &Path,
-    cache_dir: &Path,
+    paths: CachePaths<'_>,
     timezone: chrono_tz::Tz,
     threshold: usize,
     lookback_days: u32,
@@ -915,6 +918,7 @@ fn generate_report(
     progress_path: Option<&Path>,
     manual_slice_size: Option<u64>,
 ) -> Result<cache_corruption_detector::CorruptionReport> {
+    let CachePaths { log_dir, cache_dir } = paths;
     let slice_sizes = cache_utils::slice_sizes_for_scan(cache_dir, manual_slice_size);
     CorruptionDetector::new(
         cache_dir,
@@ -924,7 +928,7 @@ fn generate_report(
         slice_sizes,
     )
     .generate_report(log_dir, timezone, progress_path)
-        .context("failed to generate corruption report")
+    .context("failed to generate corruption report")
 }
 
 fn load_and_validate_structural_evidence(
@@ -1268,17 +1272,27 @@ fn run_remove(
     Ok(())
 }
 
+struct RemovalLogPaths<'a> {
+    log_dir: &'a Path,
+    cache_dir: &'a Path,
+    progress_path: &'a Path,
+    evidence_path: &'a Path,
+}
+
 async fn run_remove_logs(
-    log_dir: &Path,
-    cache_dir: &Path,
+    paths: RemovalLogPaths<'_>,
     service: &str,
-    progress_path: &Path,
-    evidence_path: &Path,
     stem_positions: Option<&std::collections::HashMap<String, u64>>,
     resume: Option<&log_resume::ResumeFile>,
     reporter: &ProgressReporter,
     manual_slice_size: Option<u64>,
 ) -> Result<()> {
+    let RemovalLogPaths {
+        log_dir,
+        cache_dir,
+        progress_path,
+        evidence_path,
+    } = paths;
     // A sample read error stops the removal before it touches anything.
     let slice_sizes = cache_utils::slice_sizes_for_run(cache_dir, manual_slice_size)?;
     let evidence =
@@ -1430,8 +1444,10 @@ async fn main() -> Result<()> {
                     json!({ "detectionMethod": "repeated_miss" }),
                 );
                 let report = generate_report(
-                    Path::new(&log_dir),
-                    Path::new(&cache_dir),
+                    CachePaths {
+                        log_dir: Path::new(&log_dir),
+                        cache_dir: Path::new(&cache_dir),
+                    },
                     timezone,
                     threshold,
                     lookback_days,
@@ -1481,8 +1497,10 @@ async fn main() -> Result<()> {
                     json!({ "detectionMethod": "repeated_miss" }),
                 );
                 let report = generate_report(
-                    Path::new(&log_dir),
-                    Path::new(&cache_dir),
+                    CachePaths {
+                        log_dir: Path::new(&log_dir),
+                        cache_dir: Path::new(&cache_dir),
+                    },
                     timezone,
                     threshold,
                     lookback_days,
@@ -1632,11 +1650,13 @@ async fn main() -> Result<()> {
                 .as_deref()
                 .map(|path| log_resume::load(Path::new(path)));
             let result = run_remove_logs(
-                Path::new(&log_dir),
-                Path::new(&cache_dir),
+                RemovalLogPaths {
+                    log_dir: Path::new(&log_dir),
+                    cache_dir: Path::new(&cache_dir),
+                    progress_path: Path::new(&progress_json),
+                    evidence_path: Path::new(&evidence_file),
+                },
                 &service,
-                Path::new(&progress_json),
-                Path::new(&evidence_file),
                 stem_positions.as_ref(),
                 resume.as_ref(),
                 &reporter,
@@ -2069,8 +2089,13 @@ mod tests {
         let exact_path = materialize_candidate_path(&candidate);
         let evidence_path = write_evidence(fixture.path(), "default", 3, vec![candidate]);
 
-        let evidence =
-            load_and_validate_removal_evidence(&evidence_path, &cache_dir, "steam", &[cache_utils::DEFAULT_SLICE_SIZE]).unwrap();
+        let evidence = load_and_validate_removal_evidence(
+            &evidence_path,
+            &cache_dir,
+            "steam",
+            &[cache_utils::DEFAULT_SLICE_SIZE],
+        )
+        .unwrap();
         assert_eq!(evidence.threshold, 3);
         assert_eq!(
             evidence.exact_paths,
@@ -2092,11 +2117,17 @@ mod tests {
         let cache_dir = fixture.path().join("cache");
         std::fs::create_dir_all(&cache_dir).unwrap();
         let eight_mib = 8 * cache_utils::DEFAULT_SLICE_SIZE;
-        let slice_path =
-            cache_utils::calculate_cache_path(&cache_dir, "steam", "/depot/file.bin", 0, eight_mib - 1);
+        let slice_path = cache_utils::calculate_cache_path(
+            &cache_dir,
+            "steam",
+            "/depot/file.bin",
+            0,
+            eight_mib - 1,
+        );
         let mut candidate = make_candidate(&cache_dir, "default", 3);
         candidate.candidate.exact_paths = vec![slice_path.display().to_string()];
-        let CorruptionEvidence::RepeatedMiss { cache_slice, .. } = &mut candidate.candidate.evidence
+        let CorruptionEvidence::RepeatedMiss { cache_slice, .. } =
+            &mut candidate.candidate.evidence
         else {
             panic!("expected repeated-MISS evidence");
         };
@@ -2152,8 +2183,13 @@ mod tests {
             value["mode"] = json!(old_mode);
             std::fs::write(&evidence_path, serde_json::to_vec_pretty(&value).unwrap()).unwrap();
 
-            let error = load_and_validate_removal_evidence(&evidence_path, &cache_dir, "steam", &[cache_utils::DEFAULT_SLICE_SIZE])
-                .expect_err("v3 evidence must be rejected");
+            let error = load_and_validate_removal_evidence(
+                &evidence_path,
+                &cache_dir,
+                "steam",
+                &[cache_utils::DEFAULT_SLICE_SIZE],
+            )
+            .expect_err("v3 evidence must be rejected");
             assert!(
                 error.to_string().contains("deserialize")
                     || error.to_string().contains("contract version")
@@ -2185,9 +2221,13 @@ mod tests {
                 serde_json::to_vec_pretty(&envelope_value).unwrap(),
             )
             .unwrap();
-            assert!(
-                load_and_validate_removal_evidence(&evidence_path, &cache_dir, "steam", &[cache_utils::DEFAULT_SLICE_SIZE]).is_err()
-            );
+            assert!(load_and_validate_removal_evidence(
+                &evidence_path,
+                &cache_dir,
+                "steam",
+                &[cache_utils::DEFAULT_SLICE_SIZE]
+            )
+            .is_err());
             assert!(sentinel.is_file());
         }
     }
@@ -2219,9 +2259,13 @@ mod tests {
                 _ => unreachable!(),
             }
             let evidence_path = write_evidence(fixture.path(), "default", 3, vec![candidate]);
-            assert!(
-                load_and_validate_removal_evidence(&evidence_path, &cache_dir, "steam", &[cache_utils::DEFAULT_SLICE_SIZE]).is_err()
-            );
+            assert!(load_and_validate_removal_evidence(
+                &evidence_path,
+                &cache_dir,
+                "steam",
+                &[cache_utils::DEFAULT_SLICE_SIZE]
+            )
+            .is_err());
         }
     }
 
@@ -2324,8 +2368,13 @@ mod tests {
         };
         observations[1].raw_url = "//depot//file.bin".to_string();
         let evidence_path = write_evidence(fixture.path(), "default", 3, vec![candidate]);
-        let evidence =
-            load_and_validate_removal_evidence(&evidence_path, &cache_dir, "steam", &[cache_utils::DEFAULT_SLICE_SIZE]).unwrap();
+        let evidence = load_and_validate_removal_evidence(
+            &evidence_path,
+            &cache_dir,
+            "steam",
+            &[cache_utils::DEFAULT_SLICE_SIZE],
+        )
+        .unwrap();
 
         assert_eq!(evidence.observations[0].raw_url, "/depot/file.bin");
         assert_eq!(evidence.observations[1].raw_url, "//depot//file.bin");
@@ -2404,9 +2453,10 @@ mod tests {
             cache_status: entry.cache_status.clone(),
             raw_range: Some(entry.http_range.clone()),
         };
-        let (_, log_entries_deleted) = delete_database_observations(&pool, "default", &[observation])
-            .await
-            .unwrap();
+        let (_, log_entries_deleted) =
+            delete_database_observations(&pool, "default", &[observation])
+                .await
+                .unwrap();
         assert_eq!(
             log_entries_deleted, 1,
             "the stored row of the tokened steam request was not found by its raw URL"
@@ -2424,18 +2474,42 @@ mod tests {
         let candidate = make_candidate(&cache_one, "wrong", 3);
         materialize_candidate_path(&candidate);
         let path = write_evidence(fixture.path(), "default", 3, vec![candidate]);
-        assert!(load_and_validate_removal_evidence(&path, &cache_one, "steam", &[cache_utils::DEFAULT_SLICE_SIZE]).is_err());
+        assert!(load_and_validate_removal_evidence(
+            &path,
+            &cache_one,
+            "steam",
+            &[cache_utils::DEFAULT_SLICE_SIZE]
+        )
+        .is_err());
 
         let candidate = make_candidate(&cache_one, "default", 3);
         materialize_candidate_path(&candidate);
         let path = write_evidence(fixture.path(), "default", 5, vec![candidate]);
-        assert!(load_and_validate_removal_evidence(&path, &cache_one, "steam", &[cache_utils::DEFAULT_SLICE_SIZE]).is_err());
+        assert!(load_and_validate_removal_evidence(
+            &path,
+            &cache_one,
+            "steam",
+            &[cache_utils::DEFAULT_SLICE_SIZE]
+        )
+        .is_err());
 
         let candidate = make_candidate(&cache_one, "default", 3);
         materialize_candidate_path(&candidate);
         let path = write_evidence(fixture.path(), "default", 3, vec![candidate]);
-        assert!(load_and_validate_removal_evidence(&path, &cache_two, "steam", &[cache_utils::DEFAULT_SLICE_SIZE]).is_err());
-        assert!(load_and_validate_removal_evidence(&path, &cache_one, "epic", &[cache_utils::DEFAULT_SLICE_SIZE]).is_err());
+        assert!(load_and_validate_removal_evidence(
+            &path,
+            &cache_two,
+            "steam",
+            &[cache_utils::DEFAULT_SLICE_SIZE]
+        )
+        .is_err());
+        assert!(load_and_validate_removal_evidence(
+            &path,
+            &cache_one,
+            "epic",
+            &[cache_utils::DEFAULT_SLICE_SIZE]
+        )
+        .is_err());
     }
 
     #[test]
@@ -2449,14 +2523,26 @@ mod tests {
         let mut escaped = make_candidate(&cache_dir, "default", 3);
         escaped.candidate.exact_paths = vec![outside.display().to_string()];
         let path = write_evidence(fixture.path(), "default", 3, vec![escaped]);
-        assert!(load_and_validate_removal_evidence(&path, &cache_dir, "steam", &[cache_utils::DEFAULT_SLICE_SIZE]).is_err());
+        assert!(load_and_validate_removal_evidence(
+            &path,
+            &cache_dir,
+            "steam",
+            &[cache_utils::DEFAULT_SLICE_SIZE]
+        )
+        .is_err());
         assert_eq!(std::fs::read(&outside).unwrap(), b"sentinel");
 
         let directory_candidate = make_candidate(&cache_dir, "default", 3);
         let leaf = PathBuf::from(&directory_candidate.candidate.exact_paths[0]);
         std::fs::create_dir_all(&leaf).unwrap();
         let path = write_evidence(fixture.path(), "default", 3, vec![directory_candidate]);
-        assert!(load_and_validate_removal_evidence(&path, &cache_dir, "steam", &[cache_utils::DEFAULT_SLICE_SIZE]).is_err());
+        assert!(load_and_validate_removal_evidence(
+            &path,
+            &cache_dir,
+            "steam",
+            &[cache_utils::DEFAULT_SLICE_SIZE]
+        )
+        .is_err());
         assert!(leaf.is_dir());
     }
 
@@ -2777,8 +2863,13 @@ mod tests {
         value.as_object_mut().unwrap().remove("scan_started_utc");
         std::fs::write(&evidence_path, serde_json::to_vec_pretty(&value).unwrap()).unwrap();
 
-        let error = load_and_validate_removal_evidence(&evidence_path, &cache_dir, "steam", &[cache_utils::DEFAULT_SLICE_SIZE])
-            .expect_err("evidence without a scan start must be rejected");
+        let error = load_and_validate_removal_evidence(
+            &evidence_path,
+            &cache_dir,
+            "steam",
+            &[cache_utils::DEFAULT_SLICE_SIZE],
+        )
+        .expect_err("evidence without a scan start must be rejected");
 
         assert!(format!("{error:#}").contains("scan_started_utc"));
     }

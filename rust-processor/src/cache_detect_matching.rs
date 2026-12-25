@@ -72,8 +72,7 @@ pub(crate) fn named_game_key(service: &str, game_key: &str) -> String {
 pub(crate) fn group_named_records(
     records: &[NamedDownloadRecord],
 ) -> HashMap<String, (String, String, Vec<ServiceUrl>, String)> {
-    let mut named_map: HashMap<String, (String, String, Vec<ServiceUrl>, String)> =
-        HashMap::new();
+    let mut named_map: HashMap<String, (String, String, Vec<ServiceUrl>, String)> = HashMap::new();
     let mut newest_by_group: HashMap<String, i64> = HashMap::new();
     for record in records {
         let identity_service_lc = record.service.to_lowercase();
@@ -219,7 +218,11 @@ fn url_digests_in_index(
             in_index,
         );
         cache_utils::UrlCacheFiles {
-            files: found.files.into_iter().map(|(digest, _key)| digest).collect(),
+            files: found
+                .files
+                .into_iter()
+                .map(|(digest, _key)| digest)
+                .collect(),
             slice_sizes: found.slice_sizes,
         }
     } else {
@@ -269,16 +272,22 @@ fn url_paths_on_disk(
         cache_utils::CacheKeyScheme::Monolithic => {
             cache_utils::existing_cache_paths_for_url(cache_dir, service, url, slice_sizes)
         }
-        cache_utils::CacheKeyScheme::BareMetal => cache_utils::existing_bare_metal_keyed_paths_for_url(
-            cache_dir,
-            service,
-            url,
-            slice_sizes,
-        )
-        .map(|found| cache_utils::UrlCacheFiles {
-            files: found.files.into_iter().map(|candidate| candidate.path).collect(),
-            slice_sizes: found.slice_sizes,
-        }),
+        cache_utils::CacheKeyScheme::BareMetal => {
+            cache_utils::existing_bare_metal_keyed_paths_for_url(
+                cache_dir,
+                service,
+                url,
+                slice_sizes,
+            )
+            .map(|found| cache_utils::UrlCacheFiles {
+                files: found
+                    .files
+                    .into_iter()
+                    .map(|candidate| candidate.path)
+                    .collect(),
+                slice_sizes: found.slice_sizes,
+            })
+        }
     };
     walk.map_err(|error| {
         anyhow::anyhow!(
@@ -415,8 +424,7 @@ pub(crate) fn detect_service_cache_info(
     counter: &AtomicUsize,
 ) -> ServiceCacheInfo {
     let found_files =
-        match_files_with_index_tracked(service_urls, cache_files_index, slice_sizes, counter)
-            .files;
+        match_files_with_index_tracked(service_urls, cache_files_index, slice_sizes, counter).files;
     let owned_files = claim_first(&found_files, claimed);
     let total_size = total_size_from_index(&owned_files, cache_files_index);
     let sample_urls =
@@ -749,7 +757,13 @@ mod tests {
     fn two_keys_are_two_groups() {
         let records = vec![
             rec_keyed("blizzard", "World of Warcraft", "wow", 1, "http://b/wow"),
-            rec_keyed("blizzard", "World of Warcraft Classic", "wowf", 2, "http://b/wowf"),
+            rec_keyed(
+                "blizzard",
+                "World of Warcraft Classic",
+                "wowf",
+                2,
+                "http://b/wowf",
+            ),
         ];
         let grouped = group_named_records(&records);
         assert_eq!(grouped.len(), 2);
@@ -909,7 +923,10 @@ mod tests {
         let service = "blizzard";
         let eight_mib = 8 * cache_utils::DEFAULT_SLICE_SIZE;
         let mut index: HashMap<u128, u64> = HashMap::new();
-        for (url, slice_size, count) in [("/tpr/eight", eight_mib, 3u64), ("/tpr/one", cache_utils::DEFAULT_SLICE_SIZE, 2)] {
+        for (url, slice_size, count) in [
+            ("/tpr/eight", eight_mib, 3u64),
+            ("/tpr/one", cache_utils::DEFAULT_SLICE_SIZE, 2),
+        ] {
             for chunk in 0..count {
                 let start = chunk * slice_size;
                 let key = format!("{service}{url}bytes={start}-{}", start + slice_size - 1);
@@ -923,8 +940,22 @@ mod tests {
         };
         let mut claimed: HashSet<u128> = HashSet::new();
 
-        let eight = detect_named_game_cache_info(service, "Eight", &urls(&["/tpr/eight"]), &index, ONE_MIB, &mut claimed);
-        let one = detect_named_game_cache_info(service, "One", &urls(&["/tpr/one"]), &index, ONE_MIB, &mut claimed);
+        let eight = detect_named_game_cache_info(
+            service,
+            "Eight",
+            &urls(&["/tpr/eight"]),
+            &index,
+            ONE_MIB,
+            &mut claimed,
+        );
+        let one = detect_named_game_cache_info(
+            service,
+            "One",
+            &urls(&["/tpr/one"]),
+            &index,
+            ONE_MIB,
+            &mut claimed,
+        );
         let mixed = detect_named_game_cache_info(
             service,
             "Mixed",
@@ -957,10 +988,22 @@ mod tests {
             vec![(service.to_string(), url.to_string(), slice_size as i64)];
 
         let mut claimed: HashSet<u128> = HashSet::new();
-        let first =
-            detect_named_game_cache_info(service, "Overwatch", &service_urls, &index, ONE_MIB, &mut claimed);
-        let second =
-            detect_named_game_cache_info(service, "Diablo", &service_urls, &index, ONE_MIB, &mut claimed);
+        let first = detect_named_game_cache_info(
+            service,
+            "Overwatch",
+            &service_urls,
+            &index,
+            ONE_MIB,
+            &mut claimed,
+        );
+        let second = detect_named_game_cache_info(
+            service,
+            "Diablo",
+            &service_urls,
+            &index,
+            ONE_MIB,
+            &mut claimed,
+        );
 
         assert_eq!(first.cache_files_found, n_slices);
         assert_eq!(first.total_size_bytes, n_slices as u64 * slice_size);
@@ -1029,7 +1072,14 @@ mod tests {
         let service = "blizzard";
         let url = "/tpr/bnt001/data/aa/bb/unmounted-archive";
         let no_range = cache_utils::calculate_cache_path_no_range(&root, service, url);
-        let folder = root.join(no_range.strip_prefix(&root).unwrap().components().next().unwrap());
+        let folder = root.join(
+            no_range
+                .strip_prefix(&root)
+                .unwrap()
+                .components()
+                .next()
+                .unwrap(),
+        );
         fs::create_dir_all(&root).unwrap();
         symlink(temp.path().join("unmounted-disk"), &folder).unwrap();
         let service_urls: Vec<ServiceUrl> = vec![(service.to_string(), url.to_string(), 0)];
@@ -1050,10 +1100,19 @@ mod tests {
             cache_service: service.to_string(),
             url: url.to_string(),
         }];
-        let ids = format!("{:?}", unevict_candidates_incremental(&evicted, &root, ONE_MIB));
+        let ids = format!(
+            "{:?}",
+            unevict_candidates_incremental(&evicted, &root, ONE_MIB)
+        );
 
-        assert!(game.starts_with("Err(") && game.contains("has no target"), "{game}");
-        assert!(ids.starts_with("Err(") && ids.contains("has no target"), "{ids}");
+        assert!(
+            game.starts_with("Err(") && game.contains("has no target"),
+            "{game}"
+        );
+        assert!(
+            ids.starts_with("Err(") && ids.contains("has no target"),
+            "{ids}"
+        );
     }
 
     fn steam_record(steam_app_id: u32, url: &str) -> DownloadRecord {
@@ -1084,7 +1143,8 @@ mod tests {
         games_in_claim_order(games_map)
             .into_iter()
             .map(|(steam_app_id, records)| {
-                let info = detect_steam_game_cache_info(&records, index, ONE_MIB, &mut claimed).unwrap();
+                let info =
+                    detect_steam_game_cache_info(&records, index, ONE_MIB, &mut claimed).unwrap();
                 (steam_app_id, info.total_size_bytes)
             })
             .collect()
@@ -1186,7 +1246,10 @@ mod tests {
             evicted(3, service, cached_url),
         ];
 
-        assert_eq!(unevict_candidates_with_index(&records, &index, ONE_MIB), vec![1, 3]);
+        assert_eq!(
+            unevict_candidates_with_index(&records, &index, ONE_MIB),
+            vec![1, 3]
+        );
         assert!(unevict_candidates_with_index(&records, &HashMap::new(), ONE_MIB).is_empty());
     }
 

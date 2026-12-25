@@ -548,16 +548,26 @@ async fn run_scan_and_report(
 /// This reads the sample itself, not `slice_sizes_for_run`, because refusing remove mode needs the
 /// sample's opened-file count.
 fn datasource_slice_sizes(source: &DatasourceConfig, remove_mode: bool) -> Result<Vec<u64>> {
-    let refusal = match lancache_processor::cache_utils::sample_slice_sizes(Path::new(&source.cache_path)) {
-        Ok(sample) if source.slice_size.is_none() && sample.sizes.is_empty() && sample.files_opened > 0 => format!(
+    let refusal =
+        match lancache_processor::cache_utils::sample_slice_sizes(Path::new(&source.cache_path)) {
+            Ok(sample)
+                if source.slice_size.is_none()
+                    && sample.sizes.is_empty()
+                    && sample.files_opened > 0 =>
+            {
+                format!(
             "no sampled cache file under {} names a slice range, so the slice size is unknown",
             source.cache_path
-        ),
-        Ok(sample) => {
-            return Ok(lancache_processor::cache_utils::cache_slice_sizes(source.slice_size, &sample.sizes))
-        }
-        Err(error) => error.to_string(),
-    };
+        )
+            }
+            Ok(sample) => {
+                return Ok(lancache_processor::cache_utils::cache_slice_sizes(
+                    source.slice_size,
+                    &sample.sizes,
+                ))
+            }
+            Err(error) => error.to_string(),
+        };
     if remove_mode {
         anyhow::bail!("datasource '{}': {}", source.name, refusal);
     }
@@ -565,7 +575,10 @@ fn datasource_slice_sizes(source: &DatasourceConfig, remove_mode: bool) -> Resul
         "[EvictionScan] Warning: datasource '{}': {}; trying the manual and standard slice sizes only",
         source.name, refusal
     );
-    Ok(lancache_processor::cache_utils::cache_slice_sizes(source.slice_size, &[]))
+    Ok(lancache_processor::cache_utils::cache_slice_sizes(
+        source.slice_size,
+        &[],
+    ))
 }
 
 async fn run_scan(
@@ -1411,9 +1424,9 @@ mod tests {
     use super::{
         cache_eviction_paths, classify_download, classify_unverifiable, classify_verifiable,
         datasource_slice_sizes, evict_unchanged_downloads_tx, read_repair, run_scan,
-        update_checkpoint_tx, update_download_eviction_state_tx, Args,
-        DatasourceConfig, DownloadAction, RepairTarget, ScanResult, TargetSelector,
-        UnverifiableAction, VerifiableAction,
+        update_checkpoint_tx, update_download_eviction_state_tx, Args, DatasourceConfig,
+        DownloadAction, RepairTarget, ScanResult, TargetSelector, UnverifiableAction,
+        VerifiableAction,
     };
     use chrono::TimeZone;
     use clap::Parser;
@@ -2586,9 +2599,10 @@ mod tests {
             .execute(&mut *retry)
             .await
             .unwrap();
-        let repeated_transition = evict_unchanged_downloads_tx(&mut retry, &judged, eviction_time())
-            .await
-            .unwrap();
+        let repeated_transition =
+            evict_unchanged_downloads_tx(&mut retry, &judged, eviction_time())
+                .await
+                .unwrap();
         update_checkpoint_tx(&mut retry, retry_id, 1, repeated_transition as usize, 0)
             .await
             .unwrap();
@@ -2939,19 +2953,34 @@ mod tests {
         let ten_mib = 10 * cache_utils::DEFAULT_SLICE_SIZE;
         let key = format!("steam{url}bytes=0-{}", ten_mib - 1);
         for root in [&ten_root, &one_root] {
-            write_keyed_file(&cache_utils::calculate_cache_path(root, "steam", url, 0, ten_mib - 1), Some(&key));
+            write_keyed_file(
+                &cache_utils::calculate_cache_path(root, "steam", url, 0, ten_mib - 1),
+                Some(&key),
+            );
         }
-        let mut datasources = [auto_datasource("ten", &ten_root), auto_datasource("one", &one_root)];
+        let mut datasources = [
+            auto_datasource("ten", &ten_root),
+            auto_datasource("one", &one_root),
+        ];
         datasources[0].slice_sizes = datasource_slice_sizes(&datasources[0], true).unwrap();
         // The second datasource is given the standard list, as a cache whose sample found 1 MiB.
         datasources[1].slice_sizes = vec![cache_utils::DEFAULT_SLICE_SIZE];
-        assert_eq!(datasources[0].slice_sizes, vec![ten_mib, cache_utils::DEFAULT_SLICE_SIZE]);
+        assert_eq!(
+            datasources[0].slice_sizes,
+            vec![ten_mib, cache_utils::DEFAULT_SLICE_SIZE]
+        );
 
         let roots = cache_eviction_paths::DatasourceRoots::from_configs(&datasources);
         let (files, _) = cache_eviction_paths::collect_files_on_disk(&datasources, |_| {});
         let probe = |datasource: &str| {
-            cache_eviction_paths::ProbeKey::new("steam", url.to_string(), Some(datasource), 0, &roots)
-                .has_cache_file(&files)
+            cache_eviction_paths::ProbeKey::new(
+                "steam",
+                url.to_string(),
+                Some(datasource),
+                0,
+                &roots,
+            )
+            .has_cache_file(&files)
         };
 
         assert!(probe("ten"));
@@ -2966,7 +2995,10 @@ mod tests {
         let eight_mib = 8 * cache_utils::DEFAULT_SLICE_SIZE;
         let ten_mib = 10 * cache_utils::DEFAULT_SLICE_SIZE;
         let key = format!("steam{url}bytes=0-{}", eight_mib - 1);
-        write_keyed_file(&cache_utils::calculate_cache_path(&root, "steam", url, 0, eight_mib - 1), Some(&key));
+        write_keyed_file(
+            &cache_utils::calculate_cache_path(&root, "steam", url, 0, eight_mib - 1),
+            Some(&key),
+        );
         let mut source = auto_datasource("manual", &root);
         source.slice_size = Some(ten_mib);
 

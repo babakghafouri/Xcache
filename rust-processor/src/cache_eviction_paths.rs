@@ -341,15 +341,13 @@ impl ProbeKey {
 
         let max_chunks = cache_utils::probe_chunks_for_bytes(self.bytes_served);
         match scheme {
-            cache_utils::CacheKeyScheme::Monolithic => {
-                cache_utils::cache_digest_candidates_iter(
-                    &self.service,
-                    &self.url,
-                    max_chunks,
-                    slice_sizes,
-                )
-                .any(|digest| digests.contains(&digest))
-            }
+            cache_utils::CacheKeyScheme::Monolithic => cache_utils::cache_digest_candidates_iter(
+                &self.service,
+                &self.url,
+                max_chunks,
+                slice_sizes,
+            )
+            .any(|digest| digests.contains(&digest)),
             cache_utils::CacheKeyScheme::BareMetal => {
                 cache_utils::bare_metal_digest_candidates_iter(
                     &self.service,

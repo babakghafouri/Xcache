@@ -455,7 +455,9 @@ const NAMED_GAME_QUERY: &str = r#"SELECT d."Service", le."Service" AS "CacheServ
 /// Mirrors `query_epic_game_downloads` but gates on
 /// `SteamAppId IS NULL AND EpicAppId IS NULL AND GameName IS NOT NULL` and a non-null key
 /// instead of EpicAppId.
-pub async fn query_named_game_downloads(conn: &mut PgConnection) -> Result<Vec<NamedDownloadRecord>> {
+pub async fn query_named_game_downloads(
+    conn: &mut PgConnection,
+) -> Result<Vec<NamedDownloadRecord>> {
     eprintln!("Querying LogEntries for named (Blizzard/Riot) game URLs...");
 
     let rows = sqlx::query(NAMED_GAME_QUERY).fetch_all(&mut *conn).await?;
@@ -654,7 +656,9 @@ mod tests {
             .unwrap();
         admin.close().await;
 
-        let epicgames = services.get("epicgames").expect("the URL stays in its service group");
+        let epicgames = services
+            .get("epicgames")
+            .expect("the URL stays in its service group");
         assert_eq!(epicgames.len(), 1);
         assert_eq!(epicgames[0].1, "/Builds/chunk-a");
     }

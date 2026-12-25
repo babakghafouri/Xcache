@@ -77,7 +77,8 @@ async fn count_writes_sweep_file_only_when_sweep_runs() {
 
     // Sweep runs: slice 50 sits behind a hole past slice 0.
     let temp_sweep = tempfile::tempdir().unwrap();
-    let base = cache_utils::object_key_base("blizzard", BLIZZARD_URL).expect("monolithic object key");
+    let base =
+        cache_utils::object_key_base("blizzard", BLIZZARD_URL).expect("monolithic object key");
     write_slice_zero(
         &temp_sweep.path().join("cache"),
         &base,
@@ -97,7 +98,10 @@ async fn count_writes_sweep_file_only_when_sweep_runs() {
     )
     .await;
 
-    assert!(sweep_path.exists(), "expected saved sweep file when sweep ran");
+    assert!(
+        sweep_path.exists(),
+        "expected saved sweep file when sweep ran"
+    );
     let saved: SavedSweep =
         serde_json::from_slice(&fs::read(&sweep_path).unwrap()).expect("valid SavedSweep JSON");
     assert_eq!(saved.version, 2);
@@ -156,8 +160,7 @@ async fn service_count_records_real_log_boundary_in_saved_sweep() {
     assert!(highest > 0);
 
     let temp = tempfile::tempdir().unwrap();
-    let base =
-        cache_utils::object_key_base(SERVICE_WSUS, WSUS_URL).expect("monolithic object key");
+    let base = cache_utils::object_key_base(SERVICE_WSUS, WSUS_URL).expect("monolithic object key");
     write_slice_zero(
         &temp.path().join("cache"),
         &base,
@@ -186,7 +189,8 @@ async fn delete_reuses_saved_sweep_when_nothing_changed() {
 
     let temp = tempfile::tempdir().unwrap();
     let cache = temp.path().join("cache");
-    let base = cache_utils::object_key_base("blizzard", BLIZZARD_URL).expect("monolithic object key");
+    let base =
+        cache_utils::object_key_base("blizzard", BLIZZARD_URL).expect("monolithic object key");
     let slice_zero = write_slice_zero(&cache, &base, 51 * cache_utils::DEFAULT_SLICE_SIZE);
     let slice_50 = write_slice(&cache, &base, 50);
     let sweep_path = temp.path().join("saved-sweep.json");
@@ -250,7 +254,8 @@ async fn delete_sweeps_again_when_newer_log_row_arrives_for_object() {
 
     let temp = tempfile::tempdir().unwrap();
     let cache = temp.path().join("cache");
-    let base = cache_utils::object_key_base("blizzard", BLIZZARD_URL).expect("monolithic object key");
+    let base =
+        cache_utils::object_key_base("blizzard", BLIZZARD_URL).expect("monolithic object key");
     let slice_zero = write_slice_zero(&cache, &base, 51 * cache_utils::DEFAULT_SLICE_SIZE);
     let slice_50 = write_slice(&cache, &base, 50);
     let sweep_path = temp.path().join("saved-sweep.json");
@@ -374,11 +379,11 @@ async fn delete_sweeps_again_when_saved_sweep_fields_differ_or_file_is_invalid()
 
         let slice_60 = write_slice(&cache, &base, 60);
         fs::File::options()
-        .write(true)
-        .open(&slice_60)
-        .unwrap()
-        .set_modified(SystemTime::now() - Duration::from_secs(60))
-        .unwrap();
+            .write(true)
+            .open(&slice_60)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(60))
+            .unwrap();
         mutate(&sweep_path);
 
         run_blizzard_bin(
@@ -410,7 +415,8 @@ async fn saved_residue_outside_object_set_is_skipped_without_panic() {
 
     let temp = tempfile::tempdir().unwrap();
     let cache = temp.path().join("cache");
-    let base = cache_utils::object_key_base("blizzard", BLIZZARD_URL).expect("monolithic object key");
+    let base =
+        cache_utils::object_key_base("blizzard", BLIZZARD_URL).expect("monolithic object key");
     let slice_zero = write_slice_zero(&cache, &base, 51 * cache_utils::DEFAULT_SLICE_SIZE);
     let slice_50 = write_slice(&cache, &base, 50);
     let sweep_path = temp.path().join("saved-sweep.json");
@@ -520,7 +526,8 @@ async fn canceled_count_writes_no_saved_sweep_file() {
 
     let temp = tempfile::tempdir().unwrap();
     let cache = temp.path().join("cache");
-    let base = cache_utils::object_key_base("blizzard", BLIZZARD_URL).expect("monolithic object key");
+    let base =
+        cache_utils::object_key_base("blizzard", BLIZZARD_URL).expect("monolithic object key");
     write_slice_zero(&cache, &base, 51 * cache_utils::DEFAULT_SLICE_SIZE);
     write_slice(&cache, &base, 50);
     let sweep_path = temp.path().join("canceled-sweep.json");
@@ -553,7 +560,8 @@ async fn eviction_hole_in_walked_chain_forces_resweep_and_deletes_tail_slices() 
 
     let temp = tempfile::tempdir().unwrap();
     let cache = temp.path().join("cache");
-    let base = cache_utils::object_key_base("blizzard", BLIZZARD_URL).expect("monolithic object key");
+    let base =
+        cache_utils::object_key_base("blizzard", BLIZZARD_URL).expect("monolithic object key");
     let slice_zero = write_slice_zero(&cache, &base, 51 * cache_utils::DEFAULT_SLICE_SIZE);
     let mut walked_slices = vec![slice_zero];
     for idx in 1..=20 {
@@ -626,7 +634,8 @@ async fn two_urls_sharing_key_base_with_residue_reuse_saved_sweep() {
 
     let temp = tempfile::tempdir().unwrap();
     let cache = temp.path().join("cache");
-    let base = cache_utils::object_key_base("blizzard", BLIZZARD_URL).expect("monolithic object key");
+    let base =
+        cache_utils::object_key_base("blizzard", BLIZZARD_URL).expect("monolithic object key");
     let slice_zero = write_slice_zero(&cache, &base, 51 * cache_utils::DEFAULT_SLICE_SIZE);
     let slice_50 = write_slice(&cache, &base, 50);
     let sweep_path = temp.path().join("shared-base-sweep.json");

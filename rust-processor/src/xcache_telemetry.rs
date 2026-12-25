@@ -26,7 +26,14 @@ pub struct HttpEvent {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ObservedCacheStatus {
-    Hit, Miss, Bypass, Expired, Stale, Updating, Revalidated, Unknown,
+    Hit,
+    Miss,
+    Bypass,
+    Expired,
+    Stale,
+    Updating,
+    Revalidated,
+    Unknown,
 }
 
 impl HttpEvent {
@@ -34,7 +41,10 @@ impl HttpEvent {
         anyhow::ensure!(line.len() <= 64 * 1024, "HTTP event exceeds 64 KiB");
         let event: Self = serde_json::from_str(line)?;
         anyhow::ensure!(event.schema_version == 1, "unsupported event schema");
-        anyhow::ensure!(!event.request_id.is_empty() && event.request_id != "-", "missing request ID");
+        anyhow::ensure!(
+            !event.request_id.is_empty() && event.request_id != "-",
+            "missing request ID"
+        );
         anyhow::ensure!((100..=599).contains(&event.status), "invalid HTTP status");
         event.src_port.parse::<u16>()?;
         event.dst_port.parse::<u16>()?;
@@ -45,16 +55,25 @@ impl HttpEvent {
     pub fn observed_cache_status(&self) -> ObservedCacheStatus {
         use ObservedCacheStatus::*;
         match self.cache_status.as_str() {
-            "HIT" => Hit, "MISS" => Miss, "BYPASS" => Bypass,
-            "EXPIRED" => Expired, "STALE" => Stale, "UPDATING" => Updating,
-            "REVALIDATED" => Revalidated, _ => Unknown,
+            "HIT" => Hit,
+            "MISS" => Miss,
+            "BYPASS" => Bypass,
+            "EXPIRED" => Expired,
+            "STALE" => Stale,
+            "UPDATING" => Updating,
+            "REVALIDATED" => Revalidated,
+            _ => Unknown,
         }
     }
 
     /// Nginx can report multiple attempts. Do not equate missing upstream with a CDN IP.
     pub fn upstream_observed(&self) -> Option<&str> {
         let value = self.upstream_address.trim();
-        if value.is_empty() || value == "-" { None } else { Some(value) }
+        if value.is_empty() || value == "-" {
+            None
+        } else {
+            Some(value)
+        }
     }
 }
 
@@ -93,7 +112,12 @@ mod tests {
     fn unknown_and_bad_records() {
         let mut v = fixture();
         v["cache_status"] = serde_json::json!("-");
-        assert_eq!(HttpEvent::parse(&v.to_string()).unwrap().observed_cache_status(), ObservedCacheStatus::Unknown);
+        assert_eq!(
+            HttpEvent::parse(&v.to_string())
+                .unwrap()
+                .observed_cache_status(),
+            ObservedCacheStatus::Unknown
+        );
         v["schema_version"] = serde_json::json!(2);
         assert!(HttpEvent::parse(&v.to_string()).is_err());
         assert!(HttpEvent::parse("not json").is_err());
@@ -122,9 +146,18 @@ impl RequestSummary {
     /// Add one completed main HTTP request exactly once (deduplication is the caller's duty).
     /// Reject overflow before mutating counters.
     pub fn record(&mut self, event: &HttpEvent) -> anyhow::Result<()> {
-        let requests = self.requests.checked_add(1).ok_or_else(|| anyhow::anyhow!("request counter overflow"))?;
-        let bytes = self.downstream_body_bytes.checked_add(event.body_bytes_sent).ok_or_else(|| anyhow::anyhow!("byte counter overflow"))?;
-        let errors = self.error_responses.checked_add(u64::from(event.status >= 400)).ok_or_else(|| anyhow::anyhow!("error counter overflow"))?;
+        let requests = self
+            .requests
+            .checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("request counter overflow"))?;
+        let bytes = self
+            .downstream_body_bytes
+            .checked_add(event.body_bytes_sent)
+            .ok_or_else(|| anyhow::anyhow!("byte counter overflow"))?;
+        let errors = self
+            .error_responses
+            .checked_add(u64::from(event.status >= 400))
+            .ok_or_else(|| anyhow::anyhow!("error counter overflow"))?;
         let counter = match event.observed_cache_status() {
             ObservedCacheStatus::Hit => &mut self.observed_hit_requests,
             ObservedCacheStatus::Miss => &mut self.observed_miss_requests,
@@ -135,7 +168,9 @@ impl RequestSummary {
             ObservedCacheStatus::Revalidated => &mut self.revalidated_requests,
             ObservedCacheStatus::Unknown => &mut self.unknown_requests,
         };
-        *counter = counter.checked_add(1).ok_or_else(|| anyhow::anyhow!("status counter overflow"))?;
+        *counter = counter
+            .checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("status counter overflow"))?;
         self.requests = requests;
         self.downstream_body_bytes = bytes;
         self.error_responses = errors;
@@ -154,13 +189,22 @@ mod summary_tests {
     use super::*;
     fn event(status: &str, bytes: u64, code: u16) -> HttpEvent {
         HttpEvent {
-            schema_version: 1, timestamp: "2026-01-01T00:00:00Z".into(),
-            request_id: "fixture".into(), src_address: "192.0.2.1".parse().unwrap(),
-            src_port: "50000".into(), dst_address: "192.0.2.2".parse().unwrap(),
-            dst_port: "80".into(), upstream_address: "-".into(),
-            host: "cdn.example.test".into(), uri: "/file".into(), method: "GET".into(),
-            status: code, cache_status: status.into(), body_bytes_sent: bytes,
-            upstream_response_length: "-".into(), request_time: "0.1".into(),
+            schema_version: 1,
+            timestamp: "2026-01-01T00:00:00Z".into(),
+            request_id: "fixture".into(),
+            src_address: "192.0.2.1".parse().unwrap(),
+            src_port: "50000".into(),
+            dst_address: "192.0.2.2".parse().unwrap(),
+            dst_port: "80".into(),
+            upstream_address: "-".into(),
+            host: "cdn.example.test".into(),
+            uri: "/file".into(),
+            method: "GET".into(),
+            status: code,
+            cache_status: status.into(),
+            body_bytes_sent: bytes,
+            upstream_response_length: "-".into(),
+            request_time: "0.1".into(),
             range: "-".into(),
         }
     }
@@ -168,7 +212,16 @@ mod summary_tests {
     fn counts_all_statuses_without_guessing_byte_attribution() {
         let mut summary = RequestSummary::default();
         assert_eq!(summary.observed_hit_request_ratio(), None);
-        for status in ["HIT", "MISS", "BYPASS", "EXPIRED", "STALE", "UPDATING", "REVALIDATED", "-"] {
+        for status in [
+            "HIT",
+            "MISS",
+            "BYPASS",
+            "EXPIRED",
+            "STALE",
+            "UPDATING",
+            "REVALIDATED",
+            "-",
+        ] {
             summary.record(&event(status, 100, 206)).unwrap();
         }
         summary.record(&event("-", 0, 502)).unwrap();
@@ -182,14 +235,16 @@ mod summary_tests {
     }
     #[test]
     fn overflow_does_not_partially_update_summary() {
-        let mut summary = RequestSummary { downstream_body_bytes: u64::MAX, ..Default::default() };
+        let mut summary = RequestSummary {
+            downstream_body_bytes: u64::MAX,
+            ..Default::default()
+        };
         assert!(summary.record(&event("HIT", 1, 200)).is_err());
         assert_eq!(summary.requests, 0);
         assert_eq!(summary.observed_hit_requests, 0);
     }
 }
 
- 
 /// Bounded newline framing for an append-only telemetry stream.
 /// Partial records survive read boundaries; oversized records are discarded
 /// through the next newline. Rotation/checkpoint ownership stays with the caller.
@@ -208,7 +263,10 @@ impl LineFramer {
 
     /// Start at a durable newline boundary for the same file generation.
     pub fn at_offset(offset: u64) -> Self {
-        Self { offset, ..Self::default() }
+        Self {
+            offset,
+            ..Self::default()
+        }
     }
 
     /// Emit exclusive byte offsets only at complete record boundaries, including
@@ -219,17 +277,24 @@ impl LineFramer {
         mut emit: impl FnMut(u64, anyhow::Result<HttpEvent>),
     ) -> anyhow::Result<()> {
         const MAX: usize = 64 * 1024;
-        self.offset.checked_add(u64::try_from(bytes.len())?)
+        self.offset
+            .checked_add(u64::try_from(bytes.len())?)
             .ok_or_else(|| anyhow::anyhow!("telemetry stream offset overflow"))?;
         for &byte in bytes {
             self.offset += 1;
             if byte == b'\n' {
                 if self.discarding {
-                    emit(self.offset, Err(anyhow::anyhow!("HTTP event exceeds 64 KiB")));
+                    emit(
+                        self.offset,
+                        Err(anyhow::anyhow!("HTTP event exceeds 64 KiB")),
+                    );
                 } else {
-                    emit(self.offset, std::str::from_utf8(&self.pending)
-                        .map_err(anyhow::Error::from)
-                        .and_then(HttpEvent::parse));
+                    emit(
+                        self.offset,
+                        std::str::from_utf8(&self.pending)
+                            .map_err(anyhow::Error::from)
+                            .and_then(HttpEvent::parse),
+                    );
                 }
                 self.pending.clear();
                 self.discarding = false;
@@ -254,10 +319,16 @@ mod framing_tests {
         let mut framer = LineFramer::default();
         let mut errors = 0;
         framer.feed(b"bad", |_| panic!("partial record emitted"));
-        framer.feed(b"\n", |r| { assert!(r.is_err()); errors += 1; });
+        framer.feed(b"\n", |r| {
+            assert!(r.is_err());
+            errors += 1;
+        });
         framer.feed(&vec![b'x'; 65537], |_| panic!("partial record emitted"));
         assert!(framer.pending.is_empty());
-        framer.feed(b"\ninvalid\n", |r| { assert!(r.is_err()); errors += 1; });
+        framer.feed(b"\ninvalid\n", |r| {
+            assert!(r.is_err());
+            errors += 1;
+        });
         assert_eq!(errors, 3);
         assert!(!framer.discarding);
     }
@@ -270,11 +341,16 @@ mod framing_tests {
             "host":"cdn.example.test","uri":"/file","method":"GET","status":200,
             "cache_status":"HIT","body_bytes_sent":42,"upstream_response_length":"-",
             "request_time":"0.1","range":"-"
-        }).to_string() + "\n";
+        })
+        .to_string()
+            + "\n";
         let mut framer = LineFramer::default();
         let mut count = 0;
         for chunk in line.as_bytes().chunks(7) {
-            framer.feed(chunk, |r| { assert_eq!(r.unwrap().body_bytes_sent, 42); count += 1; });
+            framer.feed(chunk, |r| {
+                assert_eq!(r.unwrap().body_bytes_sent, 42);
+                count += 1;
+            });
         }
         assert_eq!(count, 1);
     }
@@ -288,28 +364,35 @@ mod checkpoint_boundary_tests {
     fn offsets_include_rejected_records_but_not_partial_tail() {
         let mut framer = LineFramer::at_offset(100);
         let mut boundaries = Vec::new();
-        framer.feed_with_offsets(b"bad", |_, _| panic!("partial")).unwrap();
-        framer.feed_with_offsets(b"\nno\npartial", |offset, result| {
-            assert!(result.is_err());
-            boundaries.push(offset);
-        }).unwrap();
+        framer
+            .feed_with_offsets(b"bad", |_, _| panic!("partial"))
+            .unwrap();
+        framer
+            .feed_with_offsets(b"\nno\npartial", |offset, result| {
+                assert!(result.is_err());
+                boundaries.push(offset);
+            })
+            .unwrap();
         assert_eq!(boundaries, vec![104, 107]);
         let mut restarted = LineFramer::at_offset(107);
-        restarted.feed_with_offsets(b"partial\n", |offset, result| {
-            assert!(result.is_err());
-            assert_eq!(offset, 115);
-        }).unwrap();
+        restarted
+            .feed_with_offsets(b"partial\n", |offset, result| {
+                assert!(result.is_err());
+                assert_eq!(offset, 115);
+            })
+            .unwrap();
     }
 
     #[test]
     fn offset_overflow_rejected_before_consuming_input() {
         let mut framer = LineFramer::at_offset(u64::MAX - 1);
-        assert!(framer.feed_with_offsets(b"xx", |_, _| panic!("unexpected")).is_err());
+        assert!(framer
+            .feed_with_offsets(b"xx", |_, _| panic!("unexpected"))
+            .is_err());
         assert_eq!(framer.offset, u64::MAX - 1);
         assert!(framer.pending.is_empty());
     }
 }
-
 
 /// Linux file identity, taken from the opened descriptor rather than a path lookup.
 /// Persist the identity with the checkpoint; inode reuse and copytruncate followed
@@ -325,7 +408,10 @@ pub struct FileGeneration {
 impl FileGeneration {
     pub fn from_metadata(metadata: &std::fs::Metadata) -> Self {
         use std::os::unix::fs::MetadataExt;
-        Self { device: metadata.dev(), inode: metadata.ino() }
+        Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+        }
     }
 
     pub fn checkpoint_state(self, offset: u64, current: &std::fs::Metadata) -> CheckpointState {
@@ -362,8 +448,14 @@ mod file_generation_tests {
         std::fs::rename(&path, dir.path().join("access.log.1")).unwrap();
         let mut new = std::fs::File::create(&path).unwrap();
         new.write_all(b"second\n").unwrap();
-        assert_eq!(generation.checkpoint_state(6, &old.metadata().unwrap()), CheckpointState::Resume);
-        assert_eq!(generation.checkpoint_state(6, &new.metadata().unwrap()), CheckpointState::DifferentFile);
+        assert_eq!(
+            generation.checkpoint_state(6, &old.metadata().unwrap()),
+            CheckpointState::Resume
+        );
+        assert_eq!(
+            generation.checkpoint_state(6, &new.metadata().unwrap()),
+            CheckpointState::DifferentFile
+        );
     }
 
     #[test]
@@ -371,13 +463,18 @@ mod file_generation_tests {
         let mut file = tempfile::tempfile().unwrap();
         file.write_all(b"first\nsecond\n").unwrap();
         let generation = FileGeneration::from_metadata(&file.metadata().unwrap());
-        assert_eq!(generation.checkpoint_state(6, &file.metadata().unwrap()), CheckpointState::Resume);
+        assert_eq!(
+            generation.checkpoint_state(6, &file.metadata().unwrap()),
+            CheckpointState::Resume
+        );
         file.set_len(0).unwrap();
-        assert_eq!(generation.checkpoint_state(6, &file.metadata().unwrap()), CheckpointState::Truncated);
+        assert_eq!(
+            generation.checkpoint_state(6, &file.metadata().unwrap()),
+            CheckpointState::Truncated
+        );
     }
 }
 
- 
 /// Parse observed upstream response body lengths, including retries.
 /// Missing or malformed attempts make the total unknown, not zero.
 /// This is not wire traffic or per-slice cache attribution.
@@ -401,7 +498,6 @@ mod upstream_length_tests {
     }
 }
 
- 
 /// Bounded checkpoint witness. Detects changed bytes immediately before a
 /// committed boundary even when copytruncate has already regrown the file.
 /// Returns a SHA-256 digest rather than retaining raw log bytes.
