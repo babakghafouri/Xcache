@@ -23,7 +23,7 @@ const shapes=atlas.objects.countries.geometries.map(g=>({
 }));
 const names=new Intl.DisplayNames(['en'],{type:'region'});
 const flag=code=>String.fromCodePoint(...[...code].map(x=>127397+x.charCodeAt(0)));
-export function World({rows,selected,onSelect}){
+export function World({rows,selected,onSelect,compact=false}){
   const [metric,setMetric]=useState('total_bytes'),[view,setView]=useState([1,0,0]);
   const [hover,setHover]=useState(''),[status,setStatus]=useState(null);
   const el=useRef(),drag=useRef(),[zoom,x,y]=view;
@@ -55,8 +55,8 @@ export function World({rows,selected,onSelect}){
     if(Math.abs(dx)+Math.abs(dy)>4)drag.current.moved=true;
     setView([zoom,Math.min(0,Math.max(720*(1-zoom),ox+dx*720/r.width)),Math.min(0,Math.max(360*(1-zoom),oy+dy*360/r.height))]);
   }
-  return <section ref={el} className="xc-world" aria-label="World traffic">
-    <div className="xc-tools"><strong>Network Intelligence</strong><span lang="fa" dir="rtl">جغرافیا و اطلاعات شبکه کاربران</span>
+  return <section ref={el} className={"xc-world"+(compact?" xc-world-compact":"")} aria-label="World traffic">
+    <div className="xc-tools">{!compact&&<><strong>Network Intelligence</strong><span lang="fa" dir="rtl">جغرافیا و اطلاعات شبکه کاربران</span></>}
       <select aria-label="Map metric" value={metric} onChange={e=>setMetric(e.target.value)}><option value="total_bytes">Traffic</option><option value="unique_ips">Unique IPs</option></select>
       <button type="button" aria-label="Zoom in" onClick={()=>magnify(1.5)}>+</button>
       <button type="button" aria-label="Zoom out" onClick={()=>magnify(1/1.5)}>−</button>
@@ -74,8 +74,8 @@ export function World({rows,selected,onSelect}){
             const value=groups.get(code);
             const title=value!=null?label(code):name+' · No mapped traffic';
             return <path key={i} data-code={code} d={path} fillRule="evenodd" vectorEffect="non-scaling-stroke"
-              fill={value!=null?'hsl(184 80% '+(73-45*Math.sqrt(value/peak))+'%)':'var(--muted)'}
-              fillOpacity={value!=null?1:.22} stroke={selected&&selected===code?'#f59e0b':'var(--card,#fff)'} strokeWidth={selected&&selected===code?2:.55}
+              fill={value!=null?'hsl(184 80% '+(73-45*Math.sqrt(value/peak))+'%)':'var(--text-muted)'}
+              fillOpacity={value!=null?1:.22} stroke={selected&&selected===code?'#f59e0b':'var(--bg-card,#fff)'} strokeWidth={selected&&selected===code?2:.55}
               onPointerEnter={()=>setHover(title)}><title>{title}</title></path>;
           })}
         </g>

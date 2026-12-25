@@ -4,7 +4,7 @@ import { num, size, pct, date, brandAlertText } from './format';
 import { Panel, Feedback, Table, useData } from './ui';
 import {RealtimeChart} from './RealtimeChart';
 import {useNetworkTelemetry,useResourcesTelemetry,useStorageTelemetry} from './Telemetry';
-import {Badge as AppBadge,decorate,Ring,Share} from './AppVisuals';
+import {Badge as AppBadge,decorate,Ring,Share,palette} from './AppVisuals';
 import {Metric} from './Shell';
 import {DashboardLayout} from './DashboardLayout';
 function IpIntelligenceLookup(){
@@ -32,6 +32,47 @@ function BarLine({label,value,total,color}){return <div className="proto-bar-row
 function Gauge({label,value,color}){const lit=Math.round(clamp(value)*28/100);return <div className="gauge-arc-wrap"><svg className="gauge-arc-svg" viewBox="0 0 100 59" role="img" aria-label={label+' '+pc(value)}>{Array.from({length:28},(_,i)=>{const a=180+(i+.5)*180/28,r=a*Math.PI/180;return <rect key={i} x={50+38*Math.cos(r)-1.6} y={45+38*Math.sin(r)-5} width="3.2" height="10" rx=".5" transform={'rotate('+(a+90)+' '+(50+38*Math.cos(r))+' '+(45+38*Math.sin(r))+')'} fill={i<lit?color:'var(--border)'} opacity={i<lit?1:.24}/>})}<text x="50" y="45" className="gauge-arc-pct">{pc(value)}</text><text x="50" y="54" className="gauge-arc-lbl">{label}</text></svg></div>}
 function CountryRows({state}){const groups=new Map();for(const r of state.data||[])groups.set(r.country,(groups.get(r.country)||0)+r.total_bytes);const rows=[...groups].sort((a,b)=>b[1]-a[1]);const max=rows[0]?.[1]||1;return <Feedback state={state}><div className="country-grid">{rows.slice(0,12).map(([country,total])=><div className="country-tile" key={country}><span>{country||'Unknown'}</span><strong>{b(total)}</strong><span className="proto-track"><span className="proto-fill" style={{width:100*total/max+'%',background:'var(--accent-rx)'}}/></span></div>)}</div><p className="dash-note">Aggregated by country. Unknown includes unavailable GeoIP.</p></Feedback>}
 function AppSummary({state,total,onNavigate}){const rows=(state.data||[]).slice(0,6).map(r=>decorate(r,total));return <Feedback state={state}><div className="dash-apps"><Ring rows={rows} total={total} label="Total" orbit={false} onPick={()=>onNavigate('apps')}/><div className="dash-app-list">{rows.map(r=><button className="dash-app-row" key={r.service} onClick={()=>onNavigate('apps')}><AppBadge row={r}/><span>{r.service}<Share row={r}/></span><strong>{b(r.total_bytes)}</strong></button>)}</div></div></Feedback>}
+
+// Overview geography cards share the same selected-range data as Network Intelligence.
+const countryNames=new Intl.DisplayNames(['en'],{type:'region'});
+function geoGroups(data,by){
+ const groups=new Map();
+ for(const r of data){
+  const bytes=Number(r.total_bytes)||0;
+  let id,label,badge;
+  if(r.network_type&&r.network_type!=='public'){id='local';label='Local / non-public';badge='LAN'}
+  else if(by==='asn'&&r.asn){id='AS'+r.asn;label=id+' · '+(r.isp&&r.isp!=='Unknown'?r.isp:'Unknown organization');badge='AS'}
+  else if(by==='country'&&/^[A-Z]{2}$/.test(r.country)&&r.country!=='ZZ'){id=r.country;label=countryNames.of(id)||id;badge=id}
+  else{id='unknown';label=by==='asn'?'Unknown ASN':'Unknown location';badge='?'}
+  const existing=groups.get(id)||{service:id,label,badge,total_bytes:0};
+  existing.total_bytes+=bytes;groups.set(id,existing);
+ }
+ const sorted=[...groups.values()].sort((a,b)=>b.total_bytes-a.total_bytes);
+ const total=sorted.reduce((sum,r)=>sum+r.total_bytes,0);
+ const listed=sorted.slice(0,5),rest=sorted.slice(5);
+ if(rest.length)listed.push({service:'other',label:'Other ('+rest.length+')',badge:'+',total_bytes:rest.reduce((sum,r)=>sum+r.total_bytes,0)});
+ return {total,rows:listed.map((r,i)=>({...r,color:r.service==='unknown'?'#8994a5':r.service==='local'?'#7486a1':r.service==='other'?'#aab3c3':palette[i%palette.length],share:total?100*r.total_bytes/total:0}))};
+}
+function GeoBreakdown({state,by='country',onNavigate}){
+ const data=state.data||[],{rows,total}=geoGroups(data,by);
+ const publicRows=data.filter(r=>!r.network_type||r.network_type==='public');
+ const countries=new Set(publicRows.filter(r=>/^[A-Z]{2}$/.test(r.country)&&r.country!=='ZZ').map(r=>r.country)).size;
+ const asns=new Set(publicRows.filter(r=>r.asn).map(r=>r.asn)).size;
+ const mapped=publicRows.filter(r=>/^[A-Z]{2}$/.test(r.country)&&r.country!=='ZZ').reduce((sum,r)=>sum+(Number(r.total_bytes)||0),0);
+ return <Feedback state={state}><div className="dash-apps dash-geo-breakdown">
+  <Ring rows={rows} total={total} label="Listed traffic" orbit={false}/>
+  <div className="dash-app-list">{rows.length?rows.map(r=><button type="button" className="dash-app-row geo-breakdown-row" key={r.service} onClick={()=>onNavigate('geo')} title={r.label}>
+   <span className="geo-badge" style={{'--geo-color':r.color}}>{r.badge}</span>
+   <span className="geo-name">{r.label}<Share row={r}/></span><strong>{b(r.total_bytes)}</strong></button>):<p className="dash-note">No traffic in this range.</p>}</div>
+ </div><div className="geo-card-stats"><div><small>Countries</small><strong>{n(countries)}</strong></div><div><small>Known ASNs</small><strong>{n(asns)}</strong></div><div><small>Located bytes</small><strong>{total?pc(100*mapped/total):'—'}</strong></div></div>
+ {data[0]?.limited&&<p className="dash-note" role="status">Limited to the top 15,000 IPs by volume.</p>}
+ <p className="dash-note">Local / CGNAT traffic is not assigned a public location.</p></Feedback>;
+}
+function GeoMapCard({state,onNavigate}){
+ const [selected,select]=useState('');
+ return <DashCard title="World traffic map" kind="dash-geo-map" extra={<button type="button" onClick={()=>onNavigate('geo')}>Open map</button>}><Feedback state={state}><World rows={state.data||[]} selected={selected} onSelect={select} compact/></Feedback></DashCard>;
+}
+
 const networkSeries=[{key:'rx_bps',label:'RX',color:'--accent-rx',fillOpacity:.09},{key:'tx_bps',label:'TX',color:'--accent-tx',fillOpacity:.09}];
 const cacheSeries=[{key:'hit_bps',label:'HIT',color:'--accent-tx',fillOpacity:.09},{key:'miss_bps',label:'MISS+',color:'--accent-rx',fillOpacity:.09},{key:'other_bps',label:'OTHER',color:'--accent-alt',fillOpacity:.05}];
 const resourceSeries=[{key:'cpu_pct',label:'CPU',color:'--accent-tx',fillOpacity:.08},{key:'ram_pct',label:'RAM',color:'--accent-rx',fillOpacity:.08},{key:'swap_pct',label:'Swap',color:'--accent-alt',fillOpacity:0}];
@@ -174,7 +215,9 @@ export function Dashboard({kpi,services,geo,users,params,live,auto,poll,refresh,
  <ActiveAlerts key="alerts" auto={auto} refresh={refresh}/>
  <DashCard key="requests" title="HTTP requests" kind="dash-requests" extra={<button onClick={()=>onNavigate('live')}>Live logs</button>}><Feedback state={kpi}><div className="conn-stats"><div><div className="conn-stat-val">{n(requests)}</div><div className="conn-stat-lbl">total requests</div></div><div><div className="conn-stat-val">{n(k.unique_ips)}</div><div className="conn-stat-lbl">unique IPs</div></div></div><div className="dash-proto"><BarLine label="HIT" value={k.hit_requests} total={requests} color="var(--accent-tx)"/><BarLine label="MISS+" value={k.miss_requests} total={requests} color="var(--accent-rx)"/><BarLine label="Other" value={other} total={requests} color="var(--accent-alt)"/></div></Feedback><h3 className="dash-subtitle">Top clients by bytes</h3><Feedback state={users}>{(users.data?.items||[]).map(r=><div className="dash-list-row" key={r.user_key}><bdi>{r.user_key}</bdi><span>{r.services?.[0]||'—'}</span><strong>{b(r.total_bytes)}</strong></div>)}</Feedback><button className="dash-link" onClick={()=>onNavigate('users')}>View all clients →</button><h3 className="dash-subtitle">Top services by bytes</h3><Feedback state={services}>{(services.data||[]).slice(0,5).map(r=><div className="dash-list-row" key={r.service}><span>{r.service}</span><span>{n(r.requests)} requests</span><strong>{b(r.total_bytes)}</strong></div>)}</Feedback></DashCard>
  <SystemResources key="resources"/>
- <DashCard key="countries" title="Top countries" extra={<button onClick={()=>onNavigate('geo')}>Geography</button>}><CountryRows state={geo}/></DashCard>
+ <DashCard key="countries" title="Network Intelligence" kind="dash-geo-card" extra={<button type="button" onClick={()=>onNavigate('geo')}>Open geography</button>}><GeoBreakdown state={geo} onNavigate={onNavigate}/></DashCard>
+ <GeoMapCard key="geo-map" state={geo} onNavigate={onNavigate}/>
+ <DashCard key="geo-asn" title="ASN traffic" kind="dash-geo-card" extra={<button type="button" onClick={()=>onNavigate('geo')}>Open ASN</button>}><GeoBreakdown state={geo} by="asn" onNavigate={onNavigate}/></DashCard>
  <DashCard key="efficiency" title="Cache efficiency"><Feedback state={kpi}><div className="gauge-row"><Gauge label="BYTE HIT" value={k.byte_hit_ratio} color="var(--accent-tx)"/><Gauge label="REQUEST HIT" value={k.request_hit_ratio} color="var(--accent-rx)"/><Gauge label="OTHER BYTES" value={k.total_bytes?100*k.other_bytes/k.total_bytes:0} color="var(--accent-alt)"/></div><div className="dash-system-meta">Peak delivery {bps(k.peak_bps)} · {n(k.peak_bucket_seconds)}s buckets</div><div className="dash-status">● {n(k.requests)} recorded HTTP requests</div></Feedback></DashCard>
  <DashCard key="totals" title="Delivery totals"><Feedback state={kpi}><div className="dash-totals">{[['TOTAL',k.total_bytes],['HIT',k.hit_bytes],['MISS+',k.miss_bytes],['OTHER',k.other_bytes]].map(([label,v])=><div key={label}><small>{label}</small><strong>{b(v)}</strong></div>)}</div></Feedback></DashCard>
  <DashCard key="flow" title="Cache flow"><Feedback state={kpi}><div className="dash-flow"><div><small>Clients</small><strong>{n(k.unique_ips)}</strong></div><span aria-hidden="true">→</span><div className="flow-cache"><small>XCache</small><strong>{b(k.total_bytes)}</strong></div><span aria-hidden="true">→</span><div><small>HIT / MISS+</small><strong>{pc(k.byte_hit_ratio)}</strong></div></div><p className="dash-note">Logical HTTP flow; not a measured network topology.</p></Feedback></DashCard>

@@ -127,3 +127,23 @@
 .geo-ip-result strong{font-size:13px;overflow-wrap:anywhere}
 .geo-ip-result a{font-size:12px;color:var(--accent)}
 @media(max-width:600px){.geo-ip-form{flex-direction:column}.geo-ip-form button{width:100%}}
+
+/* Dashboard geography cards and card library */
+.layout-add{display:inline-flex;align-items:center;gap:.45rem;color:var(--accent-rx)!important;border-color:var(--accent-rx)!important}
+.layout-count{font:600 .66rem var(--font-mono);padding:.05rem .3rem;border-radius:4px;background:color-mix(in srgb,var(--accent-rx) 12%,transparent)}
+.layout-catalog{flex:1 0 100%;min-width:0;border-top:1px solid var(--border);padding:.65rem 0 .1rem}
+.layout-catalog-head{display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.6rem}
+.layout-catalog-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:.45rem}
+.layout-catalog-card{display:flex;align-items:center;justify-content:space-between;gap:.5rem;min-width:0;border:1px solid var(--border);border-radius:7px;padding:.55rem .65rem;background:var(--bg-card)}
+.layout-catalog-card>div{min-width:0}.layout-catalog-card strong{display:block;overflow-wrap:anywhere}
+.layout-catalog-card button{flex:none}.layout-catalog-card button:disabled{opacity:.55;cursor:default}
+.layout-catalog-card.is-available{border-color:color-mix(in srgb,var(--accent-rx) 60%,var(--border))}
+.dash-geo-breakdown{grid-template-columns:minmax(90px,36%) minmax(0,1fr);gap:.8rem}
+.dash-geo-breakdown .geo-breakdown-row{padding:.35rem 0;gap:.45rem}
+.geo-badge{display:grid;place-items:center;min-width:30px;height:29px;padding:0 3px;border-radius:7px;border:1px solid color-mix(in srgb,var(--geo-color) 45%,var(--border));background:color-mix(in srgb,var(--geo-color) 13%,var(--bg-card));color:var(--geo-color);font:700 .65rem var(--font-mono)}
+.geo-name{font:.72rem var(--font-ui)}.geo-breakdown-row strong{white-space:nowrap}
+.geo-card-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.35rem;margin-top:.7rem;padding-top:.7rem;border-top:1px solid var(--border)}
+.geo-card-stats>div{min-width:0;display:grid;gap:.2rem}.geo-card-stats small{font-size:.64rem;color:var(--text-muted)}
+.geo-card-stats strong{font:600 .9rem var(--font-mono);color:var(--text-main)}
+.dash-geo-map .xc-world{border:0;padding:0;margin:0}.dash-geo-map .xc-world:fullscreen{padding:1rem}
+@container(max-width:350px){.dash-geo-breakdown{grid-template-columns:1fr}.dash-geo-breakdown .au-ring-wrap{width:125px;justify-self:center}}
