@@ -145,7 +145,7 @@ impl RequestSummary {
     /// Fraction of observed HIT among all completed main requests, including unknowns.
     /// This is deliberately not the byte hit ratio.
     pub fn observed_hit_request_ratio(&self) -> Option<f64> {
-        (self.requests > 0).then(|| self.observed_hit_requests as f64 / self.requests as f64)
+        (self.requests > 0).then_some(self.observed_hit_requests as f64 / self.requests as f64)
     }
 }
 
