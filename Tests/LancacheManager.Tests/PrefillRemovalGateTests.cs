@@ -183,7 +183,7 @@ public sealed class PrefillRemovalGateTests
         await client.PrefillEntered.Task.WaitAsync(Bound);
 
         var removal = harness.NewRemoval(OperationType.GameRemoval);
-        await harness.PrepareRemovalAsync(removal, CancellationToken.None).WaitAsync(Bound);
+        await harness.Owner.PrepareRepairAsync(removal, CancellationToken.None).WaitAsync(Bound);
         Assert.Equal(before, harness.State.GetCacheGeneration());
         var removalStart = harness.Owner.StartWorkAsync(removal.Id, null, CancellationToken.None);
         await Task.WhenAny(removalStart, Task.Delay(200));
