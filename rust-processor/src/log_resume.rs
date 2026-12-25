@@ -563,7 +563,7 @@ mod tests {
 
         // No other log proves where the importer stopped, so the whole position counts.
         std::fs::rename(&current, &moved_current).expect("move saved current fixture");
-        assert_eq!(proven_deleted_records(&saved, &[recycled.clone()]), None);
+        assert_eq!(proven_deleted_records(&saved, std::slice::from_ref(&recycled)), None);
         assert_eq!(deleted_prefix_records(&saved, &[recycled]), saved.position);
 
         // The same number and the same bytes is the log the record names.
@@ -637,9 +637,9 @@ mod tests {
         );
 
         // With no other log to prove where the importer stopped, the whole position counts.
-        assert_eq!(proven_deleted_records(&saved, &[newer.clone()]), None);
+        assert_eq!(proven_deleted_records(&saved, std::slice::from_ref(&newer)), None);
         assert_eq!(
-            deleted_prefix_records(&saved, &[newer.clone()]),
+            deleted_prefix_records(&saved, std::slice::from_ref(&newer)),
             saved.position
         );
 
