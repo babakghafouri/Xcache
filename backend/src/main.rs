@@ -297,18 +297,60 @@ fn raid_member_from_mdadm_export(success: bool, stdout: &str) -> Option<bool> {
     }
 }
 
-/// Read-only positive RAID probe. Negative results are deliberately inconclusive.
+/// Classify a successful, headerless wipefs --no-act TYPE listing.
+/// Empty output is negative signature evidence; execution errors are UNKNOWN.
+fn wipefs_signature_evidence(success: bool, stdout: &str) -> Option<bool> {
+    if !success {
+        return None;
+    }
+    Some(!stdout.lines().all(str::trim).all(str::is_empty))
+}
+
+/// RAID absence requires two independent successful negative probes.
+/// mdadm's generic non-zero result alone is never interpreted as "not RAID".
+fn raid_member_evidence(
+    mdadm_success: bool,
+    mdadm_stdout: &str,
+    wipefs_no_signatures: Option<bool>,
+    blkid_status: Option<i32>,
+) -> Option<bool> {
+    if raid_member_from_mdadm_export(mdadm_success, mdadm_stdout) == Some(true) {
+        return Some(true);
+    }
+    match (wipefs_no_signatures, signature_evidence_from_blkid_status(blkid_status)) {
+        (Some(true), Some(false)) => Some(false),
+        _ => None,
+    }
+}
+
+/// Read-only RAID probe. A negative result requires independent clean
+/// signature scans; mdadm failure by itself remains inconclusive.
 fn probe_raid_member(path: &str) -> Option<bool> {
     if !path.starts_with("/dev/") {
         return None;
     }
-    let output = Command::new("timeout")
+    let mdadm = Command::new("timeout")
         .args(["5s", "mdadm", "--examine", "--export", "--", path])
         .output()
         .ok()?;
-    raid_member_from_mdadm_export(
-        output.status.success(),
-        std::str::from_utf8(&output.stdout).ok()?,
+    let mdadm_stdout = std::str::from_utf8(&mdadm.stdout).ok()?;
+
+    let wipefs = Command::new("timeout")
+        .args(["5s", "wipefs", "--no-act", "--noheadings", "--output", "TYPE", "--", path])
+        .output()
+        .ok()?;
+    let wipefs_stdout = std::str::from_utf8(&wipefs.stdout).ok()?;
+    let wipefs_no_signatures = wipefs_signature_evidence(wipefs.status.success(), wipefs_stdout);
+
+    let blkid = Command::new("timeout")
+        .args(["5s", "blkid", "-p", "-o", "export", "--", path])
+        .output()
+        .ok()?;
+    raid_member_evidence(
+        mdadm.status.success(),
+        mdadm_stdout,
+        wipefs_no_signatures,
+        blkid.status.code(),
     )
 }
 
@@ -771,6 +813,26 @@ mod tests {
         assert_eq!(
             raid_member_from_mdadm_export(false, "MD_UUID=1234-ABCD\n"),
             None
+        );
+    }
+
+    #[test]
+    fn wipefs_empty_output_is_negative_only_after_success() {
+        assert_eq!(wipefs_signature_evidence(true, ""), Some(false));
+        assert_eq!(wipefs_signature_evidence(true, "  \\n"), Some(false));
+        assert_eq!(wipefs_signature_evidence(true, "linux_raid_member\\n"), Some(true));
+        assert_eq!(wipefs_signature_evidence(false, ""), None);
+    }
+
+    #[test]
+    fn raid_absence_requires_two_independent_clean_signature_probes() {
+        assert_eq!(raid_member_evidence(false, "", Some(false), Some(2)), Some(false));
+        assert_eq!(raid_member_evidence(false, "", None, Some(2)), None);
+        assert_eq!(raid_member_evidence(false, "", Some(false), Some(4)), None);
+        assert_eq!(raid_member_evidence(false, "", Some(true), Some(2)), None);
+        assert_eq!(
+            raid_member_evidence(true, "MD_UUID=1234-ABCD\\n", Some(false), Some(2)),
+            Some(true)
         );
     }
 
