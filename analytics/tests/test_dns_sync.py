@@ -37,8 +37,11 @@ def test_apply_is_atomic_backed_up_and_reversible(tmp_path):
 
 
 def test_failed_validation_preserves_previous_file_and_reports_rollback(tmp_path):
+    validated = []
+
     def fail(path):
-        if path.read_text() == "server:\\n":
+        validated.append(path.read_text())
+        if validated[-1] == preview()["content"]:
             raise ValueError("invalid candidate")
     engine = synchronizer(tmp_path, validate=fail)
     path = tmp_path / "unbound.conf"
@@ -47,6 +50,8 @@ def test_failed_validation_preserves_previous_file_and_reports_rollback(tmp_path
         engine.apply(preview(), expected_version="v1")
     assert path.read_text() == "old"
     assert engine.status()["error"] == "ValueError"
+    assert validated == [preview()["content"], "old"]
+    assert engine.audit[-1]["result"] == "rolled_back"
 
 
 def test_failed_reload_or_health_restores_previous_file(tmp_path):
