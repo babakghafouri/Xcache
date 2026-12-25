@@ -804,6 +804,7 @@ mod tests {
             &aliases,
             &[],
             true,
+            false,
             Some(&std::collections::BTreeSet::new()),
         );
         assert!(matches!(
