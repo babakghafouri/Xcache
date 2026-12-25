@@ -344,7 +344,7 @@ pub fn scan_directory(
         .into_iter()
         .map(|Reverse(candidate)| candidate)
         .collect();
-    scored.sort_by(|a, b| b.observed_at.cmp(&a.observed_at));
+    scored.sort_by_key(|candidate| std::cmp::Reverse(candidate.observed_at));
     let records = scored
         .into_iter()
         .map(|candidate| candidate.record)
