@@ -156,6 +156,7 @@ fn disk_evidence_from_lsblk(
     aliases: &std::collections::BTreeMap<String, Vec<String>>,
     system_ancestors: &[String],
     ancestry_observed: bool,
+    inherited_system_protection: bool,
     swap_paths: Option<&std::collections::BTreeSet<String>>,
 ) -> storage_policy::DiskEvidence {
     let path = node.get("path").and_then(Value::as_str);
@@ -193,7 +194,12 @@ fn disk_evidence_from_lsblk(
     storage_policy::DiskEvidence {
         stable_device_id,
         whole_disk: kind.map(|kind| kind == "disk"),
-        system_disk_or_ancestor: if ancestry_observed {
+        // Protection flows from every root-chain node to all descendants in
+        // the normal lsblk tree. This prevents a child device from escaping
+        // protection merely because --inverse reports its parent.
+        system_disk_or_ancestor: if inherited_system_protection {
+            Some(true)
+        } else if ancestry_observed {
             path.map(|path| system_ancestors.iter().any(|ancestor| ancestor == path))
         } else {
             None
@@ -394,13 +400,19 @@ fn annotate_device_tree(
     aliases: &std::collections::BTreeMap<String, Vec<String>>,
     system_ancestors: &[String],
     ancestry_observed: bool,
+    inherited_system_protection: bool,
     swap_paths: Option<&std::collections::BTreeSet<String>>,
 ) -> Value {
+    let path = node.get("path").and_then(Value::as_str);
+    let directly_protected = ancestry_observed
+        && path.is_some_and(|path| system_ancestors.iter().any(|ancestor| ancestor == path));
+    let protected_for_descendants = inherited_system_protection || directly_protected;
     let evidence = disk_evidence_from_lsblk(
         node,
         aliases,
         system_ancestors,
         ancestry_observed,
+        inherited_system_protection,
         swap_paths,
     );
     let eligibility = evidence.eligibility();
@@ -422,6 +434,7 @@ fn annotate_device_tree(
                     aliases,
                     system_ancestors,
                     ancestry_observed,
+                    protected_for_descendants,
                     swap_paths,
                 );
             }
@@ -506,6 +519,7 @@ async fn storage_devices(
                             &aliases,
                             &system_ancestors,
                             ancestry_observed,
+                            false,
                             swap_paths.as_ref(),
                         )
                     })
@@ -721,7 +735,7 @@ mod tests {
             vec!["/dev/disk/by-id/wwn-test".to_string()],
         )]);
         let swaps = std::collections::BTreeSet::from(["/synthetic/sdb".to_string()]);
-        let evidence = disk_evidence_from_lsblk(&node, &aliases, &[], true, Some(&swaps));
+        let evidence = disk_evidence_from_lsblk(&node, &aliases, &[], true, false, Some(&swaps));
         assert_eq!(evidence.swap, Some(true));
         assert!(matches!(
             evidence.eligibility(),
@@ -760,6 +774,7 @@ mod tests {
             &aliases,
             &[],
             true,
+            false,
             Some(&std::collections::BTreeSet::new()),
         );
         assert_eq!(
@@ -876,6 +891,39 @@ mod tests {
     fn raid_probe_rejects_non_device_paths_without_execution() {
         assert_eq!(probe_raid_member("relative/sdb"), None);
         assert_eq!(probe_raid_member("/etc/passwd"), None);
+    }
+
+    #[test]
+    fn root_chain_protection_is_inherited_by_all_descendants() {
+        let tree = serde_json::json!({
+            "path": "/synthetic/sda", "type": "disk", "fstype": null,
+            "mountpoints": [], "children": [{
+                "path": "/synthetic/sda1", "type": "part", "fstype": null,
+                "mountpoints": [], "children": [], "ro": false
+            }], "ro": false
+        });
+        let aliases = std::collections::BTreeMap::from([
+            ("/synthetic/sda".to_string(), vec!["/dev/disk/by-id/wwn-root".to_string()]),
+            ("/synthetic/sda1".to_string(), vec!["/dev/disk/by-id/wwn-root-part1".to_string()]),
+        ]);
+        let annotated = annotate_device_tree(
+            &tree,
+            &aliases,
+            &["/synthetic/sda".to_string()],
+            true,
+            false,
+            Some(&std::collections::BTreeSet::new()),
+        );
+        let child = &annotated["children"][0];
+        assert_eq!(
+            child["storage_eligibility"]["status"],
+            "not_eligible"
+        );
+        assert!(child["storage_eligibility"]["reasons"]
+            .as_array()
+            .expect("eligibility reasons")
+            .iter()
+            .any(|reason| reason == "system_disk_or_ancestor"));
     }
 
     #[test]
