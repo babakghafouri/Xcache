@@ -32,11 +32,14 @@ jobs:
       run:
         working-directory: rust-processor
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal
-      - run: cargo +stable test --locked --all-targets
+      - run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt
+      - run: cargo +stable fmt --all -- --check
+      - run: cargo +stable clippy --workspace --all-targets --all-features -- -D warnings
+      - run: cargo +stable test --workspace --locked --all-targets --all-features
+      - run: cargo +stable build --workspace --locked --release --all-features
         env:
           DATABASE_URL: postgresql://xcache_test:xcache_ci_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/xcache_test
           LANCACHE_TEST_DATABASE_URL: postgresql://xcache_test:xcache_ci_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/xcache_test
@@ -58,10 +61,10 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       - run: dotnet restore lancache-manager.sln
@@ -71,7 +74,7 @@ jobs:
         run: dotnet test lancache-manager.sln --configuration Release --no-build --no-restore --logger 'console;verbosity=normal' --logger trx --results-directory "$RUNNER_TEMP/xcache-test-results" --blame-hang --blame-hang-timeout 10m --blame-hang-dump-type none
       - name: Upload backend test reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: backend-test-results
           path: ${{ runner.temp }}/xcache-test-results/**/*.trx
@@ -84,10 +87,10 @@ jobs:
       run:
         working-directory: Web
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
@@ -101,10 +104,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: pip
