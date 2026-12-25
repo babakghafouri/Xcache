@@ -72,6 +72,13 @@ try {
  await page.route(/\/api\/geography(?:\?|$)/,route=>route.fulfill({json:[{country:'IR',city:'Tehran',region:'Tehran',asn:202391,isp:'Example ISP',network_type:'public',total_bytes:3000000000,unique_ips:3,byte_hit_ratio:70},{country:'US',city:'New York',region:'New York',asn:1234,isp:'Example US',network_type:'public',total_bytes:1000000000,unique_ips:1,byte_hit_ratio:20},{country:'Unknown',city:'Unknown',region:'Unknown',asn:0,isp:'Unknown',network_type:'cgnat',total_bytes:2000000000,unique_ips:2,byte_hit_ratio:50}]}));
  await page.getByRole('button',{name:'Last hour',exact:true}).click();
  await page.locator('[data-card="countries"] .geo-name').filter({hasText:'Iran'}).waitFor();
+ const mapCard=page.locator('[data-card="geo-map"]');
+ await mapCard.locator('svg text').filter({hasText:'3'}).first().waitFor();
+ await mapCard.getByRole('button',{name:'Country list',exact:true}).click();
+ await mapCard.getByLabel('Client network').selectOption('1234');
+ await mapCard.getByText('1 IP mapped',{exact:true}).waitFor();
+ await mapCard.getByLabel('Client network').selectOption('');
+ await mapCard.getByRole('button',{name:'Map',exact:true}).click();
  assert.equal(await page.locator('[data-card="countries"] .au-ring-value').textContent(),'6 GB');
  assert.equal(await page.locator('[data-card="countries"] .geo-card-stats strong').nth(0).textContent(),'2');
  await page.getByRole('button',{name:/Add card/}).click();
