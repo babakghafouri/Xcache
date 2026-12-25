@@ -587,6 +587,9 @@ where
 
 /// Read-only scan pass: counts total lines and confirmed-match lines without
 /// creating a temp file or recompressing anything.
+// Keep the scan inputs explicit: they are the full read-only scan contract and are
+// shared with the rewrite pass; bundling them would obscure which inputs affect matching.
+#[allow(clippy::too_many_arguments)]
 fn scan_file_for_matches<F>(
     path: &Path,
     prefilter: &RemovalPrefilter,
@@ -638,6 +641,9 @@ fn is_read(read_limit: Option<u64>, series_index: u64) -> bool {
     read_limit.is_none_or(|limit| series_index < limit)
 }
 
+// This internal coordinator intentionally receives independent policy, progress,
+// resume, and unread-line controls; collapsing them would make safety semantics opaque.
+#[allow(clippy::too_many_arguments)]
 fn rewrite_matching_log_entries_outcome<F>(
     log_dir: &Path,
     description: &str,
@@ -1028,6 +1034,8 @@ where
     })
 }
 
+// Preserve the existing internal call contract while the optional controls remain orthogonal.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn rewrite_matching_log_entries<F>(
     log_dir: &Path,
     description: &str,
