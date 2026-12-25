@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - feature/xcache-infrastructure-v1
+      - fix/xcache-production-readiness
     paths:
       - 'rust-processor/**'
       - 'xcache/telemetry/**'
