@@ -187,7 +187,7 @@ try {
  await page.getByRole('img',{name:/Country traffic/}).waitFor();
  assert.ok(await page.locator('.xc-atlas path').count()>150);
  await page.getByRole('button',{name:'Zoom in',exact:true}).click();
- assert.match(await page.locator('.xc-atlas svg g').getAttribute('transform'),/scale\(1\.5\)/);
+ assert.match(await page.locator('.xc-atlas svg > g[transform]').getAttribute('transform'),/scale\(1\.5\)/);
  await page.locator('.xc-world').getByRole('button',{name:'Reset',exact:true}).click();
  await page.locator('.country-tile').filter({hasText:'Unknown'}).waitFor();
  await fits();await shot('geography-mobile');
