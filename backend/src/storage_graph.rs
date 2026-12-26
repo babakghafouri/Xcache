@@ -70,26 +70,37 @@ impl Walker<'_> {
             self.reasons.insert("dependency_cycle");
             return;
         }
-        let Some(node) = self.nodes.get(path).copied() else {
+        let Some((identity_matches, dependencies_observed, physical_disk, dependencies)) = self
+            .nodes
+            .get(path)
+            .map(|node| {
+                (
+                    node.path == path,
+                    node.dependencies_observed,
+                    node.physical_disk,
+                    node.dependencies.clone(),
+                )
+            })
+        else {
             self.reasons.insert("dependency_node_missing");
             self.visiting.remove(path);
             return;
         };
-        if node.path != path {
+        if !identity_matches {
             self.reasons.insert("dependency_identity_mismatch");
         }
-        if !node.dependencies_observed {
+        if !dependencies_observed {
             self.reasons.insert("dependency_probe_incomplete");
-        } else if node.physical_disk {
-            if !node.dependencies.is_empty() {
+        } else if physical_disk {
+            if !dependencies.is_empty() {
                 self.reasons.insert("physical_disk_has_dependencies");
             } else {
                 self.disks.insert(path.to_string());
             }
-        } else if node.dependencies.is_empty() {
+        } else if dependencies.is_empty() {
             self.reasons.insert("backing_devices_unresolved");
         } else {
-            for dependency in &node.dependencies {
+            for dependency in &dependencies {
                 self.visit(dependency);
             }
         }
