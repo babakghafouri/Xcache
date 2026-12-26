@@ -36,15 +36,21 @@ def test_apply_is_atomic_backed_up_and_reversible(tmp_path):
 
 
 def test_failed_validation_preserves_previous_file_and_reports_rollback(tmp_path):
-    def fail(_):
-        raise ValueError("invalid")
-    engine = synchronizer(tmp_path, validate=fail)
+    validated = []
+
+    def fail_candidate(path):
+        validated.append(path.read_text())
+        if validated[-1] == preview()["content"]:
+            raise ValueError("invalid candidate")
+
+    engine = synchronizer(tmp_path, validate=fail_candidate)
     path = tmp_path / "unbound.conf"
     path.write_text("old")
-    with pytest.raises(CatalogError, match="previous configuration restored"):
+    with pytest.raises(CatalogError, match="previous configuration restored and health verified"):
         engine.apply(preview(), expected_version="v1")
     assert path.read_text() == "old"
     assert engine.status()["error"] == "ValueError"
+    assert validated == [preview()["content"], "old"]
 
 
 def test_failed_reload_or_health_restores_previous_file(tmp_path):
@@ -273,7 +279,7 @@ def test_revert_rejects_symlink_backup(tmp_path):
     ("https://xcc.example/catalog#token", "runtime-only", 10),
     ("https://xcc.example:99999/catalog", "runtime-only", 10),
     ("https://xcc.example/catalog", " token", 10),
-    ("https://xcc.example/catalog", "token\\nforged", 10),
+    ("https://xcc.example/catalog", "token\nforged", 10),
     ("https://xcc.example/catalog", "runtime-only", 0),
     ("https://xcc.example/catalog", "runtime-only", 61),
 ])
