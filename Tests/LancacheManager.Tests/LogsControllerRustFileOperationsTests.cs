@@ -1998,7 +1998,24 @@ public sealed class LogsControllerRustFileOperationsTests
             }
             _repairOwner.StopAsync(CancellationToken.None).GetAwaiter().GetResult();
             _services.Dispose();
-            Directory.Delete(_root, recursive: true);
+            // Background monitor/operation tests can finish a final state write while the fixture
+            // is being torn down. Retry transient directory-not-empty races, but still fail
+            // cleanup if the writer does not settle after the bounded wait.
+            for (var attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    if (Directory.Exists(_root))
+                    {
+                        Directory.Delete(_root, recursive: true);
+                    }
+                    break;
+                }
+                catch (IOException) when (attempt < 5)
+                {
+                    Thread.Sleep(TimeSpan.FromMilliseconds(100 * (attempt + 1)));
+                }
+            }
         }
 
         private static WriteFailingStateService CreateStateService(
