@@ -120,7 +120,14 @@ fn parse_segment_device_paths(devices: &str) -> Option<Vec<String>> {
             return None;
         }
         let path = &token[..open];
-        if !path.starts_with("/dev/") || path.split('/').any(|part| part == "..") {
+        let mut components = path.split('/');
+        if components.next() != Some("")
+            || components.next() != Some("dev")
+            || components
+                .clone()
+                .any(|part| part.is_empty() || part == "." || part == "..")
+            || components.next().is_none()
+        {
             return None;
         }
         paths.push(path.to_string());
@@ -248,6 +255,10 @@ mod tests {
             "/dev/sdb",
             "/dev/sdb(x)",
             "/dev/../sdb(0)",
+            "/dev/./sdb(0)",
+            "/dev//sdb(0)",
+            "/dev/sdb/(0)",
+            "/dev(0)",
         ] {
             assert_eq!(parse_segment_device_paths(input), None, "{input}");
         }
