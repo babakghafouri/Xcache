@@ -109,6 +109,48 @@ fn collect_segment_report() -> LvmReport {
     }
 }
 
+/// Parse LVM's segment device list without treating unresolved or malformed
+/// tokens as physical-device evidence. LVM appends a PE offset in parentheses.
+fn parse_segment_device_paths(devices: &str) -> Option<Vec<String>> {
+    let mut paths = Vec::new();
+    for token in devices.split(',') {
+        let token = token.trim();
+        let open = token.rfind('(')?;
+        if !token.ends_with(')') || token[open + 1..token.len() - 1].parse::<u64>().is_err() {
+            return None;
+        }
+        let path = &token[..open];
+        if !path.starts_with("/dev/") || path.split('/').any(|part| part == "..") {
+            return None;
+        }
+        paths.push(path.to_string());
+    }
+    if paths.is_empty() { None } else { Some(paths) }
+}
+
+/// Preserve raw segment rows and add a separately classified parsed-path view.
+/// Parsed paths are not canonicalized and must never be treated as resolved PVs.
+fn annotate_segment_rows(report: &mut LvmReport) {
+    if report.status != "observed" {
+        return;
+    }
+    for row in &mut report.rows {
+        let parsed = row
+            .get("devices")
+            .and_then(Value::as_str)
+            .and_then(parse_segment_device_paths);
+        if let Some(object) = row.as_object_mut() {
+            object.insert("device_mapping_status".into(), Value::String(
+                if parsed.is_some() { "parsed".into() } else { "unknown".into() }
+            ));
+            object.insert(
+                "device_paths".into(),
+                parsed.map_or(Value::Null, |paths| serde_json::json!(paths)),
+            );
+        }
+    }
+}
+
 /// Return independent PV, VG, LV, and LV-segment reports. Empty observed
 /// arrays mean that the corresponding read-only LVM command succeeded and
 /// reported no objects. Segment rows are not yet a physical dependency graph.
@@ -124,7 +166,8 @@ pub fn inventory() -> Value {
         "lv_name,vg_name,lv_size,lv_attr,segtype,devices",
         "lv",
     );
-    let segments = collect_segment_report();
+    let mut segments = collect_segment_report();
+    annotate_segment_rows(&mut segments);
     serde_json::json!({
         "read_only": true,
         "mutation_enabled": false,
@@ -174,6 +217,38 @@ mod tests {
         assert_eq!(result.rows[0]["devices"], "/dev/sdb(0)");
         assert_eq!(result.rows[1]["devices"], "/dev/sdc(0)");
         assert_eq!(result.rows[0]["segtype"], "linear");
+    }
+
+    #[test]
+    fn parses_multiple_segment_devices_and_strips_pe_offsets() {
+        assert_eq!(
+            parse_segment_device_paths("/dev/sdb(0), /dev/mapper/cache-pv(128)"),
+            Some(vec!["/dev/sdb".to_string(), "/dev/mapper/cache-pv".to_string()])
+        );
+    }
+
+    #[test]
+    fn malformed_or_unresolved_segment_device_mapping_is_unknown() {
+        for input in ["", "[unknown]", "-", "/dev/sdb", "/dev/sdb(x)", "/dev/../sdb(0)"] {
+            assert_eq!(parse_segment_device_paths(input), None, "{input}");
+        }
+    }
+
+    #[test]
+    fn annotates_segment_mapping_without_claiming_physical_resolution() {
+        let mut report = parse_report(
+            true,
+            r#"{ "report": [{ "lv": [
+                {"devices":"/dev/sdb(0),/dev/sdc(0)"},
+                {"devices":"[unknown]"}
+            ] }] }"#,
+            "lv",
+        );
+        annotate_segment_rows(&mut report);
+        assert_eq!(report.rows[0]["device_mapping_status"], "parsed");
+        assert_eq!(report.rows[0]["device_paths"].as_array().unwrap().len(), 2);
+        assert_eq!(report.rows[1]["device_mapping_status"], "unknown");
+        assert!(report.rows[1]["device_paths"].is_null());
     }
 
     #[test]
