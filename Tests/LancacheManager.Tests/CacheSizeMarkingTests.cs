@@ -42,6 +42,8 @@ public sealed class CacheSizeMarkingTests
         var generation = harness.State.GetCacheGeneration();
 
         await harness.Owner.PrepareRepairAsync(NewRepair(harness, root, type), CancellationToken.None);
+        await harness.Owner.StartWorkAsync(
+            Assert.Single(harness.Owner.GetPendingRepairs()).Id, "alpha", CancellationToken.None);
 
         Assert.True(ReadMarked(harness.CachedScanFile), $"a {type} start left the Cache Size figure unmarked");
         Assert.NotEqual(generation, harness.State.GetCacheGeneration());
@@ -60,7 +62,11 @@ public sealed class CacheSizeMarkingTests
         var removal = NewRepair(harness, root, OperationType.GameRemoval);
 
         // The repair is saved before the mark, so a failure here would leave a saved repair whose run never started.
-        var thrown = await Record.ExceptionAsync(() => harness.Owner.PrepareRepairAsync(removal, CancellationToken.None));
+        var thrown = await Record.ExceptionAsync(async () =>
+        {
+            await harness.Owner.PrepareRepairAsync(removal, CancellationToken.None);
+            await harness.Owner.StartWorkAsync(removal.Id, "alpha", CancellationToken.None);
+        });
 
         Assert.Null(thrown);
         Assert.NotEqual(generation, harness.State.GetCacheGeneration());
