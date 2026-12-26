@@ -6,6 +6,7 @@ operator explicitly constructs a synchronizer with the required callbacks.
 from __future__ import annotations
 
 import hashlib
+import fcntl
 import ipaddress
 import os
 import ssl
@@ -15,6 +16,7 @@ from datetime import datetime, timezone
 import urllib.error
 import urllib.request
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -38,14 +40,23 @@ class XccCatalogClient:
     """Authenticated HTTPS catalog client; TLS verification is never disabled."""
 
     def __init__(self, url: str, token: str, timeout: float = 10.0, addresses: str = "members"):
-        parsed = urlsplit(url)
-        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
-            raise ValueError("A valid HTTPS catalog URL is required")
-        if not token or any(char in token for char in "\r\n"):
-            raise ValueError("A runtime bearer token is required")
-        if addresses != "members":
-            raise ValueError("Unsupported XCC address selector")
-        self.url, self._token, self.timeout = url, token, timeout
+        try:
+            parsed = urlsplit(url)
+            valid_port = parsed.port is None or 1 <= parsed.port <= 65535
+        except (TypeError, ValueError):
+            parsed, valid_port = None, False
+        if (
+            parsed is None or parsed.scheme != "https" or not parsed.hostname
+            or parsed.username is not None or parsed.password is not None
+            or parsed.fragment or not valid_port
+            or any(ord(char) < 33 or ord(char) == 127 for char in url)
+            or not isinstance(token, str) or not token or token != token.strip()
+            or any(ord(char) < 33 or ord(char) == 127 for char in token)
+            or not isinstance(timeout, (int, float)) or isinstance(timeout, bool)
+            or not 0 < timeout <= 60 or addresses != "members"
+        ):
+            raise ValueError("A valid HTTPS URL and runtime token are required")
+        self.url, self._token, self.timeout = url, token, float(timeout)
         self.addresses = addresses
         self._etag: str | None = None
         self._cached: RemoteCatalog | None = None
@@ -123,7 +134,9 @@ class XccCatalogClient:
         except UnicodeDecodeError:
             raise CatalogError("Catalog response is not UTF-8") from None
         version, domains, addresses = self._validate_payload(payload)
-        result = RemoteCatalog(version, domains, etag, addresses)
+        # The strong/opaque ETag is the source revision used for preview/apply
+        # compare-and-swap. The wire-format version remains validated separately.
+        result = RemoteCatalog(etag, domains, etag, addresses)
         self._etag, self._cached = etag, result
         return result
 
@@ -150,13 +163,13 @@ class DnsSynchronizer:
         self.last_digest: str | None = None
         self.audit: list[dict] = []
 
-    def preview(self, default_catalog: dict, xcc_domains=(), custom_domains=()) -> dict:
+    def preview(self, default_catalog: dict, xcc_domains=(), custom_domains=(), *, catalog_version: str) -> dict:
         if self.mode == "external":
             return {"mode": "external", "apply_allowed": False, "reason": "External DNS is read-only"}
         merged = merge_catalog(default_catalog, xcc_domains, custom_domains, self.target)
         rendered = render_unbound(merged)
         return {
-            "mode": self.mode, "apply_allowed": True, "content": rendered,
+            "mode": self.mode, "apply_allowed": True, "catalog_version": catalog_version, "content": rendered,
             "sha256": hashlib.sha256(rendered.encode()).hexdigest(),
             "zone_count": len(merged["zones"]), "record_count": sum(map(len, merged["records"].values())),
             "duplicate_count": len(merged["duplicates"]), "conflicts": merged["conflicts"],
@@ -184,6 +197,32 @@ class DnsSynchronizer:
         finally:
             temp.unlink(missing_ok=True)
 
+    @contextmanager
+    def _process_lock(self):
+        """Serialize writers across threads, processes, and service instances."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = self.path.parent / f".{self.path.name}.xcache.lock"
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+
+    def _restore_and_verify(self, previous: bytes | None, mode: int) -> bool:
+        """Restore the previous bytes and verify both config validity and daemon health."""
+        try:
+            if previous is None:
+                self.path.unlink(missing_ok=True)
+            else:
+                self._atomic_write(self.path, previous, mode)
+                self.validate(self.path)
+            self.reload()
+            return bool(self.healthy())
+        except Exception:
+            return False
+
     def apply(self, preview: dict, *, expected_version: str) -> dict:
         if self.mode != "internal" or not preview.get("apply_allowed"):
             raise CatalogError("Apply is disabled for this DNS mode")
@@ -193,7 +232,9 @@ class DnsSynchronizer:
             raise CatalogError("Preview digest mismatch")
         if not expected_version:
             raise CatalogError("A catalog version is required")
-        with self._lock:
+        if preview.get("catalog_version") != expected_version:
+            raise CatalogError("Catalog preview is stale; fetch and preview the current version")
+        with self._lock, self._process_lock():
             self.last_sync = datetime.now(timezone.utc).isoformat()
             old = self.path.read_bytes() if self.path.exists() else None
             old_mode = self.path.stat().st_mode & 0o777 if self.path.exists() else 0o640
@@ -216,17 +257,17 @@ class DnsSynchronizer:
                 if not self.healthy():
                     raise CatalogError("DNS health verification failed")
             except Exception as exc:
-                if old is None:
-                    self.path.unlink(missing_ok=True)
-                else:
-                    self._atomic_write(self.path, old, old_mode)
-                try:
-                    self.reload()
-                except Exception:
-                    pass
-                self.last_error = type(exc).__name__
-                self.audit.append({"action": "apply", "result": "rolled_back", "version": expected_version})
-                raise CatalogError("DNS apply failed; previous configuration restored") from None
+                rollback_verified = self._restore_and_verify(old, old_mode)
+                self.last_error = type(exc).__name__ if rollback_verified else "RollbackVerificationFailed"
+                self.audit.append({
+                    "action": "apply",
+                    "result": "rolled_back" if rollback_verified else "rollback_unverified",
+                    "version": expected_version,
+                    "failure": type(exc).__name__,
+                })
+                if rollback_verified:
+                    raise CatalogError("DNS apply failed; previous configuration restored and health verified") from None
+                raise CatalogError("DNS apply failed; previous file was restored but daemon rollback could not be verified") from None
             self.last_error = None
             self.last_success = self.last_sync
             self.last_digest = digest
@@ -238,11 +279,12 @@ class DnsSynchronizer:
         if self.mode != "internal":
             raise CatalogError("Revert is disabled for external DNS")
         source = Path(backup)
-        if not source.is_file() or source.parent.resolve() != self.backup_dir.resolve():
+        if source.is_symlink() or not source.is_file() or source.parent.resolve() != self.backup_dir.resolve():
             raise CatalogError("Unknown backup")
-        with self._lock:
+        with self._lock, self._process_lock():
             previous = self.path.read_bytes() if self.path.exists() else None
             mode = self.path.stat().st_mode & 0o777 if self.path.exists() else 0o640
+            self.last_sync = datetime.now(timezone.utc).isoformat()
             try:
                 data = source.read_bytes()
                 candidate_fd, candidate_name = tempfile.mkstemp(prefix=".xcache-dns-revert-", dir=self.path.parent)
@@ -258,16 +300,22 @@ class DnsSynchronizer:
                 self.reload()
                 if not self.healthy():
                     raise CatalogError("DNS health verification failed")
-            except Exception:
-                if previous is not None:
-                    self._atomic_write(self.path, previous, mode)
-                    try:
-                        self.reload()
-                    except Exception:
-                        pass
-                raise CatalogError("DNS revert failed; current configuration restored") from None
-            self.audit.append({"action": "revert", "result": "success", "sha256": hashlib.sha256(data).hexdigest()})
-            return {"reverted": True, "sha256": hashlib.sha256(data).hexdigest()}
+            except Exception as exc:
+                rollback_verified = self._restore_and_verify(previous, mode)
+                self.last_error = type(exc).__name__ if rollback_verified else "RollbackVerificationFailed"
+                self.audit.append({
+                    "action": "revert",
+                    "result": "rolled_back" if rollback_verified else "rollback_unverified",
+                    "failure": type(exc).__name__,
+                })
+                if rollback_verified:
+                    raise CatalogError("DNS revert failed; previous configuration restored and health verified") from None
+                raise CatalogError("DNS revert failed; previous file was restored but daemon rollback could not be verified") from None
+            self.last_error = None
+            self.last_success = self.last_sync
+            self.last_digest = hashlib.sha256(data).hexdigest()
+            self.audit.append({"action": "revert", "result": "success", "sha256": self.last_digest})
+            return {"reverted": True, "sha256": self.last_digest}
 
     def status(self) -> dict:
         return {
