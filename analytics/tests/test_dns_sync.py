@@ -1,4 +1,6 @@
 import urllib.error
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -12,7 +14,7 @@ def synchronizer(tmp_path, *, healthy=lambda: True, validate=lambda path: None, 
 
 
 def preview():
-    return {"apply_allowed": True, "content": "server:\n", "sha256": __import__("hashlib").sha256(b"server:\n").hexdigest()}
+    return {"apply_allowed": True, "catalog_version": "v1", "content": "server:\n", "sha256": __import__("hashlib").sha256(b"server:\n").hexdigest()}
 
 
 def test_external_mode_is_read_only(tmp_path):
@@ -124,7 +126,7 @@ def test_catalog_client_sends_bearer_etag_and_list_contract_and_reuses_304(monke
     first = client.fetch()
     second = client.fetch()
 
-    assert first.version == second.version == "1"
+    assert first.version == second.version == '"catalog-v1"'
     assert first.domains == second.domains == ("example.com",)
     assert first.addresses == second.addresses == ("192.0.2.44",)
     assert requests[0].get_header("Authorization") == "Bearer runtime-only"
@@ -177,3 +179,104 @@ def test_catalog_rejects_missing_etag(monkeypatch):
     monkeypatch.setattr("backend.dns_sync.urllib.request.urlopen", lambda *_a, **_k: Response())
     with pytest.raises(CatalogError, match="ETag"):
         client.fetch()
+
+
+def test_stale_preview_version_is_rejected_before_any_write(tmp_path):
+    engine = synchronizer(tmp_path)
+    with pytest.raises(CatalogError, match="preview is stale"):
+        engine.apply(preview(), expected_version="v2")
+    assert not (tmp_path / "unbound.conf").exists()
+
+
+def test_file_lock_serializes_distinct_synchronizer_instances(tmp_path):
+    guard = threading.Lock()
+    active = 0
+    maximum = 0
+
+    def validate(_path):
+        nonlocal active, maximum
+        with guard:
+            active += 1
+            maximum = max(maximum, active)
+        time.sleep(0.05)
+        with guard:
+            active -= 1
+
+    first = synchronizer(tmp_path, validate=validate)
+    second = synchronizer(tmp_path, validate=validate)
+    errors = []
+
+    def apply(engine):
+        try:
+            engine.apply(preview(), expected_version="v1")
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=apply, args=(engine,)) for engine in (first, second)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert errors == []
+    assert maximum == 1
+
+
+def test_apply_reports_unverified_runtime_when_rollback_reload_fails(tmp_path):
+    calls = []
+
+    def reload():
+        calls.append(len(calls) + 1)
+        if len(calls) <= 2:
+            raise RuntimeError("reload unavailable")
+
+    engine = synchronizer(tmp_path, reload=reload)
+    path = tmp_path / "unbound.conf"
+    path.write_text("old")
+    with pytest.raises(CatalogError, match="daemon rollback could not be verified"):
+        engine.apply(preview(), expected_version="v1")
+    assert path.read_text() == "old"
+    assert engine.status()["error"] == "RollbackVerificationFailed"
+    assert engine.audit[-1]["result"] == "rollback_unverified"
+
+
+def test_revert_failure_restores_absence_and_reports_unverified_runtime(tmp_path):
+    def fail_reload():
+        raise RuntimeError("reload failed")
+
+    engine = synchronizer(tmp_path, reload=fail_reload)
+    path = tmp_path / "unbound.conf"
+    backup = tmp_path / "backups" / "prior.conf.bak"
+    backup.parent.mkdir()
+    backup.write_text("server:\\n")
+    with pytest.raises(CatalogError, match="daemon rollback could not be verified"):
+        engine.revert(backup)
+    assert not path.exists()
+    assert engine.status()["error"] == "RollbackVerificationFailed"
+    assert engine.audit[-1]["result"] == "rollback_unverified"
+
+
+def test_revert_rejects_symlink_backup(tmp_path):
+    engine = synchronizer(tmp_path)
+    outside = tmp_path / "outside.bak"
+    outside.write_text("server:\\n")
+    link = tmp_path / "backups" / "linked.bak"
+    link.parent.mkdir()
+    link.symlink_to(outside)
+    with pytest.raises(CatalogError, match="Unknown backup"):
+        engine.revert(link)
+    assert not (tmp_path / "unbound.conf").exists()
+
+
+@pytest.mark.parametrize("url,token,timeout", [
+    ("https://user:pass@xcc.example/catalog", "runtime-only", 10),
+    ("https://xcc.example/catalog#token", "runtime-only", 10),
+    ("https://xcc.example:99999/catalog", "runtime-only", 10),
+    ("https://xcc.example/catalog", " token", 10),
+    ("https://xcc.example/catalog", "token\\nforged", 10),
+    ("https://xcc.example/catalog", "runtime-only", 0),
+    ("https://xcc.example/catalog", "runtime-only", 61),
+])
+def test_api_rejects_ambiguous_endpoint_or_invalid_runtime_credentials(url, token, timeout):
+    with pytest.raises(ValueError):
+        XccCatalogClient(url, token, timeout=timeout)
