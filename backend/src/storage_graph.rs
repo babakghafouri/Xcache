@@ -76,10 +76,8 @@ impl Walker<'_> {
             self.reasons.insert("dependency_cycle");
             return;
         }
-        let Some((identity_matches, dependencies_observed, physical_disk, dependencies)) = self
-            .nodes
-            .get(path)
-            .map(|node| {
+        let Some((identity_matches, dependencies_observed, physical_disk, dependencies)) =
+            self.nodes.get(path).map(|node| {
                 (
                     node.path == path,
                     node.dependencies_observed,
