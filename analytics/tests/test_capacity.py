@@ -41,7 +41,8 @@ def test_capacity_reports_verified_mount_and_inode_availability(monkeypatch, tmp
     assert result["read_only"] is True
     assert result["total_bytes"] == 100 * 4096
     assert result["used_bytes"] == 60 * 4096
-    assert result["free_bytes"] == 30 * 4096
+    assert result["free_bytes"] == 40 * 4096
+    assert result["available_bytes"] == 30 * 4096
     assert result["reserved_bytes"] == 10 * 4096
     assert result["total_inodes"] == 1000
     assert result["free_inodes"] == 400
