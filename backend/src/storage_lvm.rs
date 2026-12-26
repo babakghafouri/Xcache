@@ -125,7 +125,11 @@ fn parse_segment_device_paths(devices: &str) -> Option<Vec<String>> {
         }
         paths.push(path.to_string());
     }
-    if paths.is_empty() { None } else { Some(paths) }
+    if paths.is_empty() {
+        None
+    } else {
+        Some(paths)
+    }
 }
 
 /// Preserve raw segment rows and add a separately classified parsed-path view.
@@ -140,9 +144,14 @@ fn annotate_segment_rows(report: &mut LvmReport) {
             .and_then(Value::as_str)
             .and_then(parse_segment_device_paths);
         if let Some(object) = row.as_object_mut() {
-            object.insert("device_mapping_status".into(), Value::String(
-                if parsed.is_some() { "parsed".into() } else { "unknown".into() }
-            ));
+            object.insert(
+                "device_mapping_status".into(),
+                Value::String(if parsed.is_some() {
+                    "parsed".into()
+                } else {
+                    "unknown".into()
+                }),
+            );
             object.insert(
                 "device_paths".into(),
                 parsed.map_or(Value::Null, |paths| serde_json::json!(paths)),
@@ -223,13 +232,23 @@ mod tests {
     fn parses_multiple_segment_devices_and_strips_pe_offsets() {
         assert_eq!(
             parse_segment_device_paths("/dev/sdb(0), /dev/mapper/cache-pv(128)"),
-            Some(vec!["/dev/sdb".to_string(), "/dev/mapper/cache-pv".to_string()])
+            Some(vec![
+                "/dev/sdb".to_string(),
+                "/dev/mapper/cache-pv".to_string()
+            ])
         );
     }
 
     #[test]
     fn malformed_or_unresolved_segment_device_mapping_is_unknown() {
-        for input in ["", "[unknown]", "-", "/dev/sdb", "/dev/sdb(x)", "/dev/../sdb(0)"] {
+        for input in [
+            "",
+            "[unknown]",
+            "-",
+            "/dev/sdb",
+            "/dev/sdb(x)",
+            "/dev/../sdb(0)",
+        ] {
             assert_eq!(parse_segment_device_paths(input), None, "{input}");
         }
     }
