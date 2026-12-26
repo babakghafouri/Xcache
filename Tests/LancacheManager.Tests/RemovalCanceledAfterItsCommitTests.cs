@@ -1,5 +1,6 @@
 using LancacheManager.Core.Services;
 using LancacheManager.Infrastructure.Data;
+using LancacheManager.Infrastructure.Utilities;
 using LancacheManager.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -32,6 +33,30 @@ public sealed class RemovalCanceledAfterItsCommitTests
                 await using var run = await CacheScanDetectionPhaseTests.RepairRun.CreateAsync(("alpha", ["access.log"], false));
                 await CacheScanDetectionPhaseTests.SeedEvictedDownloadAsync(run.Database, "alpha", "/remove");
                 await CorruptionScanInvalidationTests.SeedScanAsync(run.Database.Options, candidateCount: 1);
+                // The shared demotion-test fixture has only a header and candidate rows.
+                // This case also exercises recovery, which rebuilds the persisted projection.
+                await using (var seed = new AppDbContext(run.Database.Options))
+                {
+                    var scan = await seed.CachedCorruptionScans.SingleAsync();
+                    seed.CachedCorruptionDetections.Add(new CachedCorruptionDetection
+                    {
+                        ScanId = scan.ScanId,
+                        ServiceName = "__scan_projection__",
+                        DatasourceName = "__aggregate__",
+                        CorruptedChunkCount = 0,
+                        CandidatesJson = System.Text.Json.JsonSerializer.Serialize(new
+                        {
+                            settings = new { threshold = scan.Threshold, lookbackDays = scan.LookbackDays },
+                            detectionCounts = new Dictionary<string, long>
+                            {
+                                [CorruptionDetectionMethod.RepeatedMiss.ToWireString()] = 0
+                            }
+                        }),
+                        RemovalAllowed = false,
+                        LastDetectedUtc = DateTime.UtcNow
+                    });
+                    await seed.SaveChangesAsync();
+                }
                 // The first step each removal reports after its commit, or the delete inside its transaction.
                 var cancelAt = !afterCommit
                     ? "signalr.evictionRemove.removingDownloads"
