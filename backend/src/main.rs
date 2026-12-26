@@ -188,7 +188,14 @@ fn resolve_swap_file_backing_paths(path: &str) -> Option<std::collections::BTree
     }
     let topology = Command::new("timeout")
         .args([
-            "5s", "lsblk", "--inverse", "--noheadings", "--paths", "--output", "PATH", &source,
+            "5s",
+            "lsblk",
+            "--inverse",
+            "--noheadings",
+            "--paths",
+            "--output",
+            "PATH",
+            &source,
         ])
         .output()
         .ok()
