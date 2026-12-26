@@ -22,13 +22,33 @@ pub enum Eligibility {
     Unknown { reasons: Vec<&'static str> },
 }
 
+
+/// Accept only a single alias name beneath /dev/disk/by-id.
+/// This validates the identity's form, not the symlink target; discovery must
+/// still resolve and revalidate the target against the live block topology.
+fn is_stable_device_id(value: &str) -> bool {
+    let Some(alias) = value.strip_prefix("/dev/disk/by-id/") else {
+        return false;
+    };
+    !alias.is_empty()
+        && alias != "."
+        && alias != ".."
+        && !alias.contains('/')
+        && !alias.chars().any(char::is_whitespace)
+        && !alias.chars().any(char::is_control)
+}
+
 impl DiskEvidence {
     /// Eligibility is not authorization to modify, format, or mount a device.
     pub fn eligibility(&self) -> Eligibility {
         let mut rejected = Vec::new();
         let mut unknown = Vec::new();
 
-        if !matches!(self.stable_device_id.as_deref(), Some(value) if !value.is_empty()) {
+        if !self
+            .stable_device_id
+            .as_deref()
+            .is_some_and(is_stable_device_id)
+        {
             unknown.push("stable_device_identity_unavailable");
         }
 
@@ -226,6 +246,32 @@ mod tests {
             evidence.eligibility(),
             Eligibility::Unknown { .. }
         ));
+    }
+
+    #[test]
+    fn unstable_or_malformed_device_paths_are_unknown() {
+        for value in [
+            "/dev/sdb",
+            "/dev/disk/by-id/",
+            "/dev/disk/by-id/../sdb",
+            "/dev/disk/by-id/nested/alias",
+            "/dev/disk/by-id/alias with spaces",
+        ] {
+            let mut evidence = clean();
+            evidence.stable_device_id = Some(value.into());
+            assert!(
+                matches!(evidence.eligibility(), Eligibility::Unknown { .. }),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn by_id_alias_name_is_required_for_preview_eligibility() {
+        let mut evidence = clean();
+        evidence.stable_device_id =
+            Some("/dev/disk/by-id/wwn-0x5000c500abcd1234".into());
+        assert_eq!(evidence.eligibility(), Eligibility::EligibleForPreview);
     }
 
     #[test]
