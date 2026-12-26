@@ -86,11 +86,11 @@ def test_api_requires_https_and_runtime_token():
 def test_api_rejects_bad_schema_without_domain_guessing():
     for payload in (
         "",
-        "XCC DNS list 2\\nname example.com\\nend\\n",
-        "XCC DNS list 1\\nname *.example.com\\nip 192.0.2.1\\nend\\n",
-        "XCC DNS list 1\\nname example.com\\nend\\n",
-        "XCC DNS list 1\\nname example.com\\nip 999.1.1.1\\nend\\n",
-        "XCC DNS list 1\\nip 192.0.2.1\\nname example.com\\nend\\ntrailing\\n",
+        "XCC DNS list 2\nname example.com\nend\n",
+        "XCC DNS list 1\nname *.example.com\nip 192.0.2.1\nend\n",
+        "XCC DNS list 1\nname example.com\nend\n",
+        "XCC DNS list 1\nname example.com\nip 999.1.1.1\nend\n",
+        "XCC DNS list 1\nip 192.0.2.1\nname example.com\nend\ntrailing\n",
     ):
         with pytest.raises(CatalogError):
             XccCatalogClient._validate_payload(payload)
@@ -111,7 +111,7 @@ def test_catalog_client_sends_bearer_etag_and_list_contract_and_reuses_304(monke
             return False
 
         def read(self, _limit):
-            return b"XCC DNS list 1\\nip 192.0.2.44\\nname Example.COM.\\nend\\n"
+            return b"XCC DNS list 1\nip 192.0.2.44\nname Example.COM.\nend\n"
 
     def respond(request, **_kwargs):
         requests.append(request)
@@ -172,7 +172,7 @@ def test_catalog_rejects_missing_etag(monkeypatch):
         def __enter__(self): return self
         def __exit__(self, *_): return False
         def read(self, _limit):
-            return b"XCC DNS list 1\\nip 192.0.2.44\\nname example.com\\nend\\n"
+            return b"XCC DNS list 1\nip 192.0.2.44\nname example.com\nend\n"
 
     monkeypatch.setattr("backend.dns_sync.urllib.request.urlopen", lambda *_a, **_k: Response())
     with pytest.raises(CatalogError, match="ETag"):
