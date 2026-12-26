@@ -9,17 +9,20 @@
 - Internal and external modes are explicit; external mode is read-only.
 - Authenticated HTTPS client requires a runtime bearer token and default TLS verification, uses ETag/304 caching, and rejects schema-invalid data.
 - Preview is side-effect-free and reports source overlap and catalog counts.
-- Apply/revert use a thread lock plus an OS file lock (cross-process), same-directory temporary files, fsync, atomic rename, backups, validation, reload and health callbacks. Failed apply restores the previous bytes and attempts to reload the restored configuration.
-- Listener state is deliberately reported as unknown unless a read-only procfs snapshot is available. The listener inspector does not bind or modify port 53.
-- A 60-second catalog poller now refreshes the authenticated catalog and keeps a last-good preview. It marks failed refreshes stale, retains the last valid preview, and never applies changes automatically.
-- The 131-domain XCC profile remains explicitly unavailable; the poller will include it only after an exact export is supplied and the caller marks its provenance verified.
+- Apply/revert use one process lock, same-directory temporary files, fsync, atomic rename, backups, validation, reload and health callbacks. Failed apply restores the previous bytes and attempts to reload the restored configuration.
+- Listener state is deliberately reported as unknown; the engine does not bind or modify port 53.
 
 ## Not yet implemented / not production-ready
 - Exact active-XCC profile export and its provenance.
-- Authenticated API routes and RBAC integration for status, preview, apply, revert, and persistent audit.
-- Runtime wiring of the poller with deployment-provided secret/configuration.
-- Safe, platform-specific port-conflict integration and cache-target TCP 80/443 checks.
-- UDP/TCP DNS query integration tests in isolated network namespaces.
+- Cross-process locking and periodic 60-second scheduler.
+- A concrete authenticated XCC API contract/route and RBAC integration.
+- Safe, platform-specific listener inspection (IPv4/IPv6, UDP/TCP), target TCP 80/443 and DNS query integration tests.
 - Persistent audit history and restart-safe rollback metadata.
-- Operator dashboard and end-to-end DNS tests.
+- Operator dashboard and end-to-end DNS tests in isolated network namespaces.
 - Production host validation remains an operator-owned task; no host was accessed or changed.
+
+## XCC API wire contract
+- The historical XCC DNS endpoint uses the versioned text response `XCC DNS list 1`, followed by validated `ip` and `name` records and a terminal `end` line.
+- Requests ask for `format=list&addresses=members`, send a runtime Bearer token over HTTPS with normal certificate verification, and use the response ETag for conditional retrieval.
+- Returned XCC addresses are retained as source metadata only; they are not promoted to the configurable cache target.
+- Invalid, incomplete, oversized, unversioned, unauthorized, or ETag-less responses fail closed. No response content is executed.
