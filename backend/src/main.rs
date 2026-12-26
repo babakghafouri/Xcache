@@ -1,6 +1,7 @@
 pub mod storage_graph;
 pub mod storage_lvm;
 pub mod storage_policy;
+pub mod storage_sysfs;
 
 use axum::{
     extract::State,
