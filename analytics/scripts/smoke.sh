@@ -59,7 +59,7 @@ api 'resources' | python -c 'import json,sys; x=json.load(sys.stdin); c=x["curre
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/storage-io")" = 401 ]
 api 'storage-io' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["available"] and x["devices"] and x["device"] and len(x["points"])>=2; c=x["current"]; assert all(c[k]>=0 for k in ("read_bps","write_bps","read_iops","write_iops"))'
 api 'storage-io?device=xc-not-present' | python -c 'import json,sys; x=json.load(sys.stdin); assert not x["available"] and x["current"] is None and x["device"]=="xc-not-present"'
-api 'cache-capacity' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["available"] and x["scope"]=="cache_filesystem" and x["used_bytes"]+x["free_bytes"]+x["reserved_bytes"]==x["total_bytes"]>0 and x["device"]'
+api 'cache-capacity' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["available"] and x["scope"]=="cache_filesystem" and x["used_bytes"]+x["available_bytes"]+x["reserved_bytes"]==x["total_bytes"]>0 and x["free_bytes"]>=x["available_bytes"] and x["device"]'
 api 'storage-capacity' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["available"] and x["scope"]=="clickhouse_data_filesystem" and x["used_bytes"]+x["free_bytes"]==x["total_bytes"]>0'
 api 'users?period=15m&group=subnet' | python -c 'import json,sys; assert json.load(sys.stdin)["items"][0]["user_key"]=="192.0.2.0/24"'
 api 'services?period=15m' | python -c 'import json,sys; assert json.load(sys.stdin)[0]["service"]=="Steam"'
