@@ -1,5 +1,6 @@
 using LancacheManager.Core.Services;
 using LancacheManager.Infrastructure.Data;
+using LancacheManager.Infrastructure.Utilities;
 using LancacheManager.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -9,7 +10,8 @@ namespace LancacheManager.Tests;
 /// A removal whose delete transaction has committed has removed its downloads, log entries and prefill rows, so a
 /// Cancel that lands after that commit is too late: the removal is reported done, and an eviction removal also
 /// demotes the current corruption scan, whose evidence it just changed. A Cancel that lands before the commit
-/// rolls the delete back and the removal ends canceled. The rule is checked on every removal that deletes rows in
+/// rolls the delete back and the removal ends canceled; if the log purge already started, its independent repair
+/// then rolls the log step forward. The rule is checked on every removal that deletes rows in
 /// a transaction and then runs a tail: the bulk and the scoped eviction removal (the Cancel sent when the removal
 /// reports its first step after its commit, or its delete step inside the transaction), and the game and service
 /// removals the controllers start through the runner, whose work returns its report only after its last
@@ -31,6 +33,30 @@ public sealed class RemovalCanceledAfterItsCommitTests
                 await using var run = await CacheScanDetectionPhaseTests.RepairRun.CreateAsync(("alpha", ["access.log"], false));
                 await CacheScanDetectionPhaseTests.SeedEvictedDownloadAsync(run.Database, "alpha", "/remove");
                 await CorruptionScanInvalidationTests.SeedScanAsync(run.Database.Options, candidateCount: 1);
+                // The shared demotion-test fixture has only a header and candidate rows.
+                // This case also exercises recovery, which rebuilds the persisted projection.
+                await using (var seed = new AppDbContext(run.Database.Options))
+                {
+                    var scan = await seed.CachedCorruptionScans.SingleAsync();
+                    seed.CachedCorruptionDetections.Add(new CachedCorruptionDetection
+                    {
+                        ScanId = scan.ScanId,
+                        ServiceName = "__scan_projection__",
+                        DatasourceName = "__aggregate__",
+                        CorruptedChunkCount = 0,
+                        CandidatesJson = System.Text.Json.JsonSerializer.Serialize(new
+                        {
+                            settings = new { threshold = scan.Threshold, lookbackDays = scan.LookbackDays },
+                            detectionCounts = new Dictionary<string, long>
+                            {
+                                [CorruptionDetectionMethod.RepeatedMiss.ToWireString()] = 0
+                            }
+                        }),
+                        RemovalAllowed = false,
+                        LastDetectedUtc = DateTime.UtcNow
+                    });
+                    await seed.SaveChangesAsync();
+                }
                 // The first step each removal reports after its commit, or the delete inside its transaction.
                 var cancelAt = !afterCommit
                     ? "signalr.evictionRemove.removingDownloads"
@@ -45,28 +71,56 @@ public sealed class RemovalCanceledAfterItsCommitTests
                     }
                 };
 
-                var removalId = bulk
-                    ? await run.Scan.StartBulkEvictionRemovalAsync(CancellationToken.None)
-                    : await run.Scan.StartScopedEvictionRemovalAsync(
-                        EvictionScope.Service, "steam", null, null, CancellationToken.None);
-                var ended = (await CacheScanDetectionPhaseTests.WaitForTerminalAsync(run.Tracker, removalId)).Status;
-
-                await using var check = new AppDbContext(run.Database.Options);
-                var deleted = !await check.Downloads.AnyAsync(download => download.IsEvicted);
-                var currentScans = await check.CachedCorruptionScans.CountAsync(scan => scan.IsCurrent);
-                if (afterCommit)
+                // The log step had already started, so a canceled run's recovery is required
+                // to redo the purge and finish deleting its rows. Hold that second purge before
+                // its database transaction, so the rollback assertions describe the canceled
+                // run rather than racing the independent repair.
+                var resumeRepair = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                if (!afterCommit)
                 {
-                    Assert.True(deleted, $"{removal}: the delete did not commit before the Cancel, so this case proves nothing");
-                    if (ended != OperationStatus.Completed || currentScans != 0)
+                    run.Rust.OnRun = (index, _) => index == 2 ? resumeRepair.Task : Task.CompletedTask;
+                }
+
+                Guid removalId;
+                try
+                {
+                    removalId = bulk
+                        ? await run.Scan.StartBulkEvictionRemovalAsync(CancellationToken.None)
+                        : await run.Scan.StartScopedEvictionRemovalAsync(
+                            EvictionScope.Service, "steam", null, null, CancellationToken.None);
+                    var ended = (await CacheScanDetectionPhaseTests.WaitForTerminalAsync(run.Tracker, removalId)).Status;
+
+                    await using var check = new AppDbContext(run.Database.Options);
+                    var deleted = !await check.Downloads.AnyAsync(download => download.IsEvicted);
+                    var currentScans = await check.CachedCorruptionScans.CountAsync(scan => scan.IsCurrent);
+                    if (afterCommit)
                     {
-                        wrong.Add($"{removal}, canceled after its commit: its evicted downloads are gone, yet it ended "
-                            + $"{ended} with {currentScans} corruption scan(s) still current");
+                        Assert.True(deleted, $"{removal}: the delete did not commit before the Cancel, so this case proves nothing");
+                        if (ended != OperationStatus.Completed || currentScans != 0)
+                        {
+                            wrong.Add($"{removal}, canceled after its commit: its evicted downloads are gone, yet it ended "
+                                + $"{ended} with {currentScans} corruption scan(s) still current");
+                        }
+                    }
+                    else if (ended != OperationStatus.Canceled || deleted || currentScans != 1)
+                    {
+                        wrong.Add($"{removal}, canceled before its commit: it ended {ended}, its evicted downloads "
+                            + $"{(deleted ? "are gone" : "are kept")}, {currentScans} corruption scan(s) current");
                     }
                 }
-                else if (ended != OperationStatus.Canceled || deleted || currentScans != 1)
+                finally
                 {
-                    wrong.Add($"{removal}, canceled before its commit: it ended {ended}, its evicted downloads "
-                        + $"{(deleted ? "are gone" : "are kept")}, {currentScans} corruption scan(s) current");
+                    resumeRepair.TrySetResult();
+                }
+
+                if (!afterCommit)
+                {
+                    var repaired = await run.WaitForCompletedRepairAsync(removalId);
+                    Assert.Equal(OperationStatus.Canceled, repaired.Outcome);
+                    Assert.True(run.Rust.Runs.Count >= 2, $"{removal}: the repair did not redo the started log step");
+                    await using var check = new AppDbContext(run.Database.Options);
+                    Assert.False(await check.Downloads.AnyAsync(download => download.IsEvicted));
+                    Assert.False(await check.LogEntries.AnyAsync());
                 }
                 members++;
             }
