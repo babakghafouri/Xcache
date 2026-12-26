@@ -1,3 +1,4 @@
+pub mod storage_graph;
 pub mod storage_lvm;
 pub mod storage_policy;
 
