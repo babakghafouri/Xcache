@@ -34,7 +34,11 @@ impl Resolution {
     }
 
     pub fn status(&self) -> &'static str {
-        if self.is_complete() { "resolved" } else { "unknown" }
+        if self.is_complete() {
+            "resolved"
+        } else {
+            "unknown"
+        }
     }
 }
 
@@ -45,7 +49,9 @@ fn valid_device_path(path: &str) -> bool {
     let mut parts = path.split('/');
     parts.next() == Some("")
         && parts.next() == Some("dev")
-        && parts.next().is_some_and(|part| !part.is_empty() && part != "." && part != "..")
+        && parts
+            .next()
+            .is_some_and(|part| !part.is_empty() && part != "." && part != "..")
         && parts.all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
@@ -221,10 +227,7 @@ mod tests {
 
     #[test]
     fn duplicate_paths_are_rejected() {
-        let graph = vec![
-            node("/dev/sdb", true, &[]),
-            node("/dev/sdb", true, &[]),
-        ];
+        let graph = vec![node("/dev/sdb", true, &[]), node("/dev/sdb", true, &[])];
         let result = resolve_physical_disks("/dev/sdb", &graph);
         assert_eq!(result.status(), "unknown");
         assert!(result.reasons.contains(&"duplicate_device_identity"));
