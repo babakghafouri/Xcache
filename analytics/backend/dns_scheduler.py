@@ -51,10 +51,8 @@ class DnsCatalogPoller:
                 # The authenticated catalog is the live XCC enabled-domain
                 # source. Merge it with the independently verified profile
                 # export when available; never substitute a historical list.
-                xcc = set(remote.domains)
-                if self.xcc_profile_available:
-                    xcc.update(self.xcc_domains())
-                xcc = sorted(xcc)
+                profile_domains = set(self.xcc_domains()) if self.xcc_profile_available else set()
+                xcc = sorted(set(remote.domains) | profile_domains)
                 custom = self.custom_domains()
                 preview = self.synchronizer.preview(
                     self.default_catalog,
@@ -63,7 +61,9 @@ class DnsCatalogPoller:
                     catalog_version=remote.version,
                 )
                 preview["xcc_profile_state"] = "available" if self.xcc_profile_available else "unavailable"
-                preview["xcc_domain_count"] = len(set(xcc)) if self.xcc_profile_available else None
+                # This metric is specifically the verified profile export; live
+                # API domains remain separately visible as remote_domain_count.
+                preview["xcc_domain_count"] = len(profile_domains) if self.xcc_profile_available else None
                 preview["custom_domain_count"] = len(set(custom))
                 preview["remote_domain_count"] = len(remote.domains)
                 self.preview = preview
