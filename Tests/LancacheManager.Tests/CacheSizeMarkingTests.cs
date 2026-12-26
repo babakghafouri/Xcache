@@ -255,6 +255,21 @@ public sealed class CacheSizeMarkingTests
                 Type = OperationType.EvictionRemoval,
                 Name = "Eviction removal",
                 StartedAt = DateTime.UtcNow,
+                // Eviction removal prepares each datasource before authorizing its native work,
+                // just as CacheReconciliationService does for bulk and entity removals.
+                Sources = harness.Datasources.GetDatasources()
+                    .Select(source => new OperationRepairSource
+                    {
+                        Datasource = source.Name,
+                        LogRoot = source.LogPath,
+                        CacheRoot = source.CachePath,
+                        KeyScheme = harness.Capabilities.GetKeySchemeWireValue(source),
+                        ResetLogPositions = true,
+                        RefreshDownloads = true,
+                        RefreshDetection = true,
+                        InvalidateCorruption = true
+                    })
+                    .ToList(),
                 EvictionRemoval = new EvictionRemovalRepair
                 {
                     Selection = new EvictionRemovalMetadata(),
