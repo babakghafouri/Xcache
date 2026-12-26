@@ -22,7 +22,6 @@ pub enum Eligibility {
     Unknown { reasons: Vec<&'static str> },
 }
 
-
 /// Accept only a single alias name beneath /dev/disk/by-id.
 /// This validates the identity's form, not the symlink target; discovery must
 /// still resolve and revalidate the target against the live block topology.
@@ -269,8 +268,7 @@ mod tests {
     #[test]
     fn by_id_alias_name_is_required_for_preview_eligibility() {
         let mut evidence = clean();
-        evidence.stable_device_id =
-            Some("/dev/disk/by-id/wwn-0x5000c500abcd1234".into());
+        evidence.stable_device_id = Some("/dev/disk/by-id/wwn-0x5000c500abcd1234".into());
         assert_eq!(evidence.eligibility(), Eligibility::EligibleForPreview);
     }
 
