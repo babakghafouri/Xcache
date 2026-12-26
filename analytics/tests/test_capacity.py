@@ -94,3 +94,32 @@ def test_invalid_inode_counters_are_unavailable(monkeypatch, tmp_path):
     counters.f_files, counters.f_ffree, counters.f_favail = 100, 20, 21
     result = cache_capacity(tmp_path, True, str(info))
     assert result["available"] is False
+
+def test_permission_denied_statvfs_is_unavailable(monkeypatch, tmp_path):
+    import backend.capacity as capacity
+
+    _, info = install_probe(monkeypatch, tmp_path)
+
+    def denied(_path):
+        raise PermissionError("permission denied")
+
+    monkeypatch.setattr(capacity.os, "statvfs", denied)
+    result = cache_capacity(tmp_path, True, str(info))
+    assert result["available"] is False
+    assert result["scope"] == "cache_filesystem"
+    assert "total_bytes" not in result
+    assert result["error"] == "Cache filesystem capacity or mount identity unavailable"
+
+
+def test_permission_denied_mountinfo_is_unavailable(monkeypatch, tmp_path):
+    import builtins
+
+    def denied_open(*_args, **_kwargs):
+        raise PermissionError("permission denied")
+
+    monkeypatch.setattr(builtins, "open", denied_open)
+    result = cache_capacity(tmp_path, True, str(tmp_path / "mountinfo"))
+    assert result["available"] is False
+    assert result["scope"] == "cache_filesystem"
+    assert "total_bytes" not in result
+    assert result["error"] == "Cache filesystem capacity or mount identity unavailable"
