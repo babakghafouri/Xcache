@@ -46,6 +46,9 @@ def test_refresh_is_preview_only_and_keeps_unknown_xcc_profile_unavailable():
     assert state["xcc_profile_state"] == "unavailable"
     assert state["counts"]["xcc_domains"] is None
     assert state["preview_available"] is True
+    # The live authenticated XCC domains must participate in the preview,
+    # not merely appear as a diagnostic count.
+    assert state["counts"]["zones"] == 2
     assert state["apply_is_automatic"] is False
 
 

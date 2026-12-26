@@ -48,9 +48,13 @@ class DnsCatalogPoller:
             self.last_sync = datetime.now(timezone.utc).isoformat()
             try:
                 remote = await asyncio.to_thread(self.client.fetch)
-                # A profile is included only when its exact export has been
-                # independently recovered and marked available by the caller.
-                xcc = self.xcc_domains() if self.xcc_profile_available else []
+                # The authenticated catalog is the live XCC enabled-domain
+                # source. Merge it with the independently verified profile
+                # export when available; never substitute a historical list.
+                xcc = set(remote.domains)
+                if self.xcc_profile_available:
+                    xcc.update(self.xcc_domains())
+                xcc = sorted(xcc)
                 custom = self.custom_domains()
                 preview = self.synchronizer.preview(
                     self.default_catalog,
