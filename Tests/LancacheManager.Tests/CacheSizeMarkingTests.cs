@@ -33,7 +33,10 @@ public sealed class CacheSizeMarkingTests
     public async Task ARemovalStartMarksTheFigureAndChangesTheGenerationBeforeItsEventAsync(OperationType type)
     {
         var root = CanceledClearCacheScanTests.NewRoot("start-mark-" + type);
-        await using var harness = await OperationRepairTests.DispatchHarness.CreateAsync(root, unmappedDatasource: true);
+        // Eviction removal prepares every datasource and refuses unknown key schemes.
+        // This test exercises an admitted removal's start, not admission of an unmapped source.
+        await using var harness = await OperationRepairTests.DispatchHarness.CreateAsync(
+            root, unmappedDatasource: type != OperationType.EvictionRemoval);
         var sent = MarkReadingNotifications.ReadBy(Management(harness), harness.CachedScanFile);
         if (await CanceledClearCacheScanTests.SaveCurrentScanAsync(harness) is { } notProving)
         {
