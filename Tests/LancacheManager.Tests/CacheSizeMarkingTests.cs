@@ -43,7 +43,8 @@ public sealed class CacheSizeMarkingTests
 
         await harness.Owner.PrepareRepairAsync(NewRepair(harness, root, type), CancellationToken.None);
         await harness.Owner.StartWorkAsync(
-            Assert.Single(harness.Owner.GetPendingRepairs()).Id, "alpha", CancellationToken.None);
+            Assert.Single(harness.Owner.GetPendingRepairs()).Id,
+            type == OperationType.EvictionRemoval ? null : "alpha", CancellationToken.None);
 
         Assert.True(ReadMarked(harness.CachedScanFile), $"a {type} start left the Cache Size figure unmarked");
         Assert.NotEqual(generation, harness.State.GetCacheGeneration());
