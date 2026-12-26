@@ -125,8 +125,19 @@ fn probe_disk_signature(path: &str) -> Option<bool> {
     signature_evidence_from_blkid_status(output.status.code())
 }
 
-/// Parse active swap block-device paths from /proc/swaps. Swap files are
-/// intentionally omitted: their backing filesystem is evaluated through mounts.
+/// Decode the octal escapes used by procfs for swap filenames.
+fn decode_proc_path(path: &str) -> Option<String> {
+    let decoded = path
+        .replace("\\040", " ")
+        .replace("\\011", "\t")
+        .replace("\\134", "\\");
+    if !decoded.starts_with('/') || decoded.contains('\n') || decoded.contains('\0') {
+        return None;
+    }
+    Some(decoded)
+}
+
+/// Parse active swap block-device paths from /proc/swaps.
 fn parse_swap_device_paths(contents: &str) -> std::collections::BTreeSet<String> {
     contents
         .lines()
@@ -142,11 +153,69 @@ fn parse_swap_device_paths(contents: &str) -> std::collections::BTreeSet<String>
         .collect()
 }
 
-/// Read swap state independently of lsblk. A read failure remains unknown.
-fn active_swap_device_paths() -> Option<std::collections::BTreeSet<String>> {
-    fs::read_to_string("/proc/swaps")
+/// Parse active swap-file paths separately; they must be traced to the
+/// backing filesystem before any disk can be considered free of swap use.
+fn parse_swap_file_paths(contents: &str) -> Option<Vec<String>> {
+    let mut files = Vec::new();
+    for line in contents.lines().skip(1) {
+        let mut fields = line.split_whitespace();
+        let filename = fields.next()?;
+        let kind = fields.next()?;
+        match kind {
+            "partition" => {}
+            "file" => files.push(decode_proc_path(filename)?),
+            _ => return None,
+        }
+    }
+    Some(files)
+}
+
+/// Resolve a swap file through findmnt and lsblk's inverse topology. If the
+/// filesystem source cannot be proven as a block-device chain, discovery is
+/// unknown and admission remains blocked.
+fn resolve_swap_file_backing_paths(path: &str) -> Option<std::collections::BTreeSet<String>> {
+    if !path.starts_with('/') || path.contains('\n') || path.contains('\0') {
+        return None;
+    }
+    let source = Command::new("timeout")
+        .args(["5s", "findmnt", "-n", "-o", "SOURCE", "--target", path])
+        .output()
         .ok()
-        .map(|contents| parse_swap_device_paths(&contents))
+        .filter(|output| output.status.success())?;
+    let source = String::from_utf8_lossy(&source.stdout).trim().to_string();
+    if !source.starts_with("/dev/") || source.contains('[') || source.contains(']') {
+        return None;
+    }
+    let topology = Command::new("timeout")
+        .args([
+            "5s", "lsblk", "--inverse", "--noheadings", "--paths", "--output", "PATH", &source,
+        ])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    let paths = String::from_utf8_lossy(&topology.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("/dev/"))
+        .map(str::to_string)
+        .collect::<std::collections::BTreeSet<_>>();
+    if paths.is_empty() || !paths.contains(&source) {
+        None
+    } else {
+        Some(paths)
+    }
+}
+
+/// Read swap state independently of lsblk. Any unresolvable active swap file
+/// makes the complete probe unknown rather than silently clearing swap hazards.
+fn active_swap_device_paths() -> Option<std::collections::BTreeSet<String>> {
+    let contents = fs::read_to_string("/proc/swaps").ok()?;
+    let mut paths = parse_swap_device_paths(&contents);
+    for swap_file in parse_swap_file_paths(&contents)? {
+        let backing = resolve_swap_file_backing_paths(&swap_file)?;
+        paths.extend(backing);
+    }
+    Some(paths)
 }
 
 /// Convert one lsblk JSON node into conservative policy evidence.
@@ -717,11 +786,27 @@ mod tests {
     }
 
     #[test]
-    fn proc_swaps_parser_records_block_devices_but_not_swap_files() {
-        let contents = "Filename Type Size Used Priority\n/dev/sdb1 partition 1048572 0 -2\n/swapfile file 1048572 0 -3\n";
-        let paths = parse_swap_device_paths(contents);
-        assert!(paths.contains("/dev/sdb1"));
-        assert!(!paths.contains("/swapfile"));
+    fn proc_swaps_parser_separates_block_devices_and_swap_files() {
+        let contents = "Filename Type Size Used Priority\n/dev/sdb1 partition 1048572 0 -2\n/swapfile file 1048572 0 -3\n/swap\\040with\\040spaces file 1048572 0 -4\n";
+        let devices = parse_swap_device_paths(contents);
+        let files = parse_swap_file_paths(contents).expect("valid proc swaps output");
+        assert!(devices.contains("/dev/sdb1"));
+        assert!(!devices.contains("/swapfile"));
+        assert_eq!(files, vec!["/swapfile", "/swap with spaces"]);
+    }
+
+    #[test]
+    fn malformed_swap_file_paths_make_the_probe_unknown() {
+        let contents = "Filename Type Size Used Priority\nrelative-swapfile file 1048572 0 -3\n";
+        assert_eq!(parse_swap_file_paths(contents), None);
+        let unknown_kind = "Filename Type Size Used Priority\n/swapfile unknown 1048572 0 -3\n";
+        assert_eq!(parse_swap_file_paths(unknown_kind), None);
+    }
+
+    #[test]
+    fn swap_file_backing_resolution_rejects_non_block_and_unresolved_sources() {
+        assert!(resolve_swap_file_backing_paths("relative/swapfile").is_none());
+        assert!(resolve_swap_file_backing_paths("/swapfile\nother").is_none());
     }
 
     #[test]
