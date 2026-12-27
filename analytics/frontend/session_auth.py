@@ -60,7 +60,7 @@ def matching_origin(origin: str, host: str, *, secure_required: bool = True):
         p = urlsplit(origin)
     except ValueError:
         return None
-    if not origin or p.path or p.query or p.fragment or p.username or p.password:
+    if not origin or origin != f"{p.scheme}://{p.netloc}" or p.path or p.query or p.fragment or p.username or p.password:
         return None
     actual = endpoint(p.netloc, p.scheme)
     expected = endpoint(host, p.scheme)

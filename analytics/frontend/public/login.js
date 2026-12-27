@@ -7,6 +7,11 @@ const error=document.getElementById('loginError');
 const submit=document.getElementById('submitBtn');
 const buttonText=document.getElementById('buttonText');
 
+// A direct login URL in a new tab need not demand credentials again.
+fetch('/auth/session',{cache:'no-store',credentials:'same-origin'}).then(response=>{
+  if(response.status===204)location.replace('/');
+}).catch(()=>{});
+
 reveal.addEventListener('click',()=>{
   const visible=password.type==='password';
   password.type=visible?'text':'password';
