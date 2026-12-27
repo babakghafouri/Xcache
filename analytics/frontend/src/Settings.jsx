@@ -83,7 +83,7 @@ export function Settings({onNavigate}){
           <p className="dash-note">History is retained for 180 days. Only state changes and severity changes are recorded; resolved alerts remain available for review.</p>
         </div>
       </section>
-      <section className="md-card" style={{marginTop:16}}><header className="md-card-header"><h3 className="card-title">Appliance operations</h3></header><div className="md-card-body"><p className="dash-note">Manage host status, service restart and configuration backup in the opt-in operations panel.</p><button type="button" onClick={()=>onNavigate('operations')}>Open Appliance operations</button></div></section>
+      <section className="md-card" style={{marginTop:16}}><header className="md-card-header"><h3 className="card-title">XCache Maintenance</h3></header><div className="md-card-body"><p className="dash-note">Manage host status, service restart and configuration backup in the opt-in operations panel.</p><button type="button" onClick={()=>onNavigate('operations')}>Open XCache Maintenance</button></div></section>
     </div>
   </section>;
 }

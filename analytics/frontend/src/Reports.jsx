@@ -36,7 +36,7 @@ export function Reports({refresh=0}) {
         <div>
           <span className="xcc-eyebrow">XCACHE / OPERATIONS REPORT</span>
           <h1>Network cache performance</h1>
-          <p>Rolling 30-day summary based on recorded LANCache HTTP access logs.</p>
+          <p>Rolling 30-day summary based on recorded XCache HTTP access logs.</p>
         </div>
         <div className="report-window">
           <small>REPORT WINDOW</small>
@@ -97,7 +97,7 @@ export function Reports({refresh=0}) {
         <h3>How to read this report</h3>
         <p>“Served from cache” is the response-byte total explicitly marked HIT in the access log. It is a useful measure of cache delivery, not a monetary saving calculation. No transit price or cost per GB is assumed.</p>
         <p>MISS+ groups MISS, BYPASS and EXPIRED responses. The report covers completed HTTP requests recorded by this collector; HTTPS passthrough, unlogged traffic, in-progress downloads and traffic outside the configured log source are not included.</p>
-        <p>Times are shown in the browser's local timezone. The source data is stored in UTC. This report is generated from the selected XCache analytics database and does not change cache files, DNS, routers or LANCache settings.</p>
+        <p>Times are shown in the browser's local timezone. The source data is stored in UTC. This report is generated from the selected XCache analytics database and does not change cache files, DNS, routers or XCache settings.</p>
       </section>
       <footer className="report-footer">
         <span>XCache Analytics</span>

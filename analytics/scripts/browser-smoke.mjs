@@ -71,10 +71,10 @@ try {
  const asnCard=page.locator('[data-card="asn"]');
  await asnCard.getByText('No known ASN in the selected range.',{exact:false}).waitFor();
  const geoTestRoute=route=>route.fulfill({json:[
-  {country:'Unknown',region:'Unknown',city:'Unknown',asn:0,isp:'Unknown',total_bytes:90},
-  {country:'IR',region:'test-region',city:'test-city',asn:64512,isp:'Test ASN organisation',total_bytes:1000},
-  {country:'IR',region:'test-region',city:'another-city',asn:64512,isp:'Test ASN organisation',total_bytes:500},
-  {country:'IR',region:'test-region',city:'test-city',asn:64513,isp:'Another test organisation',total_bytes:80},
+  {country:'Unknown',region:'Unknown',city:'Unknown',asn:0,isp:'Unknown',total_bytes:90,hit_bytes:10,miss_bytes:80,other_bytes:0,requests:1},
+  {country:'IR',region:'test-region',city:'test-city',asn:64512,isp:'Test ASN organisation',total_bytes:1000,hit_bytes:800,miss_bytes:200,other_bytes:0,requests:10},
+  {country:'IR',region:'test-region',city:'another-city',asn:64512,isp:'Test ASN organisation',total_bytes:500,hit_bytes:100,miss_bytes:300,other_bytes:100,requests:4},
+  {country:'IR',region:'test-region',city:'test-city',asn:64513,isp:'Another test organisation',total_bytes:80,hit_bytes:50,miss_bytes:30,other_bytes:0,requests:1},
  ]});
  await page.route(/\/api\/geography(?:\?|$)/,geoTestRoute);
  await page.getByRole('button',{name:'Refresh',exact:true}).click();
@@ -158,15 +158,45 @@ try {
  await page.getByRole('heading',{name:'Gaming CDN inventory',exact:true}).waitFor();
  await page.getByText('cache.steamcontent.com',{exact:true}).waitFor();
  await page.getByText('Observed from XCache access logs',{exact:true}).waitFor();
- await go('Appliance operations');
- await page.getByRole('heading',{name:'Appliance operations',exact:true}).waitFor();
+ await page.route(/\/api\/geography(?:\?|$)/,geoTestRoute);
+ await go('ASN Usage');
+ const asnUsage=page.locator('.asn-usage');
+ await asnUsage.getByRole('heading',{name:'ASN Usage',exact:true}).waitFor();
+ await asnUsage.locator('.au-ring').waitFor();
+ const asnTile=asnUsage.locator('.au-tile').filter({hasText:'AS64512'});
+ await asnTile.waitFor();
+ assert.equal(await asnTile.count(),1);
+ assert.match(await asnTile.textContent(),/Test ASN organisation/);
+ assert.match(await asnTile.textContent(),/1.5 KB/);
+ assert.match(await asnTile.textContent(),/HIT 900 B/);
+ assert.match(await asnTile.textContent(),/MISS\+ 500 B/);
+ await asnUsage.getByRole('button',{name:'Known ASN',exact:true}).click();
+ assert.equal(await asnUsage.locator('.au-tile').filter({hasText:'Unknown ASN'}).count(),0);
+ await asnUsage.getByRole('button',{name:'Unknown',exact:true}).click();
+ await asnUsage.locator('.au-tile').filter({hasText:'Unknown ASN'}).waitFor();
+ assert.equal(await asnUsage.locator('.au-tile').count(),1);
+ await asnUsage.getByRole('button',{name:'All',exact:true}).click();
+ await asnUsage.getByRole('searchbox',{name:'Search ASN or provider'}).fill('64512');
+ assert.equal(await asnUsage.locator('.au-tile').count(),1);
+ await asnTile.click();
+ await page.locator('dialog[open]').getByText('Test ASN organisation',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Close ASN details'}).click();
+ await asnUsage.getByRole('searchbox',{name:'Search ASN or provider'}).fill('');
+ await shot('asn-usage-light');
+ await page.getByRole('button',{name:'Toggle theme'}).click();await shot('asn-usage-dark');
+ await page.getByRole('button',{name:'Toggle theme'}).click();
+ await page.setViewportSize({width:390,height:844});await fits();await shot('asn-usage-mobile');
+ await page.setViewportSize({width:2048,height:900});
+ await page.unroute(/\/api\/geography(?:\?|$)/,geoTestRoute);
+ await go('XCache Maintenance');
+ await page.getByRole('heading',{name:'XCache Maintenance',exact:true}).waitFor();
  await page.getByText('Host operations unavailable (disabled, reconnecting or host agent offline).',{exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Reboot server'}).count(),0);
  // Test the enabled controls with a fake agent response, never execute a host command.
  const opsJobs=[],opsPosts=[];
  const fakeNonce='a'.repeat(64),fakeBackupId='b'.repeat(32);
  await page.route(/\/api\/appliance\/status(?:\?|$)/,route=>route.fulfill({json:{
-   available:true,units:{'xcache-lancache.service':'active'},containers:{lancache:'running'},
+   available:true,units:{'xcache-lancache.service':'active','xcache-analytics.service':'activating','xcache-autotune.service':'unknown'},containers:{lancache:'running','lancache-analytics-collector-1':'running','lancache-analytics-backend-1':'failed','lancache-analytics-frontend-1':'exited','lancache-analytics-clickhouse-1':'missing'},
    jobs:opsJobs,restart_targets:['lancache','collector','backend','frontend','clickhouse','analytics'],
    backup_ids:opsJobs.some(j=>j.action==='backup')?[fakeBackupId]:[],
  }}));
@@ -184,18 +214,31 @@ try {
    opsJobs.push(job);
    return route.fulfill({status:202,json:job});
  });
- await page.getByRole('button',{name:'Restart service'}).waitFor();
- await page.getByLabel('Service to restart').selectOption('collector');
+ const maintenance=page.locator('.appliance-operations');
+ const restartCollector=page.getByRole('button',{name:'Restart Collector',exact:true});
+ await restartCollector.waitFor();
+ assert.match(await maintenance.locator('[data-component="lancache"]').getAttribute('class'),/ops-tone-running/);
+ assert.match(await maintenance.locator('[data-component="xcache-lancache.service"]').getAttribute('class'),/ops-tone-active/);
+ assert.match(await maintenance.locator('[data-component="lancache-analytics-backend-1"]').getAttribute('class'),/ops-tone-danger/);
+ assert.match(await maintenance.locator('[data-component="xcache-analytics.service"]').getAttribute('class'),/ops-tone-transition/);
+ assert.match(await maintenance.locator('[data-component="lancache-analytics-clickhouse-1"]').getAttribute('class'),/ops-tone-neutral/);
+ assert.match(await maintenance.locator('[data-component="lancache-analytics-frontend-1"] .ops-state').textContent(),/Stopped \(exited\)/);
+ assert.equal(await maintenance.getByText(/LANCache/i).count(),0);
+ await shot('maintenance-light');
+ await page.getByRole('button',{name:'Toggle theme'}).click();await shot('maintenance-dark');
+ await page.getByRole('button',{name:'Toggle theme'}).click();
+ await page.setViewportSize({width:390,height:844});await fits();await shot('maintenance-mobile');
+ await page.setViewportSize({width:2048,height:900});
  page.once('dialog',dialog=>dialog.accept());
- await page.getByRole('button',{name:'Restart service'}).click();
- await page.getByText('Accepted restart / collector',{exact:false}).waitFor();
+ await restartCollector.click();
+ await page.getByText('Accepted restart / Collector',{exact:false}).waitFor();
  assert.deepEqual(opsPosts[0],['challenge',{action:'restart',target:'collector'}]);
  assert.deepEqual(opsPosts[1],['execute',{action:'restart',target:'collector',nonce:fakeNonce,confirmation:''}]);
  page.once('dialog',dialog=>dialog.accept());
  await page.getByRole('button',{name:'Create backup'}).click();
- await page.getByText('Accepted backup / configuration',{exact:false}).waitFor();
- await page.getByRole('link',{name:'Download bbbbbbbb'}).waitFor();
- assert.equal(await page.getByRole('link',{name:'Download bbbbbbbb'}).getAttribute('href'),'/api/appliance/backups/'+fakeBackupId);
+ await page.getByText('Accepted backup / Configuration',{exact:false}).waitFor();
+ await page.getByRole('link',{name:/Download bbbbbbbb/}).waitFor();
+ assert.equal(await page.getByRole('link',{name:/Download bbbbbbbb/}).getAttribute('href'),'/api/appliance/backups/'+fakeBackupId);
  const reboot=page.getByRole('button',{name:'Reboot server'});
  assert.equal(await reboot.isDisabled(),true);
  await page.getByLabel('Type REBOOT to confirm server reboot').fill('REBOOT');
@@ -206,7 +249,7 @@ try {
  assert.equal(opsPosts.length,beforeCancel);
  page.once('dialog',dialog=>dialog.accept());
  await reboot.click();
- await page.getByText('Accepted reboot / host',{exact:false}).waitFor();
+ await page.getByText('Accepted reboot / Server',{exact:false}).waitFor();
  assert.equal(opsPosts.at(-1)[1].confirmation,'REBOOT');
  await go('Alert settings');
  await page.getByRole('heading',{name:'Alert settings',exact:true}).waitFor();
@@ -281,6 +324,7 @@ try {
  await page.locator('.au-tile').waitFor();
  await go('30-day report');
  await page.getByRole('heading',{name:'Network cache performance',exact:true}).waitFor();
+ assert.equal(await page.getByText(/LANCache/i).count(),0);
  await page.getByText('Served from cache',{exact:true}).waitFor();
  await page.getByText('Service performance',{exact:true}).waitFor();
  await page.getByText('Top subscriber networks',{exact:true}).waitFor();

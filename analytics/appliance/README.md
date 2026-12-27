@@ -1,6 +1,6 @@
 # XCache appliance operations (opt-in)
 
-The default analytics stack remains read-only. This optional extension adds Appliance operations in navigation (also linked from Alert settings): live service/container state, named service restart, host reboot, configuration backup and download, and recent audited job results. It requires the adaptive systemd appliance (the separate `feature/xcache-adaptive-appliance` work), Linux, systemd, a root-managed Docker daemon and standard analytics container UID/GID 10001. Do not enable it on an existing production server without testing in an isolated VM.
+The default analytics stack remains read-only. This optional extension adds XCache Maintenance in navigation (also linked from Alert settings): live service/container state, named service restart, host reboot, configuration backup and download, and recent audited job results. It requires the adaptive systemd appliance (the separate `feature/xcache-adaptive-appliance` work), Linux, systemd, a root-managed Docker daemon and standard analytics container UID/GID 10001. Do not enable it on an existing production server without testing in an isolated VM.
 
 ## One-time enablement
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {defaultLayout,normalizeLayout,restoreCard,summarizeAsn} from '../src/dashboardData.js';
+import {defaultLayout,normalizeLayout,restoreCard,summarizeAsn,aggregateAsnUsage,filterAsnUsage} from '../src/dashboardData.js';
 
 test('legacy saved layouts retain order, widths, hidden state and add new ASN card once',()=>{
  const legacy=[{id:'summary',span:12,hidden:false},{id:'flow',span:8,hidden:true},{id:'network',span:6,hidden:false},{id:'network',span:12},{id:'obsolete',span:12}];
@@ -45,4 +45,30 @@ test('no GeoIP mapping does not invent an ASN',()=>{
   assert.equal(result.knownCount,0);
   assert.deepEqual(result.entries,[]);
  }
+});
+
+test('ASN usage combines delivered and HIT/MISS metrics using actual grouped bytes, not distinct clients',()=>{
+ const rows=aggregateAsnUsage([
+  {asn:123,isp:'ISP A',total_bytes:1000,hit_bytes:800,miss_bytes:200,other_bytes:0,requests:10,unique_ips:3},
+  {asn:123,isp:'ISP A',total_bytes:500,hit_bytes:100,miss_bytes:300,other_bytes:100,requests:4,unique_ips:3},
+  {asn:456,isp:'ISP B',total_bytes:200,hit_bytes:0,miss_bytes:200,other_bytes:0,requests:1},
+  {asn:0,isp:'Unknown',total_bytes:50,hit_bytes:10,miss_bytes:40,other_bytes:0,requests:1},
+ ]);
+ assert.equal(rows.knownCount,2);
+ assert.equal(rows.groupCount,4);
+ assert.deepEqual(rows.entries[0],{asn:123,groupCount:2,total_bytes:1500,hit_bytes:900,miss_bytes:500,other_bytes:100,requests:14,provider:'ISP A'});
+ assert.equal(rows.entries.find(row=>row.asn===0).provider,'Unknown / unmapped');
+ assert.ok(!('unique_ips' in rows.entries[0]));
+ assert.deepEqual(filterAsnUsage(rows.entries,{mapping:'known'}).map(r=>r.asn),[123,456]);
+ assert.deepEqual(filterAsnUsage(rows.entries,{mapping:'unknown'}).map(r=>r.asn),[0]);
+ assert.deepEqual(filterAsnUsage(rows.entries,{search:'as456'}).map(r=>r.asn),[456]);
+ assert.deepEqual(filterAsnUsage(rows.entries,{search:'ISP A'}).map(r=>r.asn),[123]);
+ assert.deepEqual(filterAsnUsage(rows.entries,{mapping:'known',sortKey:'asn',direction:1}).map(r=>r.asn),[123,456]);
+});
+
+test('missing ASN metrics remain unavailable, not fabricated zeros',()=>{
+ const {entries}=aggregateAsnUsage([{asn:123,total_bytes:100,hit_bytes:60},{asn:123,total_bytes:50}]);
+ assert.equal(entries[0].total_bytes,150);
+ assert.equal(entries[0].hit_bytes,null);
+ assert.equal(entries[0].miss_bytes,null);
 });

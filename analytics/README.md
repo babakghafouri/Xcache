@@ -6,7 +6,7 @@
 
 ## مدیریت اختیاری Appliance
 
-برای کنترل محدود سرویس‌ها، ریبوت و بکاپ تنظیمات از منوی Appliance operations (همچنین لینک در Alert settings) به [راهنمای Appliance operations](appliance/README.md) مراجعه کنید. این قابلیت به صورت پیش‌فرض خاموش است.
+برای کنترل محدود سرویس‌ها، ریبوت و بکاپ تنظیمات از منوی XCache Maintenance (همچنین لینک در Alert settings) به [راهنمای Appliance operations](appliance/README.md) مراجعه کنید. این قابلیت به صورت پیش‌فرض خاموش است.
 
 ## معماری
 

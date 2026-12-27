@@ -127,9 +127,48 @@
 .asn-row bdi{flex-shrink:0;font-weight:600}
 .asn-row span{flex:1}
 .md-foot .geo-attribution{color:var(--accent-rx);overflow-wrap:anywhere}
+/* Service operation cards use real observed states, with color AND text/icons. */
 .appliance-operations{min-width:0}
-.ops-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.5rem;margin:.75rem 0}
-.ops-status,.ops-action{min-width:0;border:1px solid var(--border);border-radius:5px;padding:.65rem;overflow-wrap:anywhere}
-.ops-status{display:flex;flex-direction:column;gap:.3rem;font:.72rem var(--font-mono)}
-.ops-status span{color:var(--text-muted)}
-.ops-action a{color:var(--accent-rx)}
+.ops-tone-running{--ops-tone:#15803d}
+.ops-tone-active{--ops-tone:#1d4ed8}
+.ops-tone-danger{--ops-tone:#b91c1c}
+.ops-tone-transition{--ops-tone:#a16207}
+.ops-tone-neutral{--ops-tone:#475569}
+[data-theme=dark] .ops-tone-running{--ops-tone:#4ade80}
+[data-theme=dark] .ops-tone-active{--ops-tone:#60a5fa}
+[data-theme=dark] .ops-tone-danger{--ops-tone:#f87171}
+[data-theme=dark] .ops-tone-transition{--ops-tone:#fbbf24}
+[data-theme=dark] .ops-tone-neutral{--ops-tone:#a3afbf}
+.ops-summary-grid,.ops-component-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12.5rem),1fr));gap:.5rem;margin:.75rem 0}
+.ops-summary-card,.ops-component-card,.ops-action-card,.ops-job{min-width:0;border:1px solid var(--border);border-radius:7px;background:var(--bg-card);padding:.7rem;overflow-wrap:anywhere}
+.ops-summary-card,.ops-component-card{border-left:3px solid var(--ops-tone);background:linear-gradient(115deg,color-mix(in srgb,var(--ops-tone) 7%,var(--bg-card)),var(--bg-card) 75%)}
+.ops-summary-card{display:flex;flex-direction:column;gap:.45rem}
+.ops-summary-card>span{font-size:.72rem;color:var(--text-muted)}
+.ops-summary-card strong{font:600 1.5rem var(--font-mono);color:var(--ops-tone)}
+.ops-summary-meter{display:flex;height:8px;overflow:hidden;border-radius:4px;background:var(--border)}
+.ops-summary-meter>span{display:block;background:var(--ops-tone)}
+.ops-component-card{display:flex;flex-direction:column;gap:.55rem;align-items:flex-start}
+.ops-component-head,.ops-component-name{display:flex;min-width:0;gap:.45rem;align-items:center}
+.ops-component-name{flex-direction:column;align-items:flex-start;gap:.1rem}
+.ops-component-name strong{font-size:.85rem;color:var(--text-main)}
+.ops-component-name>span{font-size:.66rem;color:var(--text-muted)}
+.ops-component-icon{display:inline-grid;flex:none;place-items:center;width:34px;height:34px;border-radius:8px;background:color-mix(in srgb,var(--ops-tone) 15%,var(--bg-card));color:var(--ops-tone);font:700 1rem var(--font-ui)}
+.ops-state{display:inline-flex;align-items:center;gap:.25rem;max-width:100%;font-size:.72rem;font-weight:600;background:color-mix(in srgb,var(--ops-tone) 11%,var(--bg-card));color:var(--ops-tone);border:1px solid color-mix(in srgb,var(--ops-tone) 45%,var(--border));border-radius:5px;padding:.2rem .4rem;overflow-wrap:anywhere}
+.ops-component-card p,.ops-action-card p{font-size:.72rem;color:var(--text-muted);margin:0;line-height:1.5}
+.ops-component-card button{margin-top:auto}
+.ops-action-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:.6rem;margin:1rem 0}
+.ops-action-card{display:flex;flex-direction:column;gap:.65rem;align-items:flex-start}
+.ops-action-card h3{margin:0;font:600 .85rem var(--font-ui)}
+.ops-action-card .field{width:100%;max-width:22rem}
+.ops-action-card.ops-tone-danger{border-color:color-mix(in srgb,var(--ops-tone) 45%,var(--border))}
+.md-shell .ops-danger-button:not(:disabled){color:var(--ops-tone);border-color:var(--ops-tone)}
+.ops-downloads{display:flex;flex-direction:column;gap:.4rem}
+.ops-downloads a{color:var(--accent-rx);font-size:.72rem}
+.ops-job-list{display:grid;gap:.35rem}
+.ops-job{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+.ops-job>div{display:flex;flex-direction:column;min-width:0;gap:.2rem}
+.ops-job strong{font-size:.76rem}
+.ops-job small{font:.65rem var(--font-mono);color:var(--text-muted)}
+.asn-usage .asn-provider{white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.asn-usage .asn-ring-empty{min-height:180px;border:1px dashed var(--border);border-radius:8px;display:grid;place-items:center;text-align:center;padding:1rem;font-size:.8rem;color:var(--text-muted)}
+.asn-usage .md-table td:nth-child(2){overflow-wrap:anywhere;max-width:18rem;white-space:normal}

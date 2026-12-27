@@ -16,6 +16,7 @@ import {Topbar,pages} from './Shell';
 import {Input,useData} from './ui';
 import {TelemetryProvider} from './Telemetry';
 const AppsUsage=lazy(()=>import('./AppsUsage').then(m=>({default:m.AppsUsage})));
+const AsnUsage=lazy(()=>import('./AsnUsage').then(m=>({default:m.AsnUsage})));
 const GamingCDN=lazy(()=>import('./GamingCDN').then(m=>({default:m.GamingCDN})));
 const Dashboard=lazy(()=>import('./Overview').then(m=>({default:m.Dashboard})));
 const Geography=lazy(()=>import('./Overview').then(m=>({default:m.Geography})));
@@ -33,7 +34,7 @@ function App(){
  useEffect(()=>{document.documentElement.lang='en';document.documentElement.dir='ltr';document.title='XCacheDash | '+pages.find(p=>p[0]===tab)?.[1]},[tab]);
  const params=useMemo(()=>period==='custom'?(custom||{period:'24h'}):{period},[period,custom]);
  const live=auto&&period!=='custom',poll=live?(['15m','1h'].includes(period)?5000:15000):0;
- const k=useData('kpi',params,refresh,['overview','apps','users'].includes(tab),poll),s=useData('services',params,refresh,true,poll),g=useData('geography',params,refresh,['geo','overview'].includes(tab),poll),u=useData('users',{...params,limit:5},refresh,tab==='overview',poll);
+ const k=useData('kpi',params,refresh,['overview','apps','users'].includes(tab),poll),s=useData('services',params,refresh,true,poll),g=useData('geography',params,refresh,['geo','overview','asn'].includes(tab),poll),u=useData('users',{...params,limit:5},refresh,tab==='overview',poll);
  const names=(s.data||[]).map(r=>r.service);
  function changePeriod(v){setPeriod(v);if(v==='custom'&&!custom)setCustom({period:'custom',start:new Date(start).toISOString(),end:new Date(end).toISOString()})}
  function apply(e){e.preventDefault();const a=new Date(start),b=new Date(end);if(!Number.isFinite(+a)||!Number.isFinite(+b)||b<=a||b-a>90*86400000||+b>Date.now()+300000){setRangeError('Choose a valid range of at most 90 days, not in the future.');return}setRangeError('');setCustom({period:'custom',start:a.toISOString(),end:b.toISOString()})}
@@ -42,6 +43,7 @@ function App(){
  <Suspense fallback={<p className="md-card md-page-loading" role="status">Loading page…</p>}>
  {tab==='overview'&&<TelemetryProvider enabled={auto} refresh={refresh}><Dashboard kpi={k} services={s} geo={g} users={u} params={params} live={live} auto={auto} poll={poll} refresh={refresh} onNavigate={setTab}/></TelemetryProvider>}
  {tab==='apps'&&<AppsUsage period={period} params={params} refresh={refresh} poll={poll} state={s} kpi={k} onNavigate={setTab}/>}
+ {tab==='asn'&&<AsnUsage period={period} state={g} auto={auto} poll={poll} onNavigate={setTab}/>}
  {tab==='cdns'&&<GamingCDN params={params} refresh={refresh} poll={poll}/>}
  {tab==='users'&&<Users params={params} refresh={refresh} poll={poll} services={names} kpi={k}/>}
  {tab==='geo'&&<Geography state={g}/>}
