@@ -33,21 +33,30 @@ fn read_trimmed(path: &Path) -> io::Result<String> {
 }
 
 fn valid_dev_number(value: &str) -> bool {
-    let Some((major, minor)) = value.split_once(':') else { return false };
-    !major.is_empty() && !minor.is_empty()
+    let Some((major, minor)) = value.split_once(':') else {
+        return false;
+    };
+    !major.is_empty()
+        && !minor.is_empty()
         && major.bytes().all(|b| b.is_ascii_digit())
         && minor.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn collect_node(entry: &fs::DirEntry, dev_root: &Path) -> Result<ObservedNode, &'static str> {
     let sysfs_path = fs::canonicalize(entry.path()).map_err(|_| "sysfs_node_unreadable")?;
-    let dev_number = read_trimmed(&sysfs_path.join("dev"))
-        .map_err(|_| "sysfs_dev_number_unreadable")?;
-    if !valid_dev_number(&dev_number) { return Err("sysfs_dev_number_invalid"); }
+    let dev_number =
+        read_trimmed(&sysfs_path.join("dev")).map_err(|_| "sysfs_dev_number_unreadable")?;
+    if !valid_dev_number(&dev_number) {
+        return Err("sysfs_dev_number_invalid");
+    }
 
-    let name = sysfs_path.file_name().and_then(|v| v.to_str())
+    let name = sysfs_path
+        .file_name()
+        .and_then(|v| v.to_str())
         .ok_or("sysfs_node_name_invalid")?;
-    if name.is_empty() || name.contains('/') { return Err("sysfs_node_name_invalid"); }
+    if name.is_empty() || name.contains('/') {
+        return Err("sysfs_node_name_invalid");
+    }
     let path = dev_root.join(name).to_string_lossy().into_owned();
     let partition = sysfs_path.join("partition").exists();
     let has_device = sysfs_path.join("device").exists();
@@ -57,8 +66,11 @@ fn collect_node(entry: &fs::DirEntry, dev_root: &Path) -> Result<ObservedNode, &
             let mut values = Vec::new();
             for slave in entries {
                 let slave = slave.map_err(|_| "sysfs_slave_entry_unreadable")?;
-                let target = fs::canonicalize(slave.path()).map_err(|_| "sysfs_slave_unreadable")?;
-                let slave_name = target.file_name().and_then(|v| v.to_str())
+                let target =
+                    fs::canonicalize(slave.path()).map_err(|_| "sysfs_slave_unreadable")?;
+                let slave_name = target
+                    .file_name()
+                    .and_then(|v| v.to_str())
                     .ok_or("sysfs_slave_name_invalid")?;
                 values.push(dev_root.join(slave_name).to_string_lossy().into_owned());
             }
@@ -70,7 +82,15 @@ fn collect_node(entry: &fs::DirEntry, dev_root: &Path) -> Result<ObservedNode, &
         Err(_) => (Vec::new(), false),
     };
 
-    Ok(ObservedNode { path, sysfs_path, dev_number, partition, has_device, slaves, dependencies_observed })
+    Ok(ObservedNode {
+        path,
+        sysfs_path,
+        dev_number,
+        partition,
+        has_device,
+        slaves,
+        dependencies_observed,
+    })
 }
 
 /// Scan injected sysfs/dev roots. Injection makes tests independent of host disks.
@@ -78,10 +98,14 @@ pub fn collect_from(sys_dev_block: &Path, dev_root: &Path, by_id_dir: &Path) -> 
     let mut reasons = BTreeSet::new();
     let entries = match fs::read_dir(sys_dev_block) {
         Ok(entries) => entries,
-        Err(_) => return SysfsSnapshot {
-            nodes: Vec::new(), stable_aliases: BTreeMap::new(),
-            status: "unknown", reasons: vec!["sysfs_block_directory_unreadable"],
-        },
+        Err(_) => {
+            return SysfsSnapshot {
+                nodes: Vec::new(),
+                stable_aliases: BTreeMap::new(),
+                status: "unknown",
+                reasons: vec!["sysfs_block_directory_unreadable"],
+            }
+        }
     };
 
     let mut observed = Vec::new();
@@ -89,15 +113,22 @@ pub fn collect_from(sys_dev_block: &Path, dev_root: &Path, by_id_dir: &Path) -> 
         match entry {
             Ok(entry) => match collect_node(&entry, dev_root) {
                 Ok(node) => observed.push(node),
-                Err(reason) => { reasons.insert(reason); }
+                Err(reason) => {
+                    reasons.insert(reason);
+                }
             },
-            Err(_) => { reasons.insert("sysfs_entry_unreadable"); }
+            Err(_) => {
+                reasons.insert("sysfs_entry_unreadable");
+            }
         }
     }
 
     let mut by_number = BTreeMap::new();
     for node in &observed {
-        if by_number.insert(node.dev_number.clone(), node.path.clone()).is_some() {
+        if by_number
+            .insert(node.dev_number.clone(), node.path.clone())
+            .is_some()
+        {
             reasons.insert("duplicate_sysfs_device_number");
         }
     }
@@ -128,39 +159,75 @@ pub fn collect_from(sys_dev_block: &Path, dev_root: &Path, by_id_dir: &Path) -> 
             dependencies,
             dependencies_observed: node.dependencies_observed,
         });
-        if !node.dependencies_observed { reasons.insert("sysfs_slaves_unreadable"); }
+        if !node.dependencies_observed {
+            reasons.insert("sysfs_slaves_unreadable");
+        }
     }
     nodes.sort_by(|a, b| a.path.cmp(&b.path));
 
     let mut stable_aliases = BTreeMap::<String, Vec<String>>::new();
     match fs::read_dir(by_id_dir) {
-        Ok(entries) => for entry in entries {
-            let Ok(entry) = entry else { reasons.insert("stable_alias_entry_unreadable"); continue };
-            if !entry.file_type().map(|kind| kind.is_symlink()).unwrap_or(false) { continue; }
-            match fs::canonicalize(entry.path()) {
-                Ok(target) if target.starts_with(dev_root) => {
-                    let target = target.to_string_lossy().into_owned();
-                    stable_aliases.entry(target).or_default()
-                        .push(entry.path().to_string_lossy().into_owned());
+        Ok(entries) => {
+            for entry in entries {
+                let Ok(entry) = entry else {
+                    reasons.insert("stable_alias_entry_unreadable");
+                    continue;
+                };
+                if !entry
+                    .file_type()
+                    .map(|kind| kind.is_symlink())
+                    .unwrap_or(false)
+                {
+                    continue;
                 }
-                Ok(_) => { reasons.insert("stable_alias_target_outside_dev"); }
-                Err(_) => { reasons.insert("stable_alias_target_unresolved"); }
+                match fs::canonicalize(entry.path()) {
+                    Ok(target) if target.starts_with(dev_root) => {
+                        let target = target.to_string_lossy().into_owned();
+                        stable_aliases
+                            .entry(target)
+                            .or_default()
+                            .push(entry.path().to_string_lossy().into_owned());
+                    }
+                    Ok(_) => {
+                        reasons.insert("stable_alias_target_outside_dev");
+                    }
+                    Err(_) => {
+                        reasons.insert("stable_alias_target_unresolved");
+                    }
+                }
             }
-        },
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             reasons.insert("stable_alias_directory_missing");
         }
-        Err(_) => { reasons.insert("stable_alias_directory_unreadable"); }
+        Err(_) => {
+            reasons.insert("stable_alias_directory_unreadable");
+        }
     }
-    for aliases in stable_aliases.values_mut() { aliases.sort(); }
+    for aliases in stable_aliases.values_mut() {
+        aliases.sort();
+    }
 
-    let status = if reasons.is_empty() { "observed" } else { "unknown" };
-    SysfsSnapshot { nodes, stable_aliases, status, reasons: reasons.into_iter().collect() }
+    let status = if reasons.is_empty() {
+        "observed"
+    } else {
+        "unknown"
+    };
+    SysfsSnapshot {
+        nodes,
+        stable_aliases,
+        status,
+        reasons: reasons.into_iter().collect(),
+    }
 }
 
 /// Collect the live Linux sysfs block graph. This operation is read-only.
 pub fn collect() -> SysfsSnapshot {
-    collect_from(Path::new("/sys/dev/block"), Path::new("/dev"), Path::new("/dev/disk/by-id"))
+    collect_from(
+        Path::new("/sys/dev/block"),
+        Path::new("/dev"),
+        Path::new("/dev/disk/by-id"),
+    )
 }
 
 #[cfg(test)]
@@ -172,22 +239,33 @@ mod tests {
     struct Fixture(PathBuf);
     impl Fixture {
         fn new() -> Self {
-            let id = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+            let id = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
             let root = std::env::temp_dir().join(format!("xcache-sysfs-{id}"));
             fs::create_dir_all(&root).unwrap();
             Self(root)
         }
-        fn path(&self, value: &str) -> PathBuf { self.0.join(value) }
+        fn path(&self, value: &str) -> PathBuf {
+            self.0.join(value)
+        }
         fn node(&self, name: &str, number: &str, physical: bool) -> PathBuf {
             let node = self.path(&format!("devices/{name}"));
             fs::create_dir_all(&node).unwrap();
             fs::write(node.join("dev"), number).unwrap();
-            if physical { fs::create_dir_all(node.join("device")).unwrap(); }
+            if physical {
+                fs::create_dir_all(node.join("device")).unwrap();
+            }
             fs::create_dir_all(node.join("slaves")).unwrap();
             node
         }
     }
-    impl Drop for Fixture { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
 
     #[test]
     fn resolves_physical_disk_and_stable_alias() {
@@ -206,7 +284,10 @@ mod tests {
         assert_eq!(snapshot.status, "observed");
         assert_eq!(snapshot.nodes.len(), 1);
         assert!(snapshot.nodes[0].physical_disk);
-        assert_eq!(snapshot.stable_aliases[dev.join("sdb").to_str().unwrap()].len(), 1);
+        assert_eq!(
+            snapshot.stable_aliases[dev.join("sdb").to_str().unwrap()].len(),
+            1
+        );
     }
 
     #[test]
@@ -224,7 +305,11 @@ mod tests {
         symlink(&disk, sys.join("8:16")).unwrap();
         symlink(&partition, sys.join("8:17")).unwrap();
         let snapshot = collect_from(&sys, &dev, &aliases);
-        let part = snapshot.nodes.iter().find(|node| node.path.ends_with("sdb1")).unwrap();
+        let part = snapshot
+            .nodes
+            .iter()
+            .find(|node| node.path.ends_with("sdb1"))
+            .unwrap();
         assert!(!part.physical_disk);
         assert_eq!(part.dependencies, vec![dev.join("sdb").to_string_lossy()]);
     }
@@ -234,6 +319,8 @@ mod tests {
         let f = Fixture::new();
         let snapshot = collect_from(&f.path("missing"), &f.path("dev"), &f.path("by-id"));
         assert_eq!(snapshot.status, "unknown");
-        assert!(snapshot.reasons.contains(&"sysfs_block_directory_unreadable"));
+        assert!(snapshot
+            .reasons
+            .contains(&"sysfs_block_directory_unreadable"));
     }
 }
