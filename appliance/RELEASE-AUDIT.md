@@ -9,12 +9,15 @@ This candidate combines two tested source snapshots as a merge commit with both 
 
 Their common ancestor is `3236e85764998e2781c3d454d61b7ffa5461027e`. The two source histories and all other remote branches are retained. The merge required no conflict resolution; release-specific changes are documentation, targeted ignore rules and validation of the combined installation contract. Nothing is merged into or deployed from the default branch by this candidate.
 
+The complete candidate additionally merges `feature/xcache-terminal-console` at `ef2c2de517dc9aeee823eee2dd138ef7a4ec2bc9` and `feature/xcache-configuration-restore` at `f9519de7910ca444235f5be1a7600597eae22da3`, with both parents intact. The pilot verified real interactive SSH login, Q returning to the shell and noninteractive SSH bypass; the independent Maintenance revision verified real backup and limited same-host restore. Consolidation adds documentation and ensures Analytics CI also validates the complete branch. These are isolated pilot checks, not a clean-install, portability or production throughput certification.
+
 ## Code layout and deliberately retained files
 
 | Area | Purpose | Disposition |
 |---|---|---|
 | `appliance/` | Clean Ubuntu installation, host tuning, cache and Analytics service prerequisites | Unified entry point for this product |
 | `analytics/` | Independent HTTP analytics, collector/database/backend and MikroDash dashboard | Keep, with existing tests |
+| `appliance/console/` | Optional SSH TUI, installer, login hook and tests | Keep separate; explicit administrator opt-in |
 | `analytics/appliance/` | Opt-in privileged host agent and safe maintenance deployment/backup procedure | Keep separate from default base installation |
 | `Api/`, `Web/`, `rust-processor/`, `Tests/`, `docs-site/`, root Docker/Compose and historical documentation | Existing upstream manager application, baseline tests and reference materials; not the deployed pilot stack | Preserve, not unused merely because this pilot uses the independent analytics implementation |
 | `LICENSE`, `TRADEMARK.md`, `CONTRIBUTING.md`, upstream-source metadata and notices | Upstream legal and contribution terms | Preserve without change |

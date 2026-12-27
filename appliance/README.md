@@ -1,6 +1,6 @@
 # XCache adaptive appliance — release candidate
 
-This is the unified clean-install candidate for the pilot XCache cache/analytics stack on Ubuntu Server 26.04. It combines the validated adaptive host profiles with the Analytics dashboard, graphical ASN Usage, Add Card catalog and optional XCache Maintenance host controls. The standard distribution kernel is retained. The cache uses the official upstream [LANCache monolithic](https://github.com/lancachenet/monolithic) image pinned to the tested digest; upstream source, license and trademark notices remain in this repository.
+This is the unified clean-install candidate for the pilot XCache cache/analytics stack on Ubuntu Server 26.04. It combines the validated adaptive host profiles with the Analytics dashboard, graphical ASN Usage, Add Card catalog, optional XCache Maintenance host controls with configuration download/restore, and an opt-in SSH terminal console. The standard distribution kernel is retained. The cache uses the official upstream [LANCache monolithic](https://github.com/lancachenet/monolithic) image pinned to the tested digest; upstream source, license and trademark notices remain in this repository.
 
 No credentials, host SSH keys, network or machine identities, storage UUIDs, customer data, database exports or DNS/router rules are bundled. This branch is a release candidate, not an instruction to cut over production.
 
@@ -17,7 +17,7 @@ No credentials, host SSH keys, network or machine identities, storage UUIDs, cus
 3. Clone the release candidate on that new host, inspect the approved commit and review the installer. To install the cache and Analytics together:
 
    ```bash
-   sudo git clone --single-branch --branch feature/xcache-appliance-release https://github.com/babakghafouri/Xcache.git /opt/xcache-analytics
+   sudo git clone --single-branch --branch feature/xcache-appliance-complete https://github.com/babakghafouri/Xcache.git /opt/xcache-analytics
    cd /opt/xcache-analytics
    git rev-parse HEAD
    # Compare with the approved CI-tested candidate SHA before proceeding.
@@ -66,6 +66,23 @@ For direct private HTTPS access, replace the example origin with the exact admin
 
 See [analytics/appliance/README.md](../analytics/appliance/README.md) for the trust boundary, exact Compose override, configuration backup and rollback. The preparation script verifies the original adaptive systemd unit and local `.env`; if preparation fails it restores the prior local configuration without intentionally restarting Analytics.
 
+## Optional XCache terminal console
+
+After the base installation is healthy (and optionally after configuring Maintenance), enable the independent console on explicitly selected administrator accounts:
+
+```bash
+cd /opt/xcache-analytics
+sudo bash appliance/console/install.sh --install
+```
+
+This defaults to root only. To also select an existing local operator account, append its username to `--install`. On the next interactive Bash SSH session with a TTY, the console opens automatically. Choose Q/Esc to return to the ordinary shell; use `XCACHE_NO_TUI=1` to skip automatic startup or launch `/usr/local/sbin/xcache-console` manually. No SSH or sudo configuration is changed. Privileged restart and reboot commands require root (or the operator's existing sudo authorization) and typed confirmation. Noninteractive SSH, SCP/SFTP and remote commands are unaffected. See [console/README.md](console/README.md) for all capabilities, scope and rollback:
+
+```bash
+sudo bash appliance/console/install.sh --uninstall
+```
+
+No reboot is required to install or uninstall this login feature.
+
 ## Adaptive behavior
 
 - `xcache-autotune.service` calculates kernel/network settings from actual CPU and RAM at boot. It enables in-tree BBR, applies fq to the standard VMware multiqueue interface while preserving multiqueue, sets bounded socket/backlog and dirty-write limits, logs applied values and saves original settings. Run `/usr/local/sbin/xcache-autotune --plan` for a no-write plan; stop/disable service and use `--rollback` to restore first-run settings.
@@ -77,6 +94,7 @@ See [analytics/appliance/README.md](../analytics/appliance/README.md) for the tr
 - Isolated VMware pilot: Ubuntu kernel 7.0.0-56, 12 vCPU, approximately 15 GiB usable RAM, 300 GiB system SSD and 2 TiB XFS cache disk.
 - BBR active; eight fq leaves; XFS mounted using UUID; official image Nginx 1.28.3; `nginx -t` passed. A real HTTP test returned MISS then HIT; after a controlled base-appliance reboot the services became healthy and the test object remained cached.
 - Analytics, Add Card, ASN Usage, DB-IP fallback and XCache Maintenance source were tested separately; the graphical dashboard was deployed to the isolated pilot via a frontend-only update, preserving other service/container IDs. Unit and browser CI are not by themselves a production approval.
+- On the isolated pilot, the reviewed terminal console automatically opened on a real interactive SSH login, returned to the shell with Q, and left noninteractive SSH commands unchanged. The reviewed Maintenance restore implementation was installed and the real configuration backup/download/limited same-host restore flow was verified. The branch brings these tested source histories together; it is not itself a new clean-VM rehearsal or a new deployed version.
 - The consolidated fresh installer still requires an end-to-end clean-VM rehearsal, validation on varied CPU/RAM and enrolled disk sizes, representative throughput/latency/load tests, reliable data backup/restore drills, administrator access review and separately approved production cutover. No host reboot is required just to use the graphical UI.
 
 ## Deferred roadmap (not implemented or approved for rollout)
