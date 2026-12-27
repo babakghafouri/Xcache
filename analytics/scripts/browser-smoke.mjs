@@ -133,6 +133,23 @@ try {
  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
  await shot('dashboard-dark');
  await page.getByRole('button',{name:'Toggle theme'}).click();
+ // Grouped disclosure is keyboard-accessible and has one non-duplicated menu.
+ const brand=page.getByTitle('Open navigation');
+ await brand.focus();await brand.press('Enter');
+ const grouped=page.getByRole('navigation',{name:'Pages'});
+ await grouped.waitFor();
+ assert.equal(await grouped.getByRole('button').count(),11);
+ assert.equal(await grouped.getByRole('button',{name:'Gaming CDN',exact:true}).count(),0);
+ for(const label of ['Monitoring','Analytics','Management'])await grouped.getByRole('group',{name:label,exact:true}).waitFor();
+ assert.equal(await grouped.getByRole('button',{name:'Traffic overview',exact:true}).evaluate(e=>e===document.activeElement),true);
+ await page.keyboard.press('Tab');
+ assert.equal(await grouped.getByRole('button',{name:'Live Map / Insights',exact:true}).evaluate(e=>e===document.activeElement),true);
+ await page.keyboard.press('Escape');
+ assert.equal(await grouped.count(),0);
+ assert.equal(await brand.evaluate(e=>e===document.activeElement),true);
+ await page.setViewportSize({width:390,height:844});await brand.click();await fits();await shot('navigation-mobile');
+ await page.keyboard.press('Escape');await page.setViewportSize({width:2048,height:900});
+ await brand.click();await shot('navigation-light');await page.keyboard.press('Escape');
  await go('Apps Usage');
  await page.locator('.au-tile').filter({hasText:'Steam'}).waitFor();
  await page.locator('.au-tile-spark').waitFor();
@@ -155,10 +172,23 @@ try {
  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
  if(dir)await page.screenshot({path:dir+'/apps-dark.png',fullPage:true});
  await page.getByRole('button',{name:'Toggle theme'}).click();
- await go('Gaming CDN');
+ await page.getByRole('button',{name:'Gaming CDN details',exact:true}).click();
+ await page.waitForURL('**/#cdns');
  await page.getByRole('heading',{name:'Gaming CDN inventory',exact:true}).waitFor();
  await page.getByText('cache.steamcontent.com',{exact:true}).waitFor();
  await page.getByText('Observed from XCache access logs',{exact:true}).waitFor();
+ await page.goBack();
+ await page.locator('.au-tile').filter({hasText:'Steam'}).waitFor();
+ assert.equal(new URL(page.url()).hash,'#apps');
+ await page.goForward();
+ await page.getByRole('heading',{name:'Gaming CDN inventory',exact:true}).waitFor();
+ assert.equal(new URL(page.url()).hash,'#cdns');
+ await page.evaluate(()=>location.hash='gaming-cdn');
+ await page.getByRole('heading',{name:'Gaming CDN inventory',exact:true}).waitFor();
+ await page.reload();
+ await page.getByRole('heading',{name:'Gaming CDN inventory',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Back to Apps Usage',exact:true}).click();
+ await page.locator('.au-tile').filter({hasText:'Steam'}).waitFor();
  await page.route(/\/api\/geography(?:\?|$)/,geoTestRoute);
  await go('ASN Usage');
  const asnUsage=page.locator('.asn-usage');
@@ -223,10 +253,14 @@ try {
  await insights.getByText('cache.steamcontent.com',{exact:true}).waitFor();
  await go('XCache Maintenance');
  await page.getByRole('heading',{name:'XCache Maintenance',exact:true}).waitFor();
+ assert.equal(await page.getByRole('group',{name:'Dashboard time range'}).count(),0);
+ assert.equal(await page.locator('.md-auto').count(),0);
+ assert.equal(await page.getByRole('button',{name:'Refresh',exact:true}).count(),0);
  await page.getByText('Host operations unavailable (disabled, reconnecting or host agent offline).',{exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Reboot server'}).count(),0);
  // Test the enabled controls with a fake agent response, never execute a host command.
  const opsJobs=[],opsPosts=[];
+ let opsWriteAllowed=false;
  const fakeNonce='a'.repeat(64),fakeBackupId='b'.repeat(32);
  const backupZip=Buffer.from('UEsDBBQAAAAIAAAAIVwEbyxINgAAADYAAAANAAAAbWFuaWZlc3QuanNvbqtWKk7OSM1NVLIy1AEy8wtSlayUkvPz0jLTS4sSSzLz83Tz83IqFUpSi0sU0jIrSkqLUpVqAVBLAQIUAxQAAAAIAAAAIVwEbyxINgAAADYAAAANAAAAAAAAAAAAAACAAQAAAABtYW5pZmVzdC5qc29uUEsFBgAAAAABAAEAOwAAAGEAAAAAAA==','base64');
  let backupRequests=0,backupFailure=true;
@@ -238,7 +272,7 @@ try {
  });
 
  await page.route(/\/api\/appliance\/status(?:\?|$)/,route=>route.fulfill({json:{
-   available:true,restore_supported:true,units:{'xcache-lancache.service':'active','xcache-analytics.service':'activating','xcache-autotune.service':'unknown'},containers:{lancache:'running','lancache-analytics-collector-1':'running','lancache-analytics-backend-1':'failed','lancache-analytics-frontend-1':'exited','lancache-analytics-clickhouse-1':'missing'},
+   available:true,restore_supported:true,write_allowed:opsWriteAllowed,units:{'xcache-lancache.service':'active','xcache-analytics.service':'activating','xcache-autotune.service':'unknown'},containers:{lancache:'running','lancache-analytics-collector-1':'running','lancache-analytics-backend-1':'failed','lancache-analytics-frontend-1':'exited','lancache-analytics-clickhouse-1':'missing'},
    jobs:opsJobs,restart_targets:['lancache','collector','backend','frontend','clickhouse','analytics'],
    backup_ids:opsJobs.some(j=>j.action==='backup')?[fakeBackupId]:[],
  }}));
@@ -274,6 +308,14 @@ try {
  const maintenance=page.locator('.appliance-operations');
  const restartCollector=page.getByRole('button',{name:'Restart Collector',exact:true});
  await restartCollector.waitFor();
+ await maintenance.getByText('Read-only management access.',{exact:false}).waitFor();
+ assert.equal(await restartCollector.isDisabled(),true);
+ assert.equal(await page.getByRole('button',{name:'Create backup',exact:true}).isDisabled(),true);
+ assert.equal(await page.getByRole('button',{name:'Reboot server',exact:true}).isDisabled(),true);
+ assert.equal(opsPosts.length,0);
+ opsWriteAllowed=true;
+ await page.getByRole('button',{name:'Refresh status',exact:true}).click();
+ await page.waitForFunction(()=>!document.querySelector('[aria-label="Restart Collector"]')?.disabled);
  assert.match(await maintenance.locator('[data-component="lancache"]').getAttribute('class'),/ops-tone-running/);
  assert.match(await maintenance.locator('[data-component="xcache-lancache.service"]').getAttribute('class'),/ops-tone-active/);
  assert.match(await maintenance.locator('[data-component="lancache-analytics-backend-1"]').getAttribute('class'),/ops-tone-danger/);
@@ -369,7 +411,7 @@ try {
  await page.locator('dialog[open] .table-wrap tbody tr').filter({hasText:'192.0.2.10'}).waitFor();
  await page.getByRole('button',{name:'بستن ×',exact:true}).click();
  await page.setViewportSize({width:390,height:844});await fits();await shot('clients-mobile');
- await go('Geography / ASN');
+ await go('Geography');
  await page.locator('.country-tile').filter({hasText:'Unknown'}).waitFor();
  await fits();await shot('geography-mobile');
  await page.setViewportSize({width:2048,height:900});await shot('geography-light');
@@ -417,7 +459,10 @@ try {
  const idleRafDelta=await page.evaluate(start=>window.__xcacheRafCount-start,idleRafStart);
  assert.ok(idleRafDelta<10,'live chart animation must stop after leaving the dashboard; observed '+idleRafDelta+' RAF registrations in 500ms');
  await page.locator('.au-tile').waitFor();
- await go('30-day report');
+ await go('Bandwidth Reports');
+ await page.getByRole('heading',{name:'Bandwidth Reports · 30-day',exact:true}).waitFor();
+ assert.equal(await page.getByRole('group',{name:'Dashboard time range'}).count(),0);
+ assert.equal(await page.locator('.md-auto').count(),0);
  await page.getByRole('heading',{name:'Network cache performance',exact:true}).waitFor();
  assert.equal(await page.getByText(/LANCache/i).count(),0);
  await page.getByText('Served from cache',{exact:true}).waitFor();

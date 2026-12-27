@@ -10,6 +10,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
+from backend.ops_origins import management_origins, policy_for_headers
 
 router = APIRouter(prefix="/api/appliance")
 HEX = re.compile(r"[0-9a-f]{64}\Z")
@@ -42,23 +43,29 @@ class RestoreExecution(BaseModel):
     confirmation: Literal["RESTORE"]
 
 
-def actor(request, *, mutate=False):
+def authorize(request, *, mutate=False, sensitive=False):
     relay = os.environ.get("XCACHE_OPS_RELAY", "")
     operator = os.environ.get("XCACHE_OPS_OPERATOR", "")
-    origin = os.environ.get("XCACHE_OPS_ORIGIN", "")
-    if not HEX.fullmatch(relay) or not ACTOR.fullmatch(operator) or not origin:
+    primary = os.environ.get("XCACHE_OPS_ORIGIN", "")
+    if not HEX.fullmatch(relay) or not ACTOR.fullmatch(operator) or not primary:
         raise HTTPException(503, "Appliance operations are not enabled")
+    try:
+        allowed = management_origins(primary, os.environ.get("XCACHE_OPS_ORIGINS", ""))
+    except ValueError:
+        raise HTTPException(503, "Management origin configuration invalid") from None
     supplied = request.headers.get("X-XCache-Relay", "")
     username = request.headers.get("X-XCache-Operator", "")
     if not HEX.fullmatch(supplied) or not hmac.compare_digest(supplied, relay) or username != operator:
         raise HTTPException(403, "Appliance operator authentication required")
-    if mutate:
-        if (request.headers.get("Origin") != origin or
-                request.headers.get("X-XCache-Operation") != "1" or
-                request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin" or
-                request.headers.get("Content-Type", "").partition(";")[0].lower() != "application/json"):
-            raise HTTPException(403, "Same-origin confirmation required")
-    return username
+    try:
+        policy = policy_for_headers(request.headers, allowed, mutate=mutate, sensitive=sensitive)
+    except ValueError:
+        raise HTTPException(403, "Listed management origin and secure same-origin access required") from None
+    return username, policy
+
+
+def actor(request, *, mutate=False, sensitive=False):
+    return authorize(request, mutate=mutate, sensitive=sensitive)[0]
 
 
 def relay(data):
@@ -95,7 +102,9 @@ def relay(data):
 
 @router.get("/status")
 def status(request: Request):
-    return relay({"op": "status", "actor": actor(request)})
+    username, policy = authorize(request)
+    result = relay({"op": "status", "actor": username})
+    return {**result, "write_allowed": policy.secure, "access_mode": "read_write" if policy.secure else "read_only"}
 
 
 @router.post("/challenge")
@@ -120,7 +129,7 @@ def restore_execute(request: Request, body: RestoreExecution):
 
 @router.get("/backups/{job_id}")
 def download(request: Request, job_id: str):
-    username = actor(request)
+    username = actor(request, sensitive=True)
     if not re.fullmatch(r"[a-f0-9]{32}", job_id):
         raise HTTPException(400, "Invalid backup ID")
     data = relay({"op": "download", "actor": username, "id": job_id})

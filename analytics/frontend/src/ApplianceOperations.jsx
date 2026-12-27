@@ -60,14 +60,15 @@ export function ApplianceOperations(){
   return ()=>{stopped=true;clearInterval(timer);request?.abort()}
  },[refreshKey]);
  const active=snapshot?.jobs?.some(j=>['queued','running','reboot_requested'].includes(j.state));
- const disabled=busy||!snapshot?.available||active||downloading!==null;
+ const writeAllowed=window.isSecureContext===true&&snapshot?.write_allowed!==false;
+ const disabled=busy||!snapshot?.available||active||downloading!==null||!writeAllowed;
  const backups=(snapshot?.backup_ids||[]).filter(id=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)).slice().reverse();
  const latestBackup=backups[0];
  const latestBackupJob=snapshot?.jobs?.find(job=>job.id===latestBackup);
  const backupPending=snapshot?.jobs?.some(job=>job.action==='backup'&&['queued','running'].includes(job.state));
  const components=operationComponents(snapshot),summary=summarizeOperations(components),total=summary.reduce((n,row)=>n+row.count,0);
  async function downloadZip(id){
-  if(downloadInFlight.current||busy||active)return;
+  if(downloadInFlight.current||busy||active||!writeAllowed)return;
   downloadInFlight.current=true;setDownloading(id);setDownloadError('');setDownloadNotice('');
   try{
    const {blob,filename}=await fetchBackupArchive(id);
@@ -135,6 +136,7 @@ export function ApplianceOperations(){
    {error&&<p role="status" className="au-note">{error}</p>}
    {!error&&!snapshot&&<p role="status" className="au-empty">Checking host status…</p>}
    {snapshot?.available&&<>
+    {!writeAllowed&&<p role="status" className="au-note">Read-only management access. Open the dashboard using an approved HTTPS origin or the secure local tunnel to restart, reboot, back up, download or restore configuration.</p>}
     <div className="ops-summary-grid">{summary.map(row=><article key={row.tone} className={'ops-summary-card ops-tone-'+row.tone}>
      <span><span aria-hidden="true">{row.icon}</span> {row.label}</span><strong>{row.count}</strong>
     </article>)}</div>
@@ -151,9 +153,9 @@ export function ApplianceOperations(){
       {latestBackup&&<div className="ops-backup-ready ops-tone-running">
        <div><StateChip state={{tone:'running',label:'Backup ready',icon:'✓'}}/><small>{latestBackupJob?.finished_at||latestBackupJob?.created_at?new Date((latestBackupJob.finished_at||latestBackupJob.created_at)*1000).toLocaleString():'Latest available archive'} · {latestBackup.slice(0,8)}</small></div>
        <button className="ops-download-button" type="button" disabled={disabled} onClick={()=>downloadZip(latestBackup)}>{downloading===latestBackup?'Downloading…':'Download latest backup (.zip)'}</button>
-       <a className="ops-direct-download" href={'/api/appliance/backups/'+latestBackup} download>Open ZIP directly (fallback)</a>
+       {writeAllowed&&<a className="ops-direct-download" href={'/api/appliance/backups/'+latestBackup} download>Open ZIP directly (fallback)</a>}
       </div>}
-      {backups.length>0&&<details className="ops-download-history"><summary>Backup history ({backups.length})</summary><div className="ops-downloads">{backups.map(id=><a key={id} href={'/api/appliance/backups/'+id} download aria-disabled={disabled} onClick={event=>{event.preventDefault();if(!disabled)downloadZip(id)}}>↓ Download {id.slice(0,8)} (.zip)</a>)}</div></details>}
+      {writeAllowed&&backups.length>0&&<details className="ops-download-history"><summary>Backup history ({backups.length})</summary><div className="ops-downloads">{backups.map(id=><a key={id} href={'/api/appliance/backups/'+id} download aria-disabled={disabled} onClick={event=>{event.preventDefault();if(!disabled)downloadZip(id)}}>↓ Download {id.slice(0,8)} (.zip)</a>)}</div></details>}
       {downloadNotice&&<p role="status" className="au-note">{downloadNotice}</p>}
       {downloadError&&<p role="alert" className="error">{downloadError}</p>}
      </section>
