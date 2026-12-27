@@ -224,3 +224,7 @@
 .insight-rate-pair strong{color:var(--accent-rx)}
 .insight-device{margin-top:.7rem;max-width:360px}
 @media(max-width:680px){.insight-flow{grid-template-columns:1fr;gap:.4rem}.insight-arrow{transform:rotate(90deg);text-align:center}.insight-traffic-ring{max-width:155px}.insight-flow-results{grid-template-columns:repeat(3,minmax(0,1fr))}.insight-flow-results article{padding:.35rem}.insight-savings{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.appliance-operations .ops-password-form{display:grid;gap:.45rem;min-width:0}
+.appliance-operations .ops-password-form input{width:100%;min-width:0}
+.appliance-operations .ops-password-form small{font-size:.68rem;color:var(--text-muted)}

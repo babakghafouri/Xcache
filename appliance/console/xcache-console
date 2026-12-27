@@ -5,6 +5,7 @@ from __future__ import annotations
 import curses
 import math
 import os
+import pwd
 import re
 import selectors
 import subprocess
@@ -79,7 +80,7 @@ STATES = {
     "starting": ("Starting", 4), "restarting": ("Restarting", 4),
     "paused": ("Paused", 4),
 }
-VERSION = "1.1"
+VERSION = "1.2"
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"}
 
 
@@ -329,12 +330,27 @@ def status_table(win, row: int, col: int, width: int, title: str, items):
         add(win, row + 3 + i, state_col, label, tone(color))
 
 
+def menu(win, row: int, width: int):
+    options = (
+        "1 Service & container status",
+        "2 Read logs",
+        "3 Service actions",
+        "4 Reboot appliance",
+        "5 Storage",
+        "6 Dashboard password",
+        "7 Return to Linux shell",
+    )
+    box(win, row, 1, width, len(options) + 2, "OPERATIONS MENU")
+    for offset, label in enumerate(options):
+        add(win, row + 1 + offset, 3, label[:width-5], tone(1) if offset != 3 else tone(4))
+
+
 def draw_overview(win, snap, notice: str):
     header(win, "Operations overview")
     h, w = win.getmaxyx()
     if h < 12 or w < 46:
         add(win, 4, 1, "Resize to at least 46 columns x 12 rows.")
-        add(win, h - 1, 1, "Q exit | R refresh")
+        add(win, h - 1, 1, "Q/7 exit | R refresh")
         return
     states = [state for _, state in snap["units"] + snap["containers"]]
     healthy = sum(state in ("active", "running", "healthy") for state in states)
@@ -346,25 +362,31 @@ def draw_overview(win, snap, notice: str):
     if w < 75:
         overview = f"Ready {healthy}/{len(states)} | Bad {failed} | Busy {transitioning} | Unknown {unknown}"
     add(win, 3, 2, overview, tone(color))
-    full = h >= 24 and w >= 80
-    if full:
+    # Single-column cascading panels. Keep every operation available in
+    # standard 24-row SSH terminals; taller displays show the full status table.
+    if h >= 24 and w >= 60:
         box(win, 4, 1, w - 3, 7, "RESOURCE MONITOR")
         meter_col = w - 29
-        for row, title, key in ((5, "CPU load", "cpu"), (6, "Memory", "ram"), (7, "Object disk", "disk")):
+        for row, key in ((5, "cpu"), (6, "ram"), (7, "disk")):
             add(win, row, 3, snap[key][:max(1, meter_col-4)])
             bar(win, row, meter_col, 25, snap["load_pct" if key == "cpu" else key + "_pct"])
         add(win, 8, 3, snap["network"][:w-7])
-        add(win, 9, 3, "CPU bar = 1-min load / logical CPUs, not utilization. Last sample: " + snap["sample_time"], curses.A_DIM)
-        left_width = (w - 4) // 2
-        status_table(win, 11, 1, left_width, "SYSTEM SERVICES", snap["units"])
-        status_table(win, 11, left_width + 2, w - left_width - 4, "CONTAINERS", snap["containers"])
+        add(win, 9, 3, "CPU: 1-min load / logical CPUs, not utilization. Sample: " + snap["sample_time"], curses.A_DIM)
+        row = 11
+        if h >= 38:
+            status_table(win, row, 1, w - 3, "SERVICE & CONTAINER STATUS", snap["units"] + snap["containers"])
+            row += len(states) + 4
+        menu(win, row, w - 3)
+        add(win, h - 3, 1, notice, curses.A_BOLD)
+        rule(win, h - 2, attr=tone(1))
+        add(win, h - 1, 1, "R Refresh   Q/7 Return to shell", curses.A_BOLD)
     else:
         for i, key in enumerate(("cpu", "ram", "disk", "network")):
             add(win, 4 + i, 2, snap[key])
-    add(win, h - 4, 1, notice, curses.A_BOLD)
-    rule(win, h - 3, attr=tone(1))
-    add(win, h - 2, 1, "1 Status  |  2 Logs  |  3 Service actions  |  4 Reboot", tone(1))
-    add(win, h - 1, 1, "5 Storage | R Refresh | Q Return to shell", curses.A_BOLD)
+        add(win, h - 4, 1, notice, curses.A_BOLD)
+        add(win, h - 3, 1, "1 Status | 2 Logs | 3 Actions | 4 Reboot", tone(1))
+        add(win, h - 2, 1, "5 Storage | 6 Password | 7 Shell", tone(1))
+        add(win, h - 1, 1, "R Refresh | Q/7 Return to shell", curses.A_BOLD)
 
 
 def prompt(win, label: str, word: str) -> str:
@@ -475,7 +497,7 @@ def ui(win):
         draw_overview(win, snap, notice)
         win.refresh()
         c = win.getch()
-        if c in (ord("q"), ord("Q"), 27):
+        if c in (ord("q"), ord("Q"), ord("7"), 27):
             return
         if c in (ord("r"), ord("R")):
             snap, notice = snapshot(), "Status refreshed."
@@ -488,15 +510,17 @@ def ui(win):
             n = choose(win, "Bounded, redacted log views", [label for label, _ in LOGS])
             if n is not None:
                 view_log(win, n)
-        elif c == ord("5"):
-            # Restore the normal terminal while running the fixed interactive helper.
+        elif c in (ord("5"), ord("6")):
+            # Restore the normal terminal while running a fixed local helper.
+            args = ("/usr/local/sbin/xcache-storage",) if c == ord("5") else (
+                "/usr/local/sbin/xcache-dashboard-password", "--interactive")
             curses.def_prog_mode()
             curses.endwin()
             try:
-                subprocess.run(("/usr/local/sbin/xcache-storage",), env=ENV, check=False)
+                subprocess.run(args, env=ENV, check=False)
                 input("Press Enter to return to the console...")
             except (OSError, EOFError, KeyboardInterrupt):
-                notice = "Storage console unavailable or cancelled."
+                notice = "Requested local console unavailable or cancelled."
             finally:
                 curses.reset_prog_mode()
                 win.refresh()
@@ -516,6 +540,21 @@ def ui(win):
 
 
 def main() -> int:
+    # XCache kiosk entry point
+    if sys.argv[1:] == ["--kiosk"]:
+        # A separate, nonprivileged tty1 renderer; never fall back to the
+        # authenticated admin console if its account or terminal is wrong.
+        try:
+            if (os.geteuid() == 0 or pwd.getpwnam("xcache-kiosk").pw_uid != os.geteuid()
+                    or os.ttyname(sys.stdin.fileno()) != "/dev/tty1"):
+                return 2
+            target = "/usr/local/lib/xcache-kiosk/xcache-kiosk"
+            os.execv(target, (target,))
+        except (OSError, KeyError):
+            return 2
+        return 2
+    if sys.argv[1:]:
+        return 2
     if not sys.stdin.isatty() or not sys.stdout.isatty() or os.environ.get("TERM") in ("", "dumb", None):
         print("XCache Console requires an interactive terminal.", file=sys.stderr)
         return 2
