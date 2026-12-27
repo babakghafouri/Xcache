@@ -263,3 +263,15 @@ def test_dns_listener_endpoint_uses_read_only_procfs_inspector(monkeypatch):
     monkeypatch.setenv("DNS_PROC_ROOT", "/isolated/proc")
     assert api.dns_listener_stats() == expected
     assert observed == ["/isolated/proc"]
+
+def test_domains_bounded_and_parameterized(monkeypatch):
+    import backend.main as api
+    def fake(sql,params):
+        assert "GROUP BY host" in sql and "LIMIT 100" in sql
+        assert "service={service:String}" in sql
+        assert "ts >= " in sql and "ts < " in sql
+        assert "client_ip" not in sql and "path" not in sql
+        assert params["service"]=="' OR 1=1" and "' OR 1=1" not in sql
+        return [{"host":"updates.example","hit_bytes":12,"miss_bytes":5,"other_bytes":3,"total_bytes":20}]
+    monkeypatch.setattr(api,"query",fake)
+    assert api.domains("15m",service="' OR 1=1")[0]["hit_bytes"]==12
