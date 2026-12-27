@@ -38,6 +38,7 @@ ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "LANG": "C", "HOM
 NIC = re.compile(r"[A-Za-z0-9._-]{1,15}\Z")
 FILENAME = re.compile(r"[A-Za-z0-9._-]+\.yaml\Z")
 EDIT_KEYS = {"dhcp4", "addresses", "routes", "gateway4", "nameservers"}
+MAC = re.compile(r"[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5}\Z")
 
 
 class NetworkError(Exception):
@@ -152,6 +153,36 @@ def desired_request(data):
     return static_values(data["address"], data["gateway"], data["dns"])
 
 
+def configured_binding(selected, iface):
+    # Ubuntu's installer can pin a VM NIC by exact hardware MAC and rename
+    # it to the same explicit interface ID. Never accept wildcard, driver,
+    # name-pattern, compound, virtual or mismatched bindings.
+    if "match" not in selected and "set-name" not in selected:
+        return None
+    match = selected.get("match")
+    if (not isinstance(match, dict) or set(match) != {"macaddress"}
+            or selected.get("set-name") != iface):
+        fail("Only an exact MAC binding to the primary interface name is supported.")
+    mac = match["macaddress"]
+    if (not isinstance(mac, str) or not MAC.fullmatch(mac)
+            or mac.lower() == "00:00:00:00:00:00" or int(mac[:2], 16) & 1):
+        fail("The primary Ethernet MAC binding is invalid.")
+    return mac.lower()
+
+
+def verify_binding(config, iface, runner):
+    selected = config["network"]["ethernets"][iface]
+    mac = configured_binding(selected, iface)
+    if mac is None:
+        return
+    links = run_json(runner, (IP, "-j", "link", "show", "dev", iface))
+    if (len(links) != 1 or not isinstance(links[0], dict)
+            or links[0].get("ifname") != iface or links[0].get("link_type") != "ether"
+            or not isinstance(links[0].get("address"), str)
+            or links[0]["address"].lower() != mac):
+        fail("Configured MAC binding does not match the live primary Ethernet.")
+
+
 def simple_interface(config, iface):
     net = config["network"]
     if net.get("version") != 2 or net.get("renderer", "networkd") != "networkd":
@@ -164,10 +195,11 @@ def simple_interface(config, iface):
     selected = ethernets[iface]
     if not isinstance(selected, dict) or set(selected)-{
             "dhcp4", "dhcp6", "addresses", "gateway4", "routes", "nameservers",
-            "optional", "renderer", "mtu", "accept-ra", "link-local"}:
+            "optional", "renderer", "mtu", "accept-ra", "link-local", "match", "set-name"}:
         fail("The primary Ethernet has unsupported or advanced settings.")
     if selected.get("renderer", "networkd") != "networkd" or selected.get("dhcp4", False) not in (True, False):
         fail("Unsupported primary Ethernet renderer or DHCP mode.")
+    configured_binding(selected, iface)
     ns = selected.get("nameservers", {})
     if not isinstance(ns, dict) or set(ns)-{"addresses", "search"}:
         fail("Advanced DNS configuration requires manual review.")
@@ -236,8 +268,20 @@ def render_yaml(raw: bytes, iface: str, desired: dict, metric: int=100)->bytes:
         ns["addresses"] = desired["dns"]
     if ns:
         updated["nameservers"] = ns
-    candidate_block = yaml.safe_dump(updated, sort_keys=False, default_flow_style=False)
-    replacement = "".join(" "*indent + line for line in candidate_block.splitlines(keepends=True))
+    # Retain exact original bytes of every unedited property, including
+    # quoted/flow MAC match and set-name. Rewrite only IPv4/DNS properties.
+    chunks = []
+    for index, (key, _) in enumerate(target.value):
+        if key.value in EDIT_KEYS:
+            continue
+        first = key.start_mark.line
+        last = target.value[index+1][0].start_mark.line if index+1 < len(target.value) else end
+        if key.start_mark.column != indent or not start <= first < last <= end:
+            fail("Unsupported primary Ethernet property layout.")
+        chunks.extend(lines[first:last])
+    edited = {key: value for key, value in updated.items() if key in EDIT_KEYS}
+    candidate_block = yaml.safe_dump(edited, sort_keys=False, default_flow_style=False)
+    replacement = "".join(chunks) + "".join(" "*indent + line for line in candidate_block.splitlines(keepends=True))
     candidate = ("".join(lines[:start])+replacement+"".join(lines[end:])).encode()
     before["network"]["ethernets"][iface] = updated
     if parse_yaml(candidate) != before:
@@ -367,6 +411,7 @@ class Manager:
             fail("Merged Netplan configuration differs; review locally.")
         iface, live, metric = runtime(self.runner)
         configured = simple_interface(config, iface)
+        verify_binding(config, iface, self.runner)
         if configured["mode"] == "static" and not same_link(configured, live):
             fail("Configured and active static settings differ; review locally.")
         live["mode"] = configured["mode"]
