@@ -6,6 +6,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 target=/usr/local/sbin/xcache-console
 storage=/usr/local/sbin/xcache-storage
 password=/usr/local/sbin/xcache-dashboard-password
+storage_tmpfiles=/etc/tmpfiles.d/xcache-storage.conf
 profile=/etc/profile.d/90-xcache-console.sh
 config=/etc/xcache-console/login-users
 action="${1:-}"
@@ -24,12 +25,13 @@ managed "$profile" 'Managed XCache Console login hook.' || { echo "Refusing unma
 managed "$config" '# Managed XCache Console login accounts' || { echo "Refusing unmanaged login config."; exit 1; }
 if [[ "$action" == --uninstall ]]; then
     [[ $# == 1 ]] || exit 2
-    rm -f -- "$profile" "$target" "$storage" "$config"
+    rm -f -- "$profile" "$target" "$config"
     rmdir /etc/xcache-console 2>/dev/null || true
-    echo "XCache Console uninstalled; normal SSH login unchanged. Shared password helper retained for web use."
+    echo "XCache Console uninstalled; normal SSH login unchanged. Shared password and storage helpers retained for web use."
     exit 0
 fi
 managed "$password" 'XCache managed dashboard password:' || { echo "Refusing unmanaged password helper path."; exit 1; }
+managed "$storage_tmpfiles" 'XCache managed storage runtime' || { echo "Refusing unmanaged storage runtime config."; exit 1; }
 [[ $# -le 2 ]] || exit 2
 operator="${2:-root}"
 [[ "$operator" =~ ^[a-z_][a-z0-9_-]*$ ]] && id "$operator" >/dev/null 2>&1 ||
@@ -43,6 +45,8 @@ fi
 install -d -o root -g root -m 755 /etc/xcache-console
 install -o root -g root -m 755 xcache-console "$target"
 install -o root -g root -m 755 xcache-storage "$storage"
+install -o root -g root -m 644 xcache-storage-tmpfiles.conf "$storage_tmpfiles"
+systemd-tmpfiles --create "$storage_tmpfiles"
 install -o root -g root -m 755 xcache-dashboard-password "$password"
 temp=$(mktemp /etc/xcache-console/.login-users.XXXXXX)
 trap 'rm -f -- "$temp"' EXIT

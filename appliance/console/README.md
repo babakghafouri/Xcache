@@ -258,3 +258,106 @@ This test is not a production migration executor and does not establish
 performance or recovery readiness for the real appliance. The menu remains
 read-only for additional disks until a full appliance-specific implementation
 and planned rehearsal are approved.
+
+### Shared storage maintenance interface (web and terminal)
+
+The same root-owned installed helper remains the single operation boundary
+for both interfaces. It has a bounded JSON protocol in addition to the
+interactive console. The web agent may invoke only the fixed executable
+/usr/local/sbin/xcache-storage --stdin, never a UI-provided command or device
+path. The helper requires root, consumes exactly one JSON document (max
+8192 bytes), rejects duplicate or unexpected fields, and emits one JSON
+object. Exit 0 means ok=true; exit 1 means ok=false and a branded error.
+The helper has a protocol marker, XCache storage JSON protocol: 1.
+
+Supported requests:
+
+    {"op":"status"}
+    {"op":"preview","action":"grow"}
+    {"op":"apply","action":"grow","token":"<one-use preview token>","confirmation":"<exact typed phrase>"}
+
+Status exposes current verified object volume usable filesystem capacity,
+backing capacity, used/available bytes, system/cache/additional disk roles,
+candidate readiness and explicit per-action supported/available/reason
+fields. Unverified capacity is null, not zero; no UUID is exposed in
+status. The only supported mutating action is growing the already enrolled
+cache disk after XFS geometry confirms new backing capacity. The preview
+contains exact device, added bytes, warning and confirmation phrase with
+UUID. It issues a random one-use token valid for 300 seconds, stored in the
+root-only /run/xcache-storage directory. A subsequent preview replaces
+the previous token. Apply serializes with the TUI using the same operation
+lock, consumes the token before any mutation, checks expiry and exact typed
+phrase, and revalidates the enrolled UUID/device, mount, XFS geometry and
+backing size. The web agent additionally binds preview to the authenticated
+administrator and shorter expiry; a failed/expired attempt must preview again.
+Both clients use the same verified restart and capacity check, and no
+arbitrary device path may be supplied. The appliance service profile
+performs XFS growth while the root helper itself has no format or mount
+command. It may take up to 480 seconds for the fixed systemd restart;
+the web agent should enqueue and report success only after verification.
+
+The managed root-only runtime directory is created at boot using the
+xcache-storage tmpfiles configuration, shared between both clients.
+Uninstalling the optional terminal login hook leaves the shared storage
+helper intact for the web agent. No backup file, key, credential or disk
+identifier is committed.
+
+### Future independent-disk operation contract and recovery gates
+
+The actual synthetic LVM rehearsal proved the low-level expansion,
+copy/check, rollback and extension sequence on disposable loop images,
+not production service or fstab migration. The current plain-XFS appliance
+therefore provides explicit read-only candidate readiness for add, remove
+and shrink, not an enabled destructive operation. A production independent
+disk workflow should use a root-owned durable state journal (not volatile
+preview state) with a single active migration transaction and immutable
+source UUID, source/target stable identifiers and major/minor, source and
+target capacity, and recorded original persistent-mount and enrollment
+configuration. Never take device paths from the browser or terminal.
+
+Suggested phase gates:
+- **Candidate verified**: select a numbered eligible disk from fresh
+  inventory, verify its exact persistent ID/size and blank signature checks
+  immediately before any write, preserve system/EFI/root and all holders,
+  and require separate typed authorization for initializing that exact disk.
+- **New target prepared**: create LVM/XFS only on approved new disk;
+  checkpoint target LV and UUID, never change the source device. Failures
+  leave original cache mounted and available, and do not silently erase,
+  retry or reclaim an unknown target. Recovery is a specifically verified
+  transaction-resume or abort.
+- **Data staged**: approved maintenance window, stop cache and analytics
+  writers and ensure source is not being modified; copy object and log tree
+  with ownership, modes, links, xattrs and checksums; verify full comparison,
+  adequate destination space, and mount/UUID identity. Copy failure leaves
+  source authoritative and intact.
+- **Switched / rollback available**: preserve root-owned original fstab and
+  storage enrollment backups before changing them; persist each phase before
+  executing it so restart can distinguish source-authoritative from
+  target-authoritative state. Switch mount and config, verify expected UUID,
+  then test boot, object HITs, capacity, service health and error logs.
+  Any failed switch restores exact prior mount/config and services with
+  original cache preserved. No new traffic is cut over automatically.
+- **Separate reclaim gate**: retain the original disk as rollback until
+  separately confirmed verified/recoverable. Only a separate exact,
+  irreversible typed authorization may initialize the old disk as LVM PV
+  and extend the new LV/XFS; source reclaim cannot be silently included in
+  the first migration. After this gate the old standalone filesystem is gone;
+  a recoverable external backup must exist and all earlier checks must pass.
+- **Future eligible PV add/removal**: for a verified LVM layout, explicitly
+  enroll only a freshly approved blank disk, then extend the approved VG/LV
+  and XFS; preserve immutable journal and health verification. A separate PV
+  may be removed only if all allocated extents can be safely moved to
+  adequate already verified capacity and a recovery plan exists. A fully
+  allocated linear VG generally cannot lose a member without first adding
+  capacity or migrating to a new layout. XFS cannot shrink; cache file
+  retention policy is not filesystem shrink. Do not equate logical limits
+  or cache eviction with physically removing disk capacity.
+
+Before enabling any of these independent disk actions, an isolated
+appliance-equivalent CI fixture must inject failures between each phase and
+prove resume/rollback safety, preserve original data, reject changed disk
+identity, busy/duplicate/root/unknown signatures, check fstab/enrollment
+restore after interrupted switch, and test actual container cache HITs
+and restart on both old and new mounts. At 10Gbps, first measure IO latency,
+queue depth and concurrent HITs; LVM linear adds capacity, not guaranteed
+striping performance, and data migration may need a significant outage.

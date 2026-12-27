@@ -30,6 +30,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends apache2-utils
       - name: Test console and isolated interactive login
         run: python3 -B -m unittest discover -s appliance/console/tests -v
+      - name: Verify root-only storage lock and preview in disposable runtime fixture
+        run: sudo python3 -B -m unittest discover -s appliance/console/tests -p test_storage_contract.py -v
 
   compose-password:
     runs-on: ubuntu-latest

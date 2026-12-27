@@ -1,7 +1,7 @@
 import importlib.machinery
 import importlib.util
 import json
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, nullcontext
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -58,7 +58,7 @@ class StorageTests(unittest.TestCase):
     def test_expanded_device_verified_and_only_fixed_restart(self):
         preview = self.preview()
         self.assertTrue(preview["can_grow"])
-        result = s.apply(preview, "GROW "+UUID, euid=0, planner=self.preview, runner=self.fake_run)
+        result = s.apply(preview, "GROW "+UUID, euid=0, planner=self.preview, runner=self.fake_run, locker=nullcontext)
         self.assertEqual(result["filesystem"], 4*s.GIB)
         self.assertEqual(self.calls.count(s.RESTART),1)
 
@@ -66,10 +66,10 @@ class StorageTests(unittest.TestCase):
         preview = self.preview()
         for answer, euid in (("WRONG", 0), ("GROW "+UUID,1000)):
             with self.assertRaises(ValueError):
-                s.apply(preview, answer, euid=euid, planner=self.preview, runner=self.fake_run)
+                s.apply(preview, answer, euid=euid, planner=self.preview, runner=self.fake_run, locker=nullcontext)
         self.item["size"] += s.GIB
         with self.assertRaises(ValueError):
-            s.apply(preview, "GROW "+UUID, euid=0, planner=self.preview, runner=self.fake_run)
+            s.apply(preview, "GROW "+UUID, euid=0, planner=self.preview, runner=self.fake_run, locker=nullcontext)
         self.assertNotIn(s.RESTART,self.calls)
 
     def test_bad_mount_and_uuid_rejected(self):
@@ -258,7 +258,7 @@ class StorageTests(unittest.TestCase):
         preview = self.preview()
         self.assertFalse(preview["can_grow"])
         with self.assertRaises(ValueError):
-            s.apply(preview,"GROW "+UUID,euid=0, planner=self.preview,runner=self.fake_run)
+            s.apply(preview,"GROW "+UUID,euid=0, planner=self.preview,runner=self.fake_run,locker=nullcontext)
         self.assertNotIn(s.RESTART,self.calls)
 
 
