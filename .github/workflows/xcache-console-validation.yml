@@ -1,0 +1,24 @@
+name: XCache terminal console validation
+on:
+  push:
+    paths:
+      - 'appliance/console/**'
+      - '.github/workflows/xcache-console-validation.yml'
+  pull_request:
+    paths:
+      - 'appliance/console/**'
+      - '.github/workflows/xcache-console-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  console:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate login installer syntax
+        run: |
+          bash -n appliance/console/install.sh
+          bash -n appliance/console/login.sh
+      - name: Test console and isolated interactive login
+        run: python3 -B -m unittest discover -s appliance/console/tests -v
