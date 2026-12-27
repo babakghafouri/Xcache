@@ -283,7 +283,7 @@ def dns_catalog_stats():
         catalog = json.loads(DNS_CATALOG_PATH.read_text(encoding="utf-8"))
         zones, records = catalog["zones"], catalog["records"]
         zone_names = [item["name"] for item in zones]
-        record_names = [item["name"] for item in records]
+        record_names = [item if isinstance(item, str) else item["name"] for item in records]
         source_hash = catalog["source_sha256"]
         if (
             catalog.get("schema_version") != 1
