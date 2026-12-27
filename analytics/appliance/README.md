@@ -1,8 +1,21 @@
 # XCache appliance operations (opt-in)
 
-The default analytics stack remains read-only. This optional extension adds Settings → Appliance operations: live service/container state, named service restart, host reboot, configuration backup and download, and recent audited job results. It requires the adaptive systemd appliance (the separate `feature/xcache-adaptive-appliance` work), Linux, systemd, a root-managed Docker daemon and standard analytics container UID/GID 10001. Do not enable it on an existing production server without testing in an isolated VM.
+The default analytics stack remains read-only. This optional extension adds Appliance operations in navigation (also linked from Alert settings): live service/container state, named service restart, host reboot, configuration backup and download, and recent audited job results. It requires the adaptive systemd appliance (the separate `feature/xcache-adaptive-appliance` work), Linux, systemd, a root-managed Docker daemon and standard analytics container UID/GID 10001. Do not enable it on an existing production server without testing in an isolated VM.
 
 ## One-time enablement
+
+**Adaptive appliance shortcut:** after checking out this branch on the isolated appliance, with the original adaptive systemd unit and local `.env` intact, run as root from its analytics directory:
+
+```bash
+bash appliance/prepare-operations.sh http://127.0.0.1:8088
+# For a local forward from port 18088 to private server port 8088, use
+# http://127.0.0.1:18088 instead. Origin is the browser's exact address.
+# Once preparation is successful and maintenance is approved:
+systemctl restart xcache-analytics.service
+```
+
+Preparation stages the relay, agent and Compose systemd drop-in but does not intentionally restart the running analytics containers. It applies at the next restart or boot. It refuses to modify a custom unit or existing relay, rolls back the local configuration on preparation failure, and leaves cache and database volumes intact. For a different deployment, use the manual steps below.
+
 
 1. Install the adaptive appliance first; verify the existing `xcache-lancache.service` and `xcache-analytics.service` and normal cache health, then install this branch's analytics code. Keep the existing analytics credentials, data volumes, clickhouse database and log paths. No default branch merge or production rollout occurs from this change.
 2. On the appliance host, as root, from the analytics directory, run `bash appliance/install-host-agent.sh`. This installs the systemd host agent with a root-owned Unix socket and adds an ordering dependency to the analytics service. It refuses to use an unrelated existing GID 10001. It does not expose a TCP port.
@@ -31,7 +44,7 @@ For a **LanCache** restart, the agent invokes the adaptive LanCache and Analytic
 
 ## Configuration backup is not a full data backup
 
-The archive contains only a fixed allowlist of root-owned regular configuration files: adaptive tuning scripts, known LanCache compose and hook, storage UUID configuration, and the three systemd units. Each present file is listed with its SHA256 and missing files are reported in manifest.json. The agent refuses symlinks, untrusted ownership/permissions and oversized entries. The archive excludes `.env`, passwords, keys, cache objects, raw logs, ClickHouse database/state and all directory-recursive exports. Do not put credentials in the whitelisted scripts or compose files. Files may contain local storage identifiers or internal settings; treat the archive as private and store it on a protected backup destination. Download requires the same authenticated operator. The archive is not portable without adjusting storage IDs and separately provisioning credentials.
+The archive contains only a fixed allowlist of root-owned regular configuration files: adaptive tuning scripts, known LanCache compose and hook, storage UUID configuration, the three adaptive systemd units, and the operations agent/Compose integration files. Each present file is listed with its SHA256 and missing files are reported in manifest.json. The agent refuses symlinks, untrusted ownership/permissions and oversized entries. The archive excludes `.env`, passwords, keys, cache objects, raw logs, ClickHouse database/state and all directory-recursive exports. Do not put credentials in the whitelisted scripts or compose files. Files may contain local storage identifiers or internal settings; treat the archive as private and store it on a protected backup destination. Download requires the same authenticated operator. The archive is not portable without adjusting storage IDs and separately provisioning credentials.
 
 For actual recovery, verify manifest hashes, review file contents, re-create dashboard and relay secrets locally, enroll the intended cache filesystem and restore only the explicitly reviewed config files in a maintenance window. ClickHouse and collector state require their separate consistent backups described in the main analytics README. Never use `docker compose down -v` as a restart or backup operation.
 

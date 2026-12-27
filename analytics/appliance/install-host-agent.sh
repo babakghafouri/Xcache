@@ -26,7 +26,6 @@ After=xcache-ops.service
 UNIT
 systemctl daemon-reload
 systemctl enable --now xcache-ops.service
-systemctl restart xcache-ops.service
 systemctl is-active --quiet xcache-ops.service
 test -S /run/xcache-ops/agent.sock
 echo 'Host agent ready; the dashboard relay is still disabled until its explicit Compose opt-in.'

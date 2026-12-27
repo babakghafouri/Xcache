@@ -46,6 +46,11 @@ BACKUP_PATHS = (
     "/etc/systemd/system/xcache-autotune.service",
     "/etc/systemd/system/xcache-lancache.service",
     "/etc/systemd/system/xcache-analytics.service",
+    "/usr/local/lib/xcache-ops/host_agent.py",
+    "/etc/systemd/system/xcache-ops.service",
+    "/etc/systemd/system/xcache-analytics.service.d/80-ops-dependency.conf",
+    "/etc/systemd/system/xcache-analytics.service.d/81-ops-compose.conf",
+    "/opt/xcache-analytics/analytics/docker-compose.operations.yml",
 )
 
 

@@ -6,7 +6,7 @@
 
 ## مدیریت اختیاری Appliance
 
-برای کنترل محدود سرویس‌ها، ریبوت و بکاپ تنظیمات از Settings به [راهنمای Appliance operations](appliance/README.md) مراجعه کنید. این قابلیت به صورت پیش‌فرض خاموش است.
+برای کنترل محدود سرویس‌ها، ریبوت و بکاپ تنظیمات از منوی Appliance operations (همچنین لینک در Alert settings) به [راهنمای Appliance operations](appliance/README.md) مراجعه کنید. این قابلیت به صورت پیش‌فرض خاموش است.
 
 ## معماری
 
@@ -71,6 +71,16 @@ geoip/
   GeoLite2-City.mmdb
   GeoLite2-ASN.mmdb
 ```
+
+اگر فایل‌های GeoLite2 موجود نیستند، یا برای یک IP پاسخ معتبری نمی‌دهند، نسخه Lite پایگاه داده DB-IP نیز به‌صورت مستقل برای City و ASN پشتیبانی می‌شود. فایل محلی و معتبر MMDB را با این نام‌ها قرار دهید:
+
+```text
+geoip/
+  DBIP-City.mmdb
+  DBIP-ASN.mmdb
+```
+
+این Collector نوع پایگاه داده را از metadata اعتبارسنجی می‌کند؛ فایل DB-IP با تغییر نام به GeoLite2 استفاده نمی‌شود. ابتدا GeoLite2 در صورت وجود و سپس DB-IP Lite بررسی می‌شود. ASN صفر، خصوصی/CGNAT و داده نامعتبر همچنان Unknown هستند. داده‌های DB-IP Lite دارای مجوز [CC BY 4.0 و الزام درج منبع](https://db-ip.com/db/lite.php) هستند؛ لینک منبع در فوتر داشبورد وجود دارد. [ساختار City](https://db-ip.com/db/format/ip-to-city-lite/mmdb.html) و [ASN](https://db-ip.com/db/format/ip-to-asn-lite/mmdb.html) سرویس را ببینید. دیتابیس‌ها در Git توزیع نمی‌شوند.
 
 فایل‌ها باید برای UID 10001 خواندنی باشند. فایل MMDB در مخزن یا ZIP توزیع نمی‌شود. به‌روزرسانی دوره‌ای را مطابق مجوز MaxMind انجام دهید و پس از جایگزینی فایل‌ها `docker compose restart collector` بزنید. رکوردهای قبلی خودکار بازنویسی نمی‌شوند. IP خصوصی، CGNAT، loopback و IP فاقد نتیجه به صورت Unknown ثبت می‌شوند. نام ASN سازمان دارنده ASN است، نه الزاماً ISP نهایی. در صورت NAT یا پراکسی، IP مشاهده‌شده ممکن است IP مشترک واقعی نباشد. X-Forwarded-For خام عمداً مورد اعتماد نیست؛ در صورت وجود reverse proxy مورد اعتماد، Real IP را در Nginx منبع به‌درستی پیکربندی کنید.
 

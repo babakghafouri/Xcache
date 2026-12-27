@@ -2,7 +2,6 @@ import React,{useEffect,useState} from 'react';
 import {get,put} from './api';
 import {date,brandAlertText} from './format';
 import {Table} from './ui';
-import {ApplianceOperations} from './ApplianceOperations';
 
 const fields=[
   ['disk_warning_pct','Disk warning (%)'],['disk_critical_pct','Disk critical (%)'],
@@ -17,7 +16,7 @@ const defaults={
   swap_warning_pct:85,swap_critical_pct:95,
 };
 
-export function Settings(){
+export function Settings({onNavigate}){
   const [values,setValues]=useState(null);
   const [seconds,setSeconds]=useState(10);
   const [source,setSource]=useState('environment');
@@ -84,7 +83,7 @@ export function Settings(){
           <p className="dash-note">History is retained for 180 days. Only state changes and severity changes are recorded; resolved alerts remain available for review.</p>
         </div>
       </section>
-      <ApplianceOperations/>
+      <section className="md-card" style={{marginTop:16}}><header className="md-card-header"><h3 className="card-title">Appliance operations</h3></header><div className="md-card-body"><p className="dash-note">Manage host status, service restart and configuration backup in the opt-in operations panel.</p><button type="button" onClick={()=>onNavigate('operations')}>Open Appliance operations</button></div></section>
     </div>
   </section>;
 }

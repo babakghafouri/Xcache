@@ -59,28 +59,28 @@ export function ApplianceOperations(){
       setNotice('Operation not confirmed: '+e.message+'. Check recent operations before trying again.');
     }finally{setBusy(false)}
   }
-  return <section className="md-card" style={{marginTop:16}}>
-    <header className="md-card-header"><h3 className="card-title">Appliance operations</h3></header>
+  return <section className="md-card appliance-operations">
+    <header className="md-card-header"><h2 className="card-title">Appliance operations</h2></header>
     <div className="md-card-body">
       <p className="dash-note">Host operations are opt-in and limited to the approved service list. Restart never clears cached files. Configuration backups are not data backups.</p>
       {error&&<p role="status" className="dash-note">{error}</p>}
       {snapshot?.available&&<>
-        <div className="tool-cards">
-          {Object.entries(snapshot.units||{}).map(([name,value])=><div key={name}><strong>{name}</strong><p>{value}</p></div>)}
-          {Object.entries(snapshot.containers||{}).map(([name,value])=><div key={name}><strong>{name}</strong><p>{value}</p></div>)}
+        <div className="ops-grid">
+          {Object.entries(snapshot.units||{}).map(([name,value])=><div className="ops-status" key={name}><strong>{name}</strong><span>{value}</span></div>)}
+          {Object.entries(snapshot.containers||{}).map(([name,value])=><div className="ops-status" key={name}><strong>{name}</strong><span>{value}</span></div>)}
         </div>
-        <div className="tool-cards">
-          <div className="field"><label htmlFor="ops-target">Service to restart</label>
+        <div className="ops-grid">
+          <div className="field ops-action"><label htmlFor="ops-target">Service to restart</label>
             <select id="ops-target" value={selected} onChange={e=>setSelected(e.target.value)}>
               {(snapshot.restart_targets||[]).map(target=><option key={target} value={target}>{labels[target]||target}</option>)}
             </select>
             <button type="button" disabled={disabled} onClick={()=>perform('restart',selected)}>Restart service</button>
           </div>
-          <div className="field"><span>Configuration backup</span>
+          <div className="field ops-action"><span>Configuration backup</span>
             <button type="button" disabled={disabled} onClick={()=>perform('backup','configuration')}>Create backup</button>
             {(snapshot.backup_ids||[]).slice().reverse().map(id=><a key={id} href={'/api/appliance/backups/'+id} download>Download {id.slice(0,8)}</a>)}
           </div>
-          <div className="field"><label htmlFor="ops-reboot">Type REBOOT to confirm server reboot</label>
+          <div className="field ops-action"><label htmlFor="ops-reboot">Type REBOOT to confirm server reboot</label>
             <input id="ops-reboot" value={rebootText} onChange={e=>setRebootText(e.target.value)} autoComplete="off"/>
             <button type="button" disabled={disabled||rebootText!=='REBOOT'} onClick={()=>perform('reboot','host',rebootText)}>Reboot server</button>
           </div>

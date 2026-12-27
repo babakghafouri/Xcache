@@ -68,6 +68,22 @@ try {
  await page.locator('.dash-app-row').filter({hasText:'Steam'}).waitFor();
  await page.locator('.dash-list-row').filter({hasText:'192.0.2.10'}).waitFor();
  await page.locator('.country-tile').filter({hasText:'Unknown'}).waitFor();
+ const asnCard=page.locator('[data-card="asn"]');
+ await asnCard.getByText('No known ASN in the selected range.',{exact:false}).waitFor();
+ const geoTestRoute=route=>route.fulfill({json:[
+  {country:'Unknown',region:'Unknown',city:'Unknown',asn:0,isp:'Unknown',total_bytes:90},
+  {country:'IR',region:'test-region',city:'test-city',asn:64512,isp:'Test ASN organisation',total_bytes:1000},
+  {country:'IR',region:'test-region',city:'another-city',asn:64512,isp:'Test ASN organisation',total_bytes:500},
+  {country:'IR',region:'test-region',city:'test-city',asn:64513,isp:'Another test organisation',total_bytes:80},
+ ]});
+ await page.route(/\/api\/geography(?:\?|$)/,geoTestRoute);
+ await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await asnCard.getByText('AS64512',{exact:true}).waitFor();
+ assert.equal(await asnCard.getByText('AS64512',{exact:true}).count(),1);
+ assert.equal(await asnCard.locator('.asn-total strong').textContent(),'2');
+ await page.unroute(/\/api\/geography(?:\?|$)/,geoTestRoute);
+ await page.getByRole('button',{name:'Refresh',exact:true}).click();
+
  await page.locator('.dash-traffic canvas').waitFor();
  await page.locator('.dash-resources .resource-chart canvas').waitFor();
  await page.locator('.dash-resources .resource-meta').getByText('RAM used / total').waitFor();
@@ -101,9 +117,13 @@ try {
  assert.equal((await cards())[1],'capacity');
  assert.equal(await page.locator('[data-card="capacity"]').getAttribute('data-span'),'6');
  assert.ok(!(await cards()).includes('flow'));
+ await page.getByRole('button',{name:'Add Card',exact:true}).click();
+ await page.getByRole('region',{name:'Card catalog'}).waitFor();
+ await page.getByRole('button',{name:'Add Cache flow',exact:true}).click();
+ assert.equal((await cards()).filter(id=>id==='flow').length,1);
+ assert.equal(await page.getByRole('button',{name:'Already added Cache flow',exact:true}).isDisabled(),true);
+ await page.getByRole('button',{name:'Close catalog'}).click();
  await page.getByRole('button',{name:'Customize dashboard'}).click();
- await page.getByRole('button',{name:'Show Cache flow'}).click();
- assert.ok((await cards()).includes('flow'));
  await page.getByRole('button',{name:'Reset layout'}).click();
  await page.getByRole('button',{name:'Done',exact:true}).click();
  assert.equal((await cards())[1],'network');
@@ -138,6 +158,56 @@ try {
  await page.getByRole('heading',{name:'Gaming CDN inventory',exact:true}).waitFor();
  await page.getByText('cache.steamcontent.com',{exact:true}).waitFor();
  await page.getByText('Observed from XCache access logs',{exact:true}).waitFor();
+ await go('Appliance operations');
+ await page.getByRole('heading',{name:'Appliance operations',exact:true}).waitFor();
+ await page.getByText('Host operations unavailable (disabled, reconnecting or host agent offline).',{exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Reboot server'}).count(),0);
+ // Test the enabled controls with a fake agent response, never execute a host command.
+ const opsJobs=[],opsPosts=[];
+ const fakeNonce='a'.repeat(64),fakeBackupId='b'.repeat(32);
+ await page.route(/\/api\/appliance\/status(?:\?|$)/,route=>route.fulfill({json:{
+   available:true,units:{'xcache-lancache.service':'active'},containers:{lancache:'running'},
+   jobs:opsJobs,restart_targets:['lancache','collector','backend','frontend','clickhouse','analytics'],
+   backup_ids:opsJobs.some(j=>j.action==='backup')?[fakeBackupId]:[],
+ }}));
+ await page.route(/\/api\/appliance\/challenge$/,route=>{
+   assert.equal(route.request().headers()['x-xcache-operation'],'1');
+   opsPosts.push(['challenge',route.request().postDataJSON()]);
+   return route.fulfill({json:{nonce:fakeNonce,expires_in:60}});
+ });
+ await page.route(/\/api\/appliance\/execute$/,route=>{
+   const args=route.request().postDataJSON();
+   assert.equal(args.nonce,fakeNonce);
+   opsPosts.push(['execute',args]);
+   const id=args.action==='backup'?fakeBackupId:opsJobs.length.toString(16).padStart(32,'0');
+   const job={id,action:args.action,target:args.target,actor:'admin',state:'succeeded',created_at:Date.now()/1000};
+   opsJobs.push(job);
+   return route.fulfill({status:202,json:job});
+ });
+ await page.getByRole('button',{name:'Restart service'}).waitFor();
+ await page.getByLabel('Service to restart').selectOption('collector');
+ page.once('dialog',dialog=>dialog.accept());
+ await page.getByRole('button',{name:'Restart service'}).click();
+ await page.getByText('Accepted restart / collector',{exact:false}).waitFor();
+ assert.deepEqual(opsPosts[0],['challenge',{action:'restart',target:'collector'}]);
+ assert.deepEqual(opsPosts[1],['execute',{action:'restart',target:'collector',nonce:fakeNonce,confirmation:''}]);
+ page.once('dialog',dialog=>dialog.accept());
+ await page.getByRole('button',{name:'Create backup'}).click();
+ await page.getByText('Accepted backup / configuration',{exact:false}).waitFor();
+ await page.getByRole('link',{name:'Download bbbbbbbb'}).waitFor();
+ assert.equal(await page.getByRole('link',{name:'Download bbbbbbbb'}).getAttribute('href'),'/api/appliance/backups/'+fakeBackupId);
+ const reboot=page.getByRole('button',{name:'Reboot server'});
+ assert.equal(await reboot.isDisabled(),true);
+ await page.getByLabel('Type REBOOT to confirm server reboot').fill('REBOOT');
+ assert.equal(await reboot.isDisabled(),false);
+ const beforeCancel=opsPosts.length;
+ page.once('dialog',dialog=>dialog.dismiss());
+ await reboot.click();
+ assert.equal(opsPosts.length,beforeCancel);
+ page.once('dialog',dialog=>dialog.accept());
+ await reboot.click();
+ await page.getByText('Accepted reboot / host',{exact:false}).waitFor();
+ assert.equal(opsPosts.at(-1)[1].confirmation,'REBOOT');
  await go('Alert settings');
  await page.getByRole('heading',{name:'Alert settings',exact:true}).waitFor();
  await page.getByRole('heading',{name:'Alert history · last 100 transitions',exact:true}).waitFor();
