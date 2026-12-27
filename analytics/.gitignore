@@ -1,4 +1,5 @@
 .env
+.env.ops-*
 *.mmdb
 __pycache__/
 .pytest_cache/

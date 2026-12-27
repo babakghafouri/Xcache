@@ -70,32 +70,140 @@ def parse_line(line, store_query=False):
         cache_status=cs if cs in KNOWN else 'UNKNOWN', host=host, service=service_for(cache,host)[:128], request_time=rt)
 
 class Geo:
+    """Prefer GeoLite2; use independently validated local DB-IP Lite MMDBs as fallback."""
+    DBIP_TYPES = {
+        'City': {'DBIP-City-Lite', 'DBIP-City-Lite (compat=GeoLite2-City)'},
+        'ASN': {'DBIP-ASN-Lite', 'DBIP-ASN-Lite (compat=GeoLite2-ASN)'},
+    }
+
     def __init__(self, directory):
         import geoip2.database
+        import maxminddb
         self.readers = {}
-        for kind in ('City','ASN'):
-            try: self.readers[kind] = geoip2.database.Reader(str(Path(directory)/f'GeoLite2-{kind}.mmdb'))
-            except (OSError, ValueError): LOG.warning('GeoLite2 %s unavailable; using Unknown',kind)
+        self.dbip_readers = {}
+        self.lookup_warnings = set()
+        for kind in ('City', 'ASN'):
+            reader = None
+            try:
+                reader = geoip2.database.Reader(str(Path(directory) / f'GeoLite2-{kind}.mmdb'))
+                if reader.metadata().database_type not in (f'GeoLite2-{kind}', f'GeoIP2-{kind}'):
+                    raise ValueError('Incorrect GeoLite2 database type')
+                self.readers[kind] = reader
+            except (OSError, ValueError, maxminddb.InvalidDatabaseError):
+                if reader is not None:
+                    reader.close()
+            reader = None
+            try:
+                reader = maxminddb.open_database(str(Path(directory) / f'DBIP-{kind}.mmdb'))
+                if reader.metadata().database_type not in self.DBIP_TYPES[kind]:
+                    raise ValueError('Incorrect DB-IP Lite database type')
+                self.dbip_readers[kind] = reader
+            except (OSError, ValueError, maxminddb.InvalidDatabaseError):
+                if reader is not None:
+                    reader.close()
+            if kind in self.readers:
+                LOG.info('GeoLite2 %s loaded%s', kind, ' with DB-IP Lite fallback' if kind in self.dbip_readers else '')
+            elif kind in self.dbip_readers:
+                LOG.info('DB-IP Lite %s loaded (GeoLite2 unavailable)', kind)
+            else:
+                LOG.warning('No validated %s MMDB available; using Unknown', kind)
+
+    @staticmethod
+    def _text(value):
+        return value.strip() if isinstance(value, str) and value.strip() else 'Unknown'
+
+    @staticmethod
+    def _country(value):
+        return value if isinstance(value, str) and re.fullmatch(r'[A-Z]{2}', value) and value != 'ZZ' else 'Unknown'
+
+    @staticmethod
+    def _asn(value):
+        return value if type(value) is int and 0 < value <= 2**32 - 1 else 0
+
+    @classmethod
+    def _name(cls, record):
+        if not isinstance(record, dict):
+            return 'Unknown'
+        names = record.get('names')
+        if not isinstance(names, dict):
+            return 'Unknown'
+        english = cls._text(names.get('en'))
+        if english != 'Unknown':
+            return english
+        return next((cls._text(v) for _,v in sorted(names.items()) if cls._text(v) != 'Unknown'), 'Unknown')
+
+    @classmethod
+    def _dbip_city(cls, record):
+        if not isinstance(record, dict):
+            return {}
+        country = record.get('country')
+        country = cls._country(country.get('iso_code')) if isinstance(country, dict) else 'Unknown'
+        subdivisions = record.get('subdivisions')
+        region = 'Unknown'
+        if isinstance(subdivisions, list):
+            region = next((cls._name(x) for x in reversed(subdivisions) if cls._name(x) != 'Unknown'), 'Unknown')
+        return dict(country=country, region=region, city=cls._name(record.get('city')))
+
+    @classmethod
+    def _dbip_asn(cls, record):
+        if not isinstance(record, dict):
+            return {}
+        number = cls._asn(record.get('autonomous_system_number'))
+        return dict(asn=number, isp=cls._text(record.get('autonomous_system_organization')) if number else 'Unknown')
+
+    def _warning(self, provider, kind, exc):
+        key = provider, kind
+        if key not in self.lookup_warnings:
+            self.lookup_warnings.add(key)
+            LOG.warning('%s %s lookup failed (%s); falling back or using Unknown',
+                        provider, kind, type(exc).__name__)
 
     @lru_cache(maxsize=100000)
     def lookup(self, ip):
         from geoip2.errors import AddressNotFoundError
-        out = dict(country='Unknown',region='Unknown',city='Unknown',asn=0,isp='Unknown')
-        if not ipaddress.ip_address(ip).is_global: return out
-        try:
-            if 'City' in self.readers:
-                x=self.readers['City'].city(ip)
-                out.update(country=x.country.iso_code or 'Unknown',region=x.subdivisions.most_specific.name or 'Unknown',city=x.city.name or 'Unknown')
-        except AddressNotFoundError: pass
-        try:
-            if 'ASN' in self.readers:
-                x=self.readers['ASN'].asn(ip); out.update(asn=x.autonomous_system_number or 0,isp=x.autonomous_system_organization or 'Unknown')
-        except AddressNotFoundError: pass
+        from maxminddb import InvalidDatabaseError
+        out = dict(country='Unknown', region='Unknown', city='Unknown', asn=0, isp='Unknown')
+        addr = ipaddress.ip_address(ip)
+        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+            addr = addr.ipv4_mapped
+        if not addr.is_global:
+            return out
+        ip = str(addr)
+        failures = (OSError, ValueError, TypeError, AttributeError, KeyError, RuntimeError, InvalidDatabaseError)
+        for kind in ('City', 'ASN'):
+            found = False
+            if kind in self.readers:
+                try:
+                    if kind == 'City':
+                        x = self.readers[kind].city(ip)
+                        location = dict(country=self._country(x.country.iso_code),
+                                        region=self._text(x.subdivisions.most_specific.name),
+                                        city=self._text(x.city.name))
+                        found = any(v != 'Unknown' for v in location.values())
+                        if found:
+                            out.update(location)
+                    else:
+                        x = self.readers[kind].asn(ip)
+                        number = self._asn(x.autonomous_system_number)
+                        found = number != 0
+                        if found:
+                            out.update(asn=number, isp=self._text(x.autonomous_system_organization))
+                except AddressNotFoundError:
+                    pass
+                except failures as exc:
+                    self._warning('GeoLite2', kind, exc)
+            if not found and kind in self.dbip_readers:
+                try:
+                    record = self.dbip_readers[kind].get(ip)
+                    out.update(self._dbip_city(record) if kind == 'City' else self._dbip_asn(record))
+                except failures as exc:
+                    self._warning('DB-IP Lite', kind, exc)
         return out
 
     def close(self):
         self.lookup.cache_clear()
-        for r in self.readers.values(): r.close()
+        for reader in (*self.readers.values(), *self.dbip_readers.values()):
+            reader.close()
 
 class Spool:
     def __init__(self, path):

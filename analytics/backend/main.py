@@ -18,6 +18,7 @@ from backend.storage import StorageSampler
 from backend.capacity import cache_capacity
 from backend.dns_health import inspect_dns_listeners
 from backend.collector import collector_status
+from backend.appliance import router as appliance_router
 from backend.alerts import (
     DEFAULT_THRESHOLDS, MAX_RESOURCE_SUSTAINED_SECONDS, PAIRS,
     evaluate_alerts, load_thresholds, load_resource_sustained_seconds,
@@ -265,6 +266,7 @@ async def lifespan(app):
         await asyncio.gather(*tasks,return_exceptions=True)
 
 app=FastAPI(title='XCache Analytics',version='1.0.0',docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
+app.include_router(appliance_router)
 
 
 @app.get('/api/dns/catalog')
