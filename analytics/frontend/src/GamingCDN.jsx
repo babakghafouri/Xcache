@@ -3,7 +3,7 @@ import {Feedback,Table,useData} from './ui';
 import {Metric} from './Shell';
 import {num,size,pct} from './format';
 
-export function GamingCDN({params,refresh,poll}) {
+export function GamingCDN({params,refresh,poll,onNavigate}) {
   const state=useData('cdns',params,refresh,true,poll);
   const rows=state.data||[];
   const totals=rows.reduce((sum,row)=>({
@@ -19,7 +19,7 @@ export function GamingCDN({params,refresh,poll}) {
         <h2 className="card-title">Gaming CDN inventory</h2>
         <span className="md-count">{rows.length} host mappings</span>
       </div>
-      <span className="md-range-note">Observed from XCache access logs</span>
+      <div className="md-actions"><span className="md-range-note">Observed from XCache access logs</span><button type="button" onClick={()=>onNavigate('apps')}>Back to Apps Usage</button></div>
     </header>
     <div className="md-card-body">
       <div className="tool-cards">
