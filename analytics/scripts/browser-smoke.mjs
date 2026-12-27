@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {mkdir,readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 const {chromium}=await import(pathToFileURL(process.env.XCACHE_BROWSER_MODULE).href);
 const browser=await chromium.launch({headless:true});
@@ -205,7 +206,7 @@ try {
  });
 
  await page.route(/\/api\/appliance\/status(?:\?|$)/,route=>route.fulfill({json:{
-   available:true,units:{'xcache-lancache.service':'active','xcache-analytics.service':'activating','xcache-autotune.service':'unknown'},containers:{lancache:'running','lancache-analytics-collector-1':'running','lancache-analytics-backend-1':'failed','lancache-analytics-frontend-1':'exited','lancache-analytics-clickhouse-1':'missing'},
+   available:true,restore_supported:true,units:{'xcache-lancache.service':'active','xcache-analytics.service':'activating','xcache-autotune.service':'unknown'},containers:{lancache:'running','lancache-analytics-collector-1':'running','lancache-analytics-backend-1':'failed','lancache-analytics-frontend-1':'exited','lancache-analytics-clickhouse-1':'missing'},
    jobs:opsJobs,restart_targets:['lancache','collector','backend','frontend','clickhouse','analytics'],
    backup_ids:opsJobs.some(j=>j.action==='backup')?[fakeBackupId]:[],
  }}));
@@ -222,6 +223,21 @@ try {
    const job={id,action:args.action,target:args.target,actor:'admin',state:'succeeded',created_at:Date.now()/1000};
    opsJobs.push(job);
    return route.fulfill({status:202,json:job});
+ });
+ const restorePosts=[];
+ let rejectRestore=true;
+ await page.route('**/api/appliance/restore/preview',route=>{
+  assert.equal(route.request().headers()['x-xcache-operation'],'1');
+  const args=route.request().postDataJSON();restorePosts.push(['preview',args]);
+  assert.deepEqual(args,{sha256:createHash('sha256').update(backupZip).digest('hex'),size:backupZip.length});
+  if(rejectRestore)return route.fulfill({status:404,json:{detail:'Selected file does not match a retained local backup'}});
+  return route.fulfill({json:{backup_id:fakeBackupId,signed:true,files:[{path:'xcache/cache/compose.yaml',change:'replace'}],skipped:['xcache/bin/autotune'],nonce:fakeNonce,expires_in:120,mount_compatible:true,has_changes:true}});
+ });
+ await page.route('**/api/appliance/restore/execute',route=>{
+  const args=route.request().postDataJSON();restorePosts.push(['execute',args]);
+  assert.deepEqual(args,{nonce:fakeNonce,confirmation:'RESTORE'});
+  const job={id:'c'.repeat(32),action:'restore',target:'configuration',actor:'admin',state:'succeeded',created_at:Date.now()/1000,rollback_id:'c'.repeat(32)};
+  opsJobs.push(job);return route.fulfill({status:202,json:job});
  });
  const maintenance=page.locator('.appliance-operations');
  const restartCollector=page.getByRole('button',{name:'Restart Collector',exact:true});
@@ -265,6 +281,27 @@ try {
  await page.getByRole('link',{name:/Download bbbbbbbb/}).waitFor();
  assert.equal(await page.getByRole('link',{name:/Download bbbbbbbb/}).getAttribute('href'),'/api/appliance/backups/'+fakeBackupId);
 
+ const restorePreview=page.getByRole('button',{name:'Preview restore',exact:true});
+ assert.equal(await restorePreview.isDisabled(),true);
+ await page.getByLabel('Select backup ZIP').setInputFiles({name:'xcache-config.zip',mimeType:'application/zip',buffer:backupZip});
+ await restorePreview.click();
+ await page.getByRole('alert').filter({hasText:'Selected file does not match a retained local backup'}).waitFor();
+ assert.equal(restorePosts.length,1);
+ rejectRestore=false;
+ await restorePreview.click();
+ await page.getByText('Signed local archive',{exact:false}).waitFor();
+ await page.getByText('xcache/cache/compose.yaml:',{exact:false}).waitFor();
+ const restoreButton=page.getByRole('button',{name:'Restore configuration',exact:true});
+ assert.equal(await restoreButton.isDisabled(),true);
+ await page.getByLabel('Type RESTORE to confirm configuration restore').fill('RESTORE');
+ page.once('dialog',dialog=>dialog.dismiss());
+ await restoreButton.click();
+ assert.equal(restorePosts.length,2);
+ page.once('dialog',dialog=>dialog.accept());
+ await restoreButton.click();
+ await page.getByText('Restore accepted',{exact:false}).waitFor();
+ assert.equal(restorePosts.length,3);
+ await shot('maintenance-restore');
  const reboot=page.getByRole('button',{name:'Reboot server'});
  assert.equal(await reboot.isDisabled(),true);
  await page.getByLabel('Type REBOOT to confirm server reboot').fill('REBOOT');

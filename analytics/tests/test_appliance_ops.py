@@ -135,9 +135,9 @@ def test_backup_contains_only_approved_files_and_same_operator_can_download(agen
     wait_job(agent, "succeeded")
     data = base64.b64decode(agent.download("admin", result["id"])["archive"])
     with zipfile.ZipFile(io.BytesIO(data)) as z:
-        assert set(z.namelist()) == {"opt/lancache/compose.yaml", "opt/lancache/storage.json", "manifest.json"}
+        assert set(z.namelist()) == {"xcache/cache/compose.yaml", "xcache/cache/storage.json", "manifest.json"}
         manifest = json.loads(z.read("manifest.json"))
-        assert set(manifest["files"]) == {"opt/lancache/compose.yaml", "opt/lancache/storage.json"}
+        assert set(manifest["files"]) == {"xcache/cache/compose.yaml", "xcache/cache/storage.json"}
         assert all(len(digest) == 64 for digest in manifest["files"].values())
     for actor, ident in [("viewer", result["id"]), ("admin", "../../etc/passwd")]:
         with pytest.raises(h.Rejected):

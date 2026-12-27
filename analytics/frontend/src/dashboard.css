@@ -183,3 +183,6 @@
 .ops-download-history summary{cursor:pointer}
 .ops-download-history .ops-downloads{padding-top:.4rem}
 .ops-downloads a[aria-disabled=true]{opacity:.55;cursor:not-allowed}
+
+.appliance-operations input[type=file]{max-width:100%;min-width:0}
+.appliance-operations .ops-backup-ready li{overflow-wrap:anywhere}
