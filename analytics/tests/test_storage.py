@@ -1,17 +1,17 @@
 from backend.storage import StorageSampler, parse_diskstats
 
 
-def row(name="sda", minor=0, reads=16, rsectors=90, writes=33, wsectors=120):
-    return f"8 {minor} {name} {reads} 0 {rsectors} 0 {writes} 0 {wsectors} 0 0 0 0"
+def row(name="sda", minor=0, reads=16, rsectors=90, writes=33, wsectors=120, read_ms=0,write_ms=0,busy_ms=0):
+    return f"8 {minor} {name} {reads} 0 {rsectors} {read_ms} {writes} 0 {wsectors} {write_ms} 0 {busy_ms} 0"
 
 
 def test_parse_keeps_device_id_and_never_aggregates_layers():
     data = "\n".join([row(), row("sda1", 1), row("dm-0", 2),
                       row("loop0", 3), row("ram0", 4), "invalid", row(reads=-1)])
     assert parse_diskstats(data) == {
-        "sda": ((8, 0), (16, 90, 33, 120)),
-        "sda1": ((8, 1), (16, 90, 33, 120)),
-        "dm-0": ((8, 2), (16, 90, 33, 120)),
+        "sda": ((8, 0), (16, 90, 33, 120, 0, 0, 0)),
+        "sda1": ((8, 1), (16, 90, 33, 120, 0, 0, 0)),
+        "dm-0": ((8, 2), (16, 90, 33, 120, 0, 0, 0)),
     }
 
 
@@ -26,6 +26,7 @@ def test_delta_rates_use_elapsed_time_and_512_byte_sectors():
     assert result["current"] == {
         "timestamp": "second", "read_bps": 2048, "write_bps": 2048,
         "read_iops": 2, "write_iops": 1,
+        "busy_pct": 0, "read_await_ms": 0, "write_await_ms": 0,
     }
     assert sampler.snapshot("absent")["current"] is None
     assert not sampler.snapshot("absent")["available"]
@@ -82,3 +83,14 @@ def test_snapshot_expires_and_recovers_without_reusing_old_rates():
     assert fresh["current"]["read_bps"] == 2048
     assert fresh["current"]["timestamp"] == "fresh"
     assert fresh["points"] == [fresh["current"]]
+
+def test_block_busy_and_latency_observations():
+    s=StorageSampler()
+    s.sample(parse_diskstats(row()),10,"first")
+    s.sample(parse_diskstats(row(reads=20,writes=35,read_ms=24,write_ms=40,busy_ms=1800)),12,"second")
+    p=s.snapshot()["current"]
+    assert p["busy_pct"]==90 and p["read_await_ms"]==6 and p["write_await_ms"]==20
+    # No completed I/Os -> no average latency, and impossible busy counters remain unknown.
+    s.sample(parse_diskstats(row(reads=20,writes=35,read_ms=24,write_ms=40,busy_ms=5000)),13,"third")
+    p=s.snapshot()["current"]
+    assert p["busy_pct"] is None and p["read_await_ms"] is None and p["write_await_ms"] is None

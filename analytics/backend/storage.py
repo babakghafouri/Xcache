@@ -25,7 +25,7 @@ def parse_diskstats(text):
             continue
         try:
             major, minor = int(fields[0]), int(fields[1])
-            values = tuple(int(fields[i]) for i in (3, 5, 7, 9))
+            values = tuple(int(fields[i]) for i in (3, 5, 7, 9, 6, 10, 12))
         except ValueError:
             continue
         if min(major, minor, *values) >= 0:
@@ -56,13 +56,18 @@ class StorageSampler:
                         or any(a < b for a, b in zip(values, prior[1]))):
                     points.clear()
                     continue
-                reads, read_sectors, writes, write_sectors = (a - b for a, b in zip(values, prior[1]))
+                reads, read_sectors, writes, write_sectors, read_ms, write_ms, busy_ms = (a - b for a, b in zip(values, prior[1]))
+                busy_pct = busy_ms / (10 * elapsed)
                 points.append({
                     "timestamp": stamp,
                     "read_bps": read_sectors * SECTOR_BYTES / elapsed,
                     "write_bps": write_sectors * SECTOR_BYTES / elapsed,
                     "read_iops": reads / elapsed,
                     "write_iops": writes / elapsed,
+                    # Wall time doing I/O, not maximum throughput or proof of saturation.
+                    "busy_pct": busy_pct if 0 <= busy_pct <= 100 else None,
+                    "read_await_ms": read_ms / reads if reads else None,
+                    "write_await_ms": write_ms / writes if writes else None,
                 })
             if self.default_device not in counters:
                 self.default_device = max(counters, key=lambda n: counters[n][1][1] + counters[n][1][3], default="")

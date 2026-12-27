@@ -1,6 +1,6 @@
 # XCache adaptive appliance — release candidate
 
-This is the unified clean-install candidate for the pilot XCache cache/analytics stack on Ubuntu Server 26.04. It combines the validated adaptive host profiles with the Analytics dashboard, graphical ASN Usage, Add Card catalog, optional XCache Maintenance host controls with configuration download/restore, and an opt-in SSH terminal console. The standard distribution kernel is retained. The cache uses the official upstream [LANCache monolithic](https://github.com/lancachenet/monolithic) image pinned to the tested digest; upstream source, license and trademark notices remain in this repository.
+This is the unified clean-install candidate for the pilot XCache cache/analytics stack on Ubuntu Server 26.04. It combines the validated adaptive host profiles with the Analytics dashboard, graphical ASN Usage, Add Card catalog, optional XCache Maintenance host controls with configuration download/restore, an opt-in SSH terminal console with guarded storage management, and experimental read-only Live Map / Insights. The standard distribution kernel is retained. The cache uses the official upstream [LANCache monolithic](https://github.com/lancachenet/monolithic) image pinned to the tested digest; upstream source, license and trademark notices remain in this repository.
 
 No credentials, host SSH keys, network or machine identities, storage UUIDs, customer data, database exports or DNS/router rules are bundled. This branch is a release candidate, not an instruction to cut over production.
 
@@ -17,7 +17,7 @@ No credentials, host SSH keys, network or machine identities, storage UUIDs, cus
 3. Clone the release candidate on that new host, inspect the approved commit and review the installer. To install the cache and Analytics together:
 
    ```bash
-   sudo git clone --single-branch --branch feature/xcache-appliance-complete https://github.com/babakghafouri/Xcache.git /opt/xcache-analytics
+   sudo git clone --single-branch --branch feature/xcache-product-next https://github.com/babakghafouri/Xcache.git /opt/xcache-analytics
    cd /opt/xcache-analytics
    git rev-parse HEAD
    # Compare with the approved CI-tested candidate SHA before proceeding.
@@ -81,7 +81,13 @@ This defaults to root only. To also select an existing local operator account, a
 sudo bash appliance/console/install.sh --uninstall
 ```
 
+The graphical console also offers **5 Storage**. The helper can preview and apply expansion of the existing enrolled XFS virtual disk, with exact UUID confirmation and a cache-service interruption. Independent additional disks can only be inspected with a read-only migration preflight: they cannot be assigned, formatted, mounted, pooled or added to cache. See the [Storage Manager documentation](console/README.md#storage-manager-key-5) before any growth. No new disk adoption or destructive LVM executor is installed.
+
 No reboot is required to install or uninstall this login feature.
+
+## Experimental Live Map / Insights
+
+The Analytics page shows observed cache response flows, ranked services and hostnames, recorded HIT response bytes and average delivery rate, and host resource/latency screening from actual telemetry. It does not infer ISP-wide savings, physical topology, forecasts or negotiated link capability. Unknown/stale counters remain explicit; it is read-only. See [Analytics documentation](../analytics/README.md#live-map--insights-experimental-read-only-dashboard).
 
 ## Adaptive behavior
 
@@ -95,11 +101,12 @@ No reboot is required to install or uninstall this login feature.
 - BBR active; eight fq leaves; XFS mounted using UUID; official image Nginx 1.28.3; `nginx -t` passed. A real HTTP test returned MISS then HIT; after a controlled base-appliance reboot the services became healthy and the test object remained cached.
 - Analytics, Add Card, ASN Usage, DB-IP fallback and XCache Maintenance source were tested separately; the graphical dashboard was deployed to the isolated pilot via a frontend-only update, preserving other service/container IDs. Unit and browser CI are not by themselves a production approval.
 - On the isolated pilot, the reviewed terminal console automatically opened on a real interactive SSH login, returned to the shell with Q, and left noninteractive SSH commands unchanged. The reviewed Maintenance restore implementation was installed and the real configuration backup/download/limited same-host restore flow was verified. The branch brings these tested source histories together; it is not itself a new clean-VM rehearsal or a new deployed version.
+- The next product candidate additionally integrates the separately CI-validated polished TUI, guarded storage helper, and experimental Live Insights source histories. The merged revision is a code-only candidate; these additional changes have not been deployed or verified on a real pilot by this integration.
 - The consolidated fresh installer still requires an end-to-end clean-VM rehearsal, validation on varied CPU/RAM and enrolled disk sizes, representative throughput/latency/load tests, reliable data backup/restore drills, administrator access review and separately approved production cutover. No host reboot is required just to use the graphical UI.
 
 ## Deferred roadmap (not implemented or approved for rollout)
 
-- **Additional disks and storage pools:** grow the enrolled approved XFS volume only. Design separate explicit, identity-checked enrollment for additional disks and multi-device allocation with failure handling, capacity limits and measured I/O. Never automatically format unknown disks; never shrink XFS. RAID/datastore capacity and cache throughput must be measured independently.
+- **Additional disks and storage pools:** the Storage screen supports guarded growth of the enrolled approved XFS volume and read-only additional-device preflight only. Design separate explicit, identity-checked enrollment for additional disks and multi-device allocation with failure handling, capacity limits and measured I/O. Never automatically format unknown disks; never shrink XFS. RAID/datastore capacity and cache throughput must be measured independently.
 - **Apple content caching:** independent pilot with a supported Mac and Apple's native Content Caching service. Verify actual registration/discovery, network addressing, DNS requirements and publisher-supported transfer/storage behavior before designing the XCache integration. No proprietary XCC mechanism, automatic cache redirection, TLS interception or forced HTTPS downgrade is included here.
 - **Portable ISO/OVA:** build only after fresh-install and recovery validation. Strip first-run tuning state, logs, machine IDs, cloud-init data, host/user SSH keys, storage UUIDs, local credentials, licensed database files and customer data; create fresh identities/secrets and enroll storage on first boot. Do not export the working VM with its private data.
 

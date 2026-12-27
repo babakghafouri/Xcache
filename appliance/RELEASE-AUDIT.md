@@ -11,6 +11,8 @@ Their common ancestor is `3236e85764998e2781c3d454d61b7ffa5461027e`. The two sou
 
 The complete candidate additionally merges `feature/xcache-terminal-console` at `ef2c2de517dc9aeee823eee2dd138ef7a4ec2bc9` and `feature/xcache-configuration-restore` at `f9519de7910ca444235f5be1a7600597eae22da3`, with both parents intact. The pilot verified real interactive SSH login, Q returning to the shell and noninteractive SSH bypass; the independent Maintenance revision verified real backup and limited same-host restore. Consolidation adds documentation and ensures Analytics CI also validates the complete branch. These are isolated pilot checks, not a clean-install, portability or production throughput certification.
 
+The next product candidate retains three further exact source histories through merge commits: polished console `0ac73b2b20dbe1318095dce8b964126d7404bb6d`, guarded Storage Manager `9ca8aa0e52a5bdd00df36b126c46781a2e2d4f65`, and experimental Live Insights `79864a090e7061c798b32f69dbbb31ba84ce8845`. The console conflict was resolved by retaining the polished layout while integrating the fixed Storage key, installer and helper unchanged; an integrated PTY fixture verifies the fixed helper path and return. Live Insights files are taken exactly from the tested head. No default branch merge, live deployment, new-device assignment, formatting or destructive storage migration is performed by this consolidation.
+
 ## Code layout and deliberately retained files
 
 | Area | Purpose | Disposition |
