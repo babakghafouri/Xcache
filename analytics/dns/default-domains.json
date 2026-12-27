@@ -1,0 +1,1745 @@
+{
+  "schema_version": 1,
+  "source_file": "Pasted text(20261217-101802).txt",
+  "source_sha256": "f70e2f7d841fd927dff885c6862470bdf65baff4366875aa8f519e481863c9b5",
+  "zone_count": 346,
+  "record_count": 347,
+  "zones": [
+    {
+      "name": "adl.windows.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "aibixby.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "akmcdn.mc.moontontech.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "akmcdn.ml.youngjoygame.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "akmcdn.ztdheros.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "amupdatedl.microsoft.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "amupdatedl2.microsoft.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "amupdatedl3.microsoft.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "amupdatedl4.microsoft.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "amupdatedl5.microsoft.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "appldnld.apple.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "archive.raspberrypi.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "archive.ubuntu.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "ardownload.adobe.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "ardownload2.adobe.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "armdl.adobe.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "asia-sysupakdl.vivoglobal.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "asia-sysupawdl.vivoglobal.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "asia-sysupwsdl.vivoglobal.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "assetcdn.101.arenanetworks.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "assetcdn.102.arenanetworks.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "assetcdn.103.arenanetworks.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "assets1.xboxlive.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "assets1.xboxlive.com.edgesuite.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "assets1.xboxlive.com.nsatc.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "assets2.xboxlive.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "avira-update.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "bigota.d.miui.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "blizzard.gcdn.cloudn.co.kr",
+      "mode": "redirect"
+    },
+    {
+      "name": "blizzard.vo.llnwd.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "blur-updates.lanparty.fyi",
+      "mode": "redirect"
+    },
+    {
+      "name": "blzddist1-a.akamaihd.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "blzddist2-a.akamaihd.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "blzddist3-a.akamaihd.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "blzdist-d2r.necdn.leihuo.netease.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "blzdist-d3.necdn.leihuo.netease.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "blzdist-d4.necdn.leihuo.netease.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "blzdist-hs.necdn.leihuo.netease.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "blzdist-ow.necdn.leihuo.netease.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "blzdist-phx.necdn.leihuo.netease.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "blzdist-s2.necdn.leihuo.netease.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "blzdist-wow.necdn.leihuo.netease.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "bn.d.miui.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "c2r.ts.cdn.office.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "c3cdn.ml.youngjoygame.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "ccs.cdn.wup.shop.nintendo.net.edgesuite.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdimage.ubuntu.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdn-11.eft-store.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdn-eu1.homecomingservers.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdn-na1.homecomingservers.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdn-na2.homecomingservers.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdn-na3.homecomingservers.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdn-patch.swtor.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdn.blizzard.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdn.c.shop.nintendowifi.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdn.gaijin.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdn.shop.wii.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdn.t.shop.nintendowifi.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdn.ubi.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdn.unrealengine.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdn.zaonce.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdn1.epicgames.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdn1.unrealengine.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdn2.epicgames.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdn2.unrealengine.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdn3.unrealengine.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cdnorg.d.miui.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cfcdn.ml.youngjoygame.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cl-453343cd.gcdn.co",
+      "mode": "redirect"
+    },
+    {
+      "name": "cloudflare.epicgamescdn.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cloudfront.aws.pkgbase.freebsd.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "cod-assets.cdn.callofduty.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cod-assets.cdn.callofduty.com.edgesuite.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "content.warframe.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cstore-pub-cos-seewo-report-tx.seewo.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cstore-pub-start-tx.seewo.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "ctr.shop.nintendo.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "cycdn.ml.youngjoygame.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "d1.xboxlive.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "dalyfeds.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "deb.debian.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "dist.blizzard.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "dist.blizzard.com.edgesuite.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "distfiles-cdn.gentoo.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "distfiles.gentoo.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl-cdn.alpinelinux.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl-plugin.mb-cdn.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl-st.mb-cdn.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl-upgrade.mb-cdn.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl-wot-ak.wargaming.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl-wot-cdx.wargaming.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl-wot-gc.wargaming.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl-wot-se.wargaming.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl-wotblitz-gc.wargaming.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl-wowp-ak.wargaming.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl-wowp-cdx.wargaming.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl-wowp-gc.wargaming.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl-wowp-se.wargaming.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl-wows-ak.wargaming.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl-wows-cdx.wargaming.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl-wows-gc.wargaming.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl-wows-se.wargaming.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl.delivery.mp.microsoft.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl.fedoraproject.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl.google.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl.mb-cdn.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl.rockylinux.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "dl2.wargaming.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "do.dsp.mp.microsoft.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "download-installer.cdn.mozilla.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "download.cdn.mozilla.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "download.dgameglobal.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "download.epicgames.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "download.mikrotik.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "download.mozilla.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "download.nai.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "download.opensuse.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "download.proxmox.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "download.sgameglobal.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "download.xbox.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "download.xbox.com.edgesuite.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "download2.epicgames.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "download3.epicgames.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "download4.epicgames.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "dyn.riotcdn.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "ecs-lp1.hac.shop.nintendo.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "edge.blizzard.top.comcast.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "edgedl.me.gvt1.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "egdownload.fastly-edge.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "egs-cloudfront-chunks.epicgamescdn.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "epicgames-download1.akamaized.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "fastly-download.epicgames.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "file-igamecj.akamaized.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "file.igamecj.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "filedelivery.nexusmods.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "fnyfeds.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "ftp.debian.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "galaxyappstore.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "geisha-wup.cdn.nintendo.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "geisha-wup.cdn.nintendo.net.edgekey.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "gjacky.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "gs-sec.ww.np.dl.playstation.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "gs2-ww-prod.psn.akadns.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "gs2.sonycoment.loris-e.llnwd.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "gs2.ww.prod.dl.playstation.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "gs2.ww.prod.dl.playstation.net.edgesuite.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "gst.prod.dl.playstation.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "hac.lp1.d4c.nintendo.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "hac.lp1.eshop.nintendo.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "hac.p01.d4c.nintendo.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "hac.p01.eshop.nintendo.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "honzik.avcdn.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "hpytimes.info",
+      "mode": "redirect"
+    },
+    {
+      "name": "http.kali.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "httpredir.debian.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "hugeota.d.miui.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "idbe-wup.cdn.nintendo.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "idbe-wup.cdn.nintendo.net.edgekey.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "imlizhi-store-https.seewo.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "in-sysupwsdl.vivoglobal.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "int.down.360safe.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "kali.download",
+      "mode": "redirect"
+    },
+    {
+      "name": "kanzashi-wup.cdn.nintendo.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "kktv9.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "kwaicdn.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "l3cdn.riotgames.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "level3.blizzard.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "level3.nwhttppatch.crypticstudios.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "live.patcher.elderscrollsonline.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "lizhitalk-store.seewo.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "lvlt.cdn.ea.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "mafiacdn-ak.phantixgames.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "mafiacdn-aw.phantixgames.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "mafiacdn-gc.phantixgames.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "microsoft.com.edgesuite.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "mirror.pkgbuild.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "naeu-o-dn.playblackdesert.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "nydus.battle.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "officecdn.microsoft.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "origin-a.akamaihd.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "oscdn.apple.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "ospserver.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "packages.linuxmint.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "patch-dl.ffxiv.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "patchcdn.pathofexile.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "patches.rockstargames.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "patches.totemarts.games",
+      "mode": "redirect"
+    },
+    {
+      "name": "patches.totemarts.services",
+      "mode": "redirect"
+    },
+    {
+      "name": "pkg.freebsd.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "playstation4.sony.akadns.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "pldtcdn.ml.youngjoygame.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "pls.patch.daybreakgames.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "ports.ubuntu.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "prod-encdn-ak.pgr-game.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "ps4.update.playstation.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "ps5.update.playstation.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "psnobj.prod.dl.playstation.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "qn-store-pub-tx.seewo.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "raspbian.raspberrypi.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "releases.ubuntu.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "repo.almalinux.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "repo.radeon.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "repository.eset.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "repositorynocdn.eset.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "riotgamespatcher-a.akamaihd.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "riotgamespatcher-a.akamaihd.net.edgesuite.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "ru-sysupwsdl.vivoglobal.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "sa-o-dn.playblackdesert.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "samsung-dict.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "samsungapps.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "samsungcloudcdn.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "samsungdive.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "samsungdm.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "samsungvisioncloud.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "samurai-wup.cdn.nintendo.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "sbixby.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "security.debian.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "security.ubuntu.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "sgst.prod.dl.playstation.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "steamcontent.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "steampipe.akamaized.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "swcdn.apple.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "swdist.apple.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "theia.dl.playstation.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "tmdb.np.dl.playstation.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "tscdn.m365.static.microsoft",
+      "mode": "redirect"
+    },
+    {
+      "name": "txcdn.ml.youngjoygame.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "uef.np.dl.playstation.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "ultimateota.d.miui.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "update-app-dra.hihonorcdn.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "update-cloud.2d585.cdn.bitdefender.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "update-onprem.2d585.cdn.bitdefender.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "update.cloud.2d585.cdn.bitdefender.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "update.dbankcdn.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "update.freebsd.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "update.hicloud.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "update.hihonorcdn.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "update.microsoft.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "update.nai.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "update1.freebsd.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "update2.freebsd.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "updates-http.cdn-apple.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "upgr-mmxv.cdn.bitdefender.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "upgrade.bitdefender.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "upgrade.mikrotik.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "vulcan.dl.playstation.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "wg.gcdn.co",
+      "mode": "redirect"
+    },
+    {
+      "name": "wgus-wotasia.wargaming.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "wgus-woteu.wargaming.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "windowsupdate.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "wscdn.mc.moontontech.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "wscdn.ml.youngjoygame.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "wscdn.ztdheros.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "wshareit.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "wup.eshop.nintendo.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "wup.shop.nintendo.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "xbox-mbr.xboxlive.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "xvcf1.xboxlive.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "xvcf2.xboxlive.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "docker.io",
+      "mode": "redirect"
+    },
+    {
+      "name": "docker.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "dseasb33srnrn.cloudfront.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "activision.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "atvi.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "battle.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "boombeachgame.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "brawlstarsgame.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "callofduty.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "clashofclans.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "clashroyaleapp.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "cod.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "eaassets.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "ea.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "easports.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "epicgames.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "epicgames.dev",
+      "mode": "redirect"
+    },
+    {
+      "name": "faceit-cdn.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "faceit.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "firsttouchgames.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "ftgames.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "gpubgm.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "haydaygame.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "igamecj.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "listdl.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "onezapp.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "playstation.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "playstation.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "pubgmobile.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "rockstargames.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "services.ptco",
+      "mode": "redirect"
+    },
+    {
+      "name": "squadbustersgame.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "steampowered.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "steamserver.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "steamstatic.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "supercell.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "tdatamaster.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "tnt-ea.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "vasdgame.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "xbox.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "xboxlive.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "xboxservices.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "b.akamaiedge.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "codm.garena.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "d.akamaiedge.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "dscd.akamaiedge.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "ingest.sentry.io",
+      "mode": "redirect"
+    },
+    {
+      "name": "loris-e.llnwd.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "play-fe.googleapis.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "psn.akadns.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "sony.akadns.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "e87.dsca.akamaiedge.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "e87.dspg.akamaiedge.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "playstation.net.edgekey88.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "playstation.net.edgesuite.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "r5prod.stryder.respawn.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "rockstargames.com.edgekey.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "xboxlive.com.akadns.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "playstation.net.edgekey.net.globalredir.akadns88.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "ghcr.io",
+      "mode": "redirect"
+    },
+    {
+      "name": "pkg-containers.githubusercontent.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "mirror.stream.centos.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "mirrors.centos.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "mirror.centos.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "mirrorlist.centos.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "vault.centos.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "debuginfo.centos.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "cloud.centos.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "mirror.issabel.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "repo.issabel.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "downloads.asterisk.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "packages.asterisk.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "yum.oracle.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "linux.oracle.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "geo.mirror.pkgbuild.com",
+      "mode": "redirect"
+    },
+    {
+      "name": "repo-default.voidlinux.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "cache.nixos.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "mirrors.mageia.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "mirrors.rockylinux.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "mirrors.fedoraproject.org",
+      "mode": "redirect"
+    },
+    {
+      "name": "canary.lancache.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "canary.uklans.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "litmus.lancache.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "litmus.uklans.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "trigger.lancache.net",
+      "mode": "redirect"
+    },
+    {
+      "name": "trigger.uklans.net",
+      "mode": "redirect"
+    }
+  ],
+  "records": [
+    "adl.windows.com",
+    "aibixby.com",
+    "akmcdn.mc.moontontech.com",
+    "akmcdn.ml.youngjoygame.com",
+    "akmcdn.ztdheros.com",
+    "amupdatedl.microsoft.com",
+    "amupdatedl2.microsoft.com",
+    "amupdatedl3.microsoft.com",
+    "amupdatedl4.microsoft.com",
+    "amupdatedl5.microsoft.com",
+    "appldnld.apple.com",
+    "archive.raspberrypi.org",
+    "archive.ubuntu.com",
+    "ardownload.adobe.com",
+    "ardownload2.adobe.com",
+    "armdl.adobe.com",
+    "asia-sysupakdl.vivoglobal.com",
+    "asia-sysupawdl.vivoglobal.com",
+    "asia-sysupwsdl.vivoglobal.com",
+    "assetcdn.101.arenanetworks.com",
+    "assetcdn.102.arenanetworks.com",
+    "assetcdn.103.arenanetworks.com",
+    "assets1.xboxlive.com",
+    "assets1.xboxlive.com.edgesuite.net",
+    "assets1.xboxlive.com.nsatc.net",
+    "assets2.xboxlive.com",
+    "avira-update.com",
+    "bigota.d.miui.com",
+    "blizzard.gcdn.cloudn.co.kr",
+    "blizzard.vo.llnwd.net",
+    "blur-updates.lanparty.fyi",
+    "blzddist1-a.akamaihd.net",
+    "blzddist2-a.akamaihd.net",
+    "blzddist3-a.akamaihd.net",
+    "blzdist-d2r.necdn.leihuo.netease.com",
+    "blzdist-d3.necdn.leihuo.netease.com",
+    "blzdist-d4.necdn.leihuo.netease.com",
+    "blzdist-hs.necdn.leihuo.netease.com",
+    "blzdist-ow.necdn.leihuo.netease.com",
+    "blzdist-phx.necdn.leihuo.netease.com",
+    "blzdist-s2.necdn.leihuo.netease.com",
+    "blzdist-wow.necdn.leihuo.netease.com",
+    "bn.d.miui.com",
+    "c2r.ts.cdn.office.net",
+    "c3cdn.ml.youngjoygame.com",
+    "ccs.cdn.wup.shop.nintendo.net.edgesuite.net",
+    "cdimage.ubuntu.com",
+    "cdn-11.eft-store.com",
+    "cdn-eu1.homecomingservers.com",
+    "cdn-na1.homecomingservers.com",
+    "cdn-na2.homecomingservers.com",
+    "cdn-na3.homecomingservers.com",
+    "cdn-patch.swtor.com",
+    "cdn.blizzard.com",
+    "cdn.c.shop.nintendowifi.net",
+    "cdn.gaijin.net",
+    "cdn.shop.wii.com",
+    "cdn.t.shop.nintendowifi.net",
+    "cdn.ubi.com",
+    "cdn.unrealengine.com",
+    "cdn.zaonce.net",
+    "cdn1.epicgames.com",
+    "cdn1.unrealengine.com",
+    "cdn2.epicgames.com",
+    "cdn2.unrealengine.com",
+    "cdn3.unrealengine.com",
+    "cdnorg.d.miui.com",
+    "cfcdn.ml.youngjoygame.com",
+    "cl-453343cd.gcdn.co",
+    "cloudflare.epicgamescdn.com",
+    "cloudfront.aws.pkgbase.freebsd.org",
+    "cod-assets.cdn.callofduty.com",
+    "cod-assets.cdn.callofduty.com.edgesuite.net",
+    "content.warframe.com",
+    "cstore-pub-cos-seewo-report-tx.seewo.com",
+    "cstore-pub-start-tx.seewo.com",
+    "ctr.shop.nintendo.net",
+    "cycdn.ml.youngjoygame.com",
+    "d1.xboxlive.com",
+    "dalyfeds.com",
+    "deb.debian.org",
+    "dist.blizzard.com",
+    "dist.blizzard.com.edgesuite.net",
+    "distfiles-cdn.gentoo.org",
+    "distfiles.gentoo.org",
+    "dl-cdn.alpinelinux.org",
+    "dl-plugin.mb-cdn.com",
+    "dl-st.mb-cdn.com",
+    "dl-upgrade.mb-cdn.com",
+    "dl-wot-ak.wargaming.net",
+    "dl-wot-cdx.wargaming.net",
+    "dl-wot-gc.wargaming.net",
+    "dl-wot-se.wargaming.net",
+    "dl-wotblitz-gc.wargaming.net",
+    "dl-wowp-ak.wargaming.net",
+    "dl-wowp-cdx.wargaming.net",
+    "dl-wowp-gc.wargaming.net",
+    "dl-wowp-se.wargaming.net",
+    "dl-wows-ak.wargaming.net",
+    "dl-wows-cdx.wargaming.net",
+    "dl-wows-gc.wargaming.net",
+    "dl-wows-se.wargaming.net",
+    "dl.delivery.mp.microsoft.com",
+    "dl.fedoraproject.org",
+    "dl.google.com",
+    "dl.mb-cdn.com",
+    "dl.rockylinux.org",
+    "dl2.wargaming.net",
+    "do.dsp.mp.microsoft.com",
+    "download-installer.cdn.mozilla.net",
+    "download.cdn.mozilla.net",
+    "download.dgameglobal.com",
+    "download.epicgames.com",
+    "download.mikrotik.com",
+    "download.mozilla.org",
+    "download.nai.com",
+    "download.opensuse.org",
+    "download.proxmox.com",
+    "download.sgameglobal.com",
+    "download.xbox.com",
+    "download.xbox.com.edgesuite.net",
+    "download2.epicgames.com",
+    "download3.epicgames.com",
+    "download4.epicgames.com",
+    "dyn.riotcdn.net",
+    "ecs-lp1.hac.shop.nintendo.net",
+    "edge.blizzard.top.comcast.net",
+    "edgedl.me.gvt1.com",
+    "egdownload.fastly-edge.com",
+    "egs-cloudfront-chunks.epicgamescdn.com",
+    "epicgames-download1.akamaized.net",
+    "fastly-download.epicgames.com",
+    "file-igamecj.akamaized.net",
+    "file.igamecj.com",
+    "filedelivery.nexusmods.com",
+    "fnyfeds.com",
+    "ftp.debian.org",
+    "galaxyappstore.com",
+    "geisha-wup.cdn.nintendo.net",
+    "geisha-wup.cdn.nintendo.net.edgekey.net",
+    "gjacky.com",
+    "gs-sec.ww.np.dl.playstation.net",
+    "gs2-ww-prod.psn.akadns.net",
+    "gs2.sonycoment.loris-e.llnwd.net",
+    "gs2.ww.prod.dl.playstation.net",
+    "gs2.ww.prod.dl.playstation.net.edgesuite.net",
+    "gst.prod.dl.playstation.net",
+    "hac.lp1.d4c.nintendo.net",
+    "hac.lp1.eshop.nintendo.net",
+    "hac.p01.d4c.nintendo.net",
+    "hac.p01.eshop.nintendo.net",
+    "honzik.avcdn.net",
+    "hpytimes.info",
+    "http.kali.org",
+    "httpredir.debian.org",
+    "hugeota.d.miui.com",
+    "idbe-wup.cdn.nintendo.net",
+    "idbe-wup.cdn.nintendo.net.edgekey.net",
+    "imlizhi-store-https.seewo.com",
+    "in-sysupwsdl.vivoglobal.com",
+    "int.down.360safe.com",
+    "kali.download",
+    "kanzashi-wup.cdn.nintendo.net",
+    "kktv9.com",
+    "kwaicdn.com",
+    "l3cdn.riotgames.com",
+    "level3.blizzard.com",
+    "level3.nwhttppatch.crypticstudios.com",
+    "live.patcher.elderscrollsonline.com",
+    "lizhitalk-store.seewo.com",
+    "lvlt.cdn.ea.com",
+    "mafiacdn-ak.phantixgames.com",
+    "mafiacdn-aw.phantixgames.com",
+    "mafiacdn-gc.phantixgames.com",
+    "microsoft.com.edgesuite.net",
+    "mirror.pkgbuild.com",
+    "naeu-o-dn.playblackdesert.com",
+    "nydus.battle.net",
+    "officecdn.microsoft.com",
+    "origin-a.akamaihd.net",
+    "oscdn.apple.com",
+    "ospserver.net",
+    "packages.linuxmint.com",
+    "patch-dl.ffxiv.com",
+    "patchcdn.pathofexile.com",
+    "patches.rockstargames.com",
+    "patches.totemarts.games",
+    "patches.totemarts.services",
+    "pkg.freebsd.org",
+    "playstation4.sony.akadns.net",
+    "pldtcdn.ml.youngjoygame.com",
+    "pls.patch.daybreakgames.com",
+    "ports.ubuntu.com",
+    "prod-encdn-ak.pgr-game.com",
+    "ps4.update.playstation.net",
+    "ps5.update.playstation.net",
+    "psnobj.prod.dl.playstation.net",
+    "qn-store-pub-tx.seewo.com",
+    "raspbian.raspberrypi.org",
+    "releases.ubuntu.com",
+    "repo.almalinux.org",
+    "repo.radeon.com",
+    "repository.eset.com",
+    "repositorynocdn.eset.com",
+    "riotgamespatcher-a.akamaihd.net",
+    "riotgamespatcher-a.akamaihd.net.edgesuite.net",
+    "ru-sysupwsdl.vivoglobal.com",
+    "sa-o-dn.playblackdesert.com",
+    "samsung-dict.com",
+    "samsungapps.com",
+    "samsungcloudcdn.com",
+    "samsungdive.com",
+    "samsungdm.com",
+    "samsungvisioncloud.com",
+    "samurai-wup.cdn.nintendo.net",
+    "sbixby.com",
+    "security.debian.org",
+    "security.ubuntu.com",
+    "sgst.prod.dl.playstation.net",
+    "steamcontent.com",
+    "steampipe.akamaized.net",
+    "swcdn.apple.com",
+    "swdist.apple.com",
+    "theia.dl.playstation.net",
+    "tmdb.np.dl.playstation.net",
+    "tscdn.m365.static.microsoft",
+    "txcdn.ml.youngjoygame.com",
+    "uef.np.dl.playstation.net",
+    "ultimateota.d.miui.com",
+    "update-app-dra.hihonorcdn.com",
+    "update-cloud.2d585.cdn.bitdefender.net",
+    "update-onprem.2d585.cdn.bitdefender.net",
+    "update.cloud.2d585.cdn.bitdefender.net",
+    "update.dbankcdn.com",
+    "update.freebsd.org",
+    "update.hicloud.com",
+    "update.hihonorcdn.com",
+    "update.microsoft.com",
+    "update.nai.com",
+    "update1.freebsd.org",
+    "update2.freebsd.org",
+    "updates-http.cdn-apple.com",
+    "upgr-mmxv.cdn.bitdefender.net",
+    "upgrade.bitdefender.com",
+    "upgrade.mikrotik.com",
+    "vulcan.dl.playstation.net",
+    "wg.gcdn.co",
+    "wgus-wotasia.wargaming.net",
+    "wgus-woteu.wargaming.net",
+    "windowsupdate.com",
+    "wscdn.mc.moontontech.com",
+    "wscdn.ml.youngjoygame.com",
+    "wscdn.ztdheros.com",
+    "wshareit.com",
+    "wup.eshop.nintendo.net",
+    "wup.shop.nintendo.net",
+    "xbox-mbr.xboxlive.com",
+    "xvcf1.xboxlive.com",
+    "xvcf2.xboxlive.com",
+    "pdn.sharezilla.ir",
+    "docker.io",
+    "docker.com",
+    "docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com",
+    "dseasb33srnrn.cloudfront.net",
+    "activision.com",
+    "atvi.com",
+    "battle.net",
+    "boombeachgame.com",
+    "brawlstarsgame.com",
+    "callofduty.com",
+    "clashofclans.com",
+    "clashroyaleapp.com",
+    "cod.com",
+    "eaassets.com",
+    "ea.com",
+    "easports.com",
+    "epicgames.com",
+    "epicgames.dev",
+    "faceit-cdn.net",
+    "faceit.com",
+    "firsttouchgames.com",
+    "ftgames.com",
+    "gpubgm.com",
+    "haydaygame.com",
+    "igamecj.com",
+    "listdl.com",
+    "onezapp.com",
+    "playstation.com",
+    "playstation.net",
+    "pubgmobile.com",
+    "rockstargames.com",
+    "services.ptco",
+    "squadbustersgame.com",
+    "steampowered.com",
+    "steamserver.net",
+    "steamstatic.com",
+    "supercell.com",
+    "tdatamaster.com",
+    "tnt-ea.com",
+    "vasdgame.com",
+    "xbox.com",
+    "xboxlive.com",
+    "xboxservices.com",
+    "b.akamaiedge.net",
+    "codm.garena.com",
+    "d.akamaiedge.net",
+    "dscd.akamaiedge.net",
+    "ingest.sentry.io",
+    "loris-e.llnwd.net",
+    "play-fe.googleapis.com",
+    "psn.akadns.net",
+    "sony.akadns.net",
+    "e87.dsca.akamaiedge.net",
+    "e87.dspg.akamaiedge.net",
+    "playstation.net.edgekey88.net",
+    "playstation.net.edgesuite.net",
+    "r5prod.stryder.respawn.com",
+    "rockstargames.com.edgekey.net",
+    "xboxlive.com.akadns.net",
+    "playstation.net.edgekey.net.globalredir.akadns88.net",
+    "ghcr.io",
+    "pkg-containers.githubusercontent.com",
+    "mirror.stream.centos.org",
+    "mirrors.centos.org",
+    "mirror.centos.org",
+    "mirrorlist.centos.org",
+    "vault.centos.org",
+    "debuginfo.centos.org",
+    "cloud.centos.org",
+    "mirror.issabel.org",
+    "repo.issabel.org",
+    "downloads.asterisk.org",
+    "packages.asterisk.org",
+    "yum.oracle.com",
+    "linux.oracle.com",
+    "geo.mirror.pkgbuild.com",
+    "repo-default.voidlinux.org",
+    "cache.nixos.org",
+    "mirrors.mageia.org",
+    "mirrors.rockylinux.org",
+    "mirrors.fedoraproject.org",
+    "canary.lancache.net",
+    "canary.uklans.net",
+    "litmus.lancache.net",
+    "litmus.uklans.net",
+    "trigger.lancache.net",
+    "trigger.uklans.net"
+  ],
+  "orphan_records": [
+    "pdn.sharezilla.ir"
+  ]
+}

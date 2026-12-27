@@ -182,7 +182,10 @@ public sealed class PrefillRemovalGateTests
         var start = prefill.Daemon.PrefillAsync(prefill.Session.Id, appIds: ["10"], notificationMode: "silent");
         await client.PrefillEntered.Task.WaitAsync(Bound);
 
-        var removalStart = harness.Owner.PrepareRepairAsync(harness.NewRemoval(OperationType.GameRemoval), CancellationToken.None);
+        var removal = harness.NewRemoval(OperationType.GameRemoval);
+        await harness.Owner.PrepareRepairAsync(removal, CancellationToken.None).WaitAsync(Bound);
+        Assert.Equal(before, harness.State.GetCacheGeneration());
+        var removalStart = harness.Owner.StartWorkAsync(removal.Id, null, CancellationToken.None);
         await Task.WhenAny(removalStart, Task.Delay(200));
         // The live ingest's log lock and another job's repair go on while that removal start waits.
         await using (await harness.Owner.LockLogFilesAsync(null, OperationType.LogProcessing, LogFileLockKind.Ingest,

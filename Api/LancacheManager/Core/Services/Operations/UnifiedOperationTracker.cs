@@ -436,6 +436,11 @@ public class UnifiedOperationTracker : IUnifiedOperationTracker
         var keptForNextStep = false;
         lock (operation)
         {
+            if (operation.RemovalCommitStarted)
+            {
+                return OperationCancelResult.AlreadyFinished;
+            }
+
             if (operation.CompletedFlag != 0 || operation.Status.IsTerminal() || IsJoined(operationId))
             {
                 // An operation that is no step of a multi-step run has nothing after it to stop,
@@ -849,6 +854,40 @@ public class UnifiedOperationTracker : IUnifiedOperationTracker
         {
             operation.WorkCommitted = true;
         }
+    }
+
+    public async Task<bool> CommitRemovalAsync(Guid operationId, Func<Task> commit)
+    {
+        if (!_operations.TryGetValue(operationId, out var operation)) return false;
+
+        Task commitTask;
+        lock (operation)
+        {
+            if (operation.CompletedFlag != 0 || operation.Status.IsTerminal())
+            {
+                return false;
+            }
+
+            if (!operation.RemovalCommitStarted)
+            {
+                if (operation.Canceled || operation.Status == OperationStatus.Canceling)
+                {
+                    return false;
+                }
+
+                // Invoke the first CommitAsync while holding the same lock used by CancelOperation.
+                // Cancellation either wins before this callback (rollback) or arrives after commit
+                // has been initiated (the commit owns the outcome). A retry strategy may invoke this
+                // method again after a transient commit failure; once claimed, retries keep that claim.
+                operation.RemovalCommitStarted = true;
+                operation.WorkCommitted = true;
+            }
+
+            commitTask = commit();
+        }
+
+        await commitTask.ConfigureAwait(false);
+        return true;
     }
 
     public void EndRepair(Guid operationId, string? error)

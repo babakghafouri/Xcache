@@ -28,6 +28,9 @@ public sealed class OperationRepair
     public CacheRepairTarget? Target { get; set; }
     public CorruptionRepair? Corruption { get; set; }
     public Guid? EvictionScanId { get; set; }
+    // A queued game or service removal marks the scan when it first owns the cache and starts work.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DeferCacheRemovalStartMark { get; set; }
     public bool DatabaseWriteStarted { get; set; }
     public CacheClearingRepair? CacheClearing { get; set; }
     public LogProcessingRepair? LogProcessing { get; set; }

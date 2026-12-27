@@ -249,6 +249,13 @@ public interface IUnifiedOperationTracker
     void MarkWorkCommitted(Guid operationId);
 
     /// <summary>
+    /// Atomically claims the eviction-removal transaction commit boundary against cancellation.
+    /// Returns false when cancellation won first; once true, cancellation is too late to report
+    /// this removal as canceled, and the worker must finish the commit and reconciliation tail.
+    /// </summary>
+    Task<bool> CommitRemovalAsync(Guid operationId, Func<Task> commit);
+
+    /// <summary>
     /// Ends the repair <see cref="BeginRepair"/> started and sends the row: a null
     /// <paramref name="error"/> lets an ended, not-kept run be reaped as usual, a non-null one keeps
     /// the row until someone closes it. Always raises <see cref="BlockerCleared"/>, also for an

@@ -14,7 +14,8 @@ public static class LogMount
 
     /// <summary>
     /// Reads that did not answer within <see cref="AnswerLimit"/> and still run, by the path they were asked for.
-    /// Each one holds a thread on the mount, so no new read of that path starts until it ends.
+    /// Each one holds a thread on the mount, so a later read first gives the previous read a bounded chance
+    /// to finish after the mount recovers.
     /// </summary>
     private static readonly ConcurrentDictionary<string, Task> _unanswered = new(StringComparer.Ordinal);
 
@@ -22,8 +23,8 @@ public static class LogMount
     /// Runs <paramref name="read"/> on another thread and waits at most <see cref="AnswerLimit"/>
     /// for it, or until <paramref name="cancellationToken"/> ends the request. A mount that does not
     /// answer in time ends the request with a 503 naming <paramref name="path"/>; the blocked thread
-    /// is left to finish on its own, and until it does every later ask of that path ends with the
-    /// same 503 at once.
+    /// is left to finish on its own. Later asks of that path wait at most one answer window for the
+    /// outstanding read to finish, allowing an already-recovered mount to be used immediately.
     /// </summary>
     public static Task<T> AskAsync<T>(Func<T> read, string path, CancellationToken cancellationToken) =>
         AwaitAsync(() => Task.FromResult(read()), path, cancellationToken);
@@ -45,13 +46,32 @@ public static class LogMount
         // A path no resolver named has no record to keep: its read is only bounded.
         if (path is not null && _unanswered.TryGetValue(path, out var earlier) && !earlier.IsCompleted)
         {
-            throw NotAnswering(path);
+            try
+            {
+                // The original read may still be unwinding after the mount has recovered. Do not
+                // immediately report another 503: let that read settle, then retry with a fresh one.
+                await earlier.WaitAsync(AnswerLimit, cancellationToken).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                throw NotAnswering(path);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch when (earlier.IsCompleted)
+            {
+                // A failed/canceled old read no longer owns the path. Observe its outcome and retry.
+            }
+
+            _unanswered.TryRemove(new KeyValuePair<string, Task>(path, earlier));
         }
 
         var answer = Task.Run(read);
         try
         {
-            return await answer.WaitAsync(AnswerLimit, cancellationToken);
+            return await answer.WaitAsync(AnswerLimit, cancellationToken).ConfigureAwait(false);
         }
         catch (TimeoutException) when (path is null)
         {
