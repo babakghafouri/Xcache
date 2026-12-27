@@ -1,0 +1,36 @@
+services:
+  monolithic:
+    image: lancachenet/monolithic@sha256:d51b8de81f4476d91554f975f1d4816b33c1510283c800131b3a2dd9fe0e1529
+    container_name: lancache
+    network_mode: host
+    env_file: .env
+    restart: "on-failure:5"
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    volumes:
+      - type: bind
+        source: ${CACHE_ROOT}/cache
+        target: /data/cache
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CACHE_ROOT}/logs
+        target: /data/logs
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /opt/lancache/hooks/90_xcache_tuning.sh
+        target: /hooks/entrypoint-pre.d/90_xcache_tuning.sh
+        read_only: true
+      - cachedomains:/data/cachedomains
+      - wwwdata:/var/www
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
+volumes:
+  cachedomains:
+  wwwdata:
