@@ -211,7 +211,7 @@ try {
  await page.setViewportSize({width:2048,height:900});
  const liveToggle=page.locator('.md-auto input');
  await liveToggle.uncheck();
- await insights.getByText('Paused',{exact:true}).first().waitFor();
+ await insights.locator('.ops-state').filter({hasText:'Paused'}).first().waitFor();
  assert.equal(await insights.getByRole('meter',{name:'CPU execution',exact:true}).count(),0);
  await liveToggle.check();
  const emptyDomains=route=>route.fulfill({json:[]});

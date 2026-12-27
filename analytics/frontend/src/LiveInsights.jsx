@@ -71,7 +71,7 @@ function HostPressure({auto,refresh}){
  const cache=useData('cache-capacity',{},refresh,true,auto?5000:0);
  const system=freshPoint(cpu,clock,auto),disk=freshPoint(storage,clock,auto);
  const net=observedRates(network,['rx_bps','tx_bps'],clock,auto),io=observedRates(storage,['read_bps','write_bps'],clock,auto);
- const selectedDisk=storage.device||storage.data?.device||'',selectedNet=network.interface||network.data?.interface||'';
+ const selectedDisk=storage.data?.device||'',selectedNet=network.data?.interface||'';
  const diskPressure=pressure(storage,'busy_pct',85,clock,auto);
  const cacheState=auto?capacityStatus(cache):{label:"Paused",tone:"neutral",value:null};
  return <section className="md-card insight-panel"><header className="md-card-header"><h2 className="card-title">Bottleneck diagnostics</h2><span className="md-range-note">{auto?'Host samples · independent of selected HTTP range':'Host sampling paused'}</span></header>
@@ -84,14 +84,14 @@ function HostPressure({auto,refresh}){
     <PressureCard title={'Block-device busy'+(selectedDisk?' · '+selectedDisk:'')} state={diskPressure} threshold="Screening threshold: 85%" detail={'Read '+diskRate(io.values[0])+' · Write '+diskRate(io.values[1])} foot={'Average completed I/O: read '+ms(disk?.read_await_ms)+' / write '+ms(disk?.write_await_ms)+'; busy time is not throughput capacity.'}/>
     <article className={'insight-pressure-card ops-tone-'+net.tone}><header><h3>Network interface</h3><StateChip {...net}/></header>
      <label className="field"><span>Observed interface</span><select value={network.interface||''} onChange={e=>network.setInterface(e.target.value)}>
-      <option value="">Automatic{selectedNet?' · '+selectedNet:''}</option>{(network.data?.interfaces||[]).map(name=><option key={name}>{name}</option>)}
+      <option value="">Automatic{selectedNet?' · '+selectedNet:''}</option>{network.interface&&!(network.data?.interfaces||[]).includes(network.interface)&&<option value={network.interface}>{network.interface} · unavailable</option>}{(network.data?.interfaces||[]).map(name=><option key={name}>{name}</option>)}
      </select></label><div className="insight-rate-pair"><span>↓ RX <strong>{rate(net.values[0])}</strong></span><span>↑ TX <strong>{rate(net.values[1])}</strong></span></div>
-     <small>Link speed/utilization unknown; rates are measured host-interface counters, not ISP link capacity.</small>
+     {selectedNet&&<small>Actually sampled: {selectedNet}</small>}<small>Link speed/utilization unknown; rates are measured host-interface counters, not ISP link capacity.</small>
     </article>
     <PressureCard title="Cache filesystem capacity" state={cacheState} threshold="Space threshold: 85% · low free space: 95%" detail={'Available '+bytes(cache.data?.available&&!cache.error?cache.data.free_bytes:null)+' of '+bytes(cache.data?.available&&!cache.error?cache.data.total_bytes:null)} foot={auto?'Capacity snapshots every 5s; includes all files on the mounted filesystem.':'Last capacity snapshot; host sampling paused.'}/>
    </div>
    <label className="field insight-device"><span>Observed block device (select the actual cache disk)</span><select value={storage.device||''} onChange={e=>storage.setDevice(e.target.value)}>
-    <option value="">Automatic{selectedDisk?' · '+selectedDisk:''}</option>{(storage.data?.devices||[]).map(d=><option key={d.name} value={d.name}>{d.name} ({d.major}:{d.minor})</option>)}
+    <option value="">Automatic{selectedDisk?' · '+selectedDisk:''}</option>{storage.device&&!(storage.data?.devices||[]).some(d=>d.name===storage.device)&&<option value={storage.device}>{storage.device} · unavailable</option>}{(storage.data?.devices||[]).map(d=><option key={d.name} value={d.name}>{d.name} ({d.major}:{d.minor})</option>)}
    </select></label>
    <p className="dash-note">Selected device and interface are samples of the Linux host, not necessarily the cache's dedicated physical disk or NIC. Missing, stale, paused or reset counters are Unknown; no link saturation is inferred.</p>
   </div></section>;
