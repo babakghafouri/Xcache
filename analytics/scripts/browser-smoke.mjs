@@ -227,6 +227,7 @@ try {
  assert.equal(await page.getByRole('button',{name:'Reboot server'}).count(),0);
  // Test the enabled controls with a fake agent response, never execute a host command.
  const opsJobs=[],opsPosts=[];
+ let opsWriteAllowed=false;
  const fakeNonce='a'.repeat(64),fakeBackupId='b'.repeat(32);
  const backupZip=Buffer.from('UEsDBBQAAAAIAAAAIVwEbyxINgAAADYAAAANAAAAbWFuaWZlc3QuanNvbqtWKk7OSM1NVLIy1AEy8wtSlayUkvPz0jLTS4sSSzLz83Tz83IqFUpSi0sU0jIrSkqLUpVqAVBLAQIUAxQAAAAIAAAAIVwEbyxINgAAADYAAAANAAAAAAAAAAAAAACAAQAAAABtYW5pZmVzdC5qc29uUEsFBgAAAAABAAEAOwAAAGEAAAAAAA==','base64');
  let backupRequests=0,backupFailure=true;
@@ -238,7 +239,7 @@ try {
  });
 
  await page.route(/\/api\/appliance\/status(?:\?|$)/,route=>route.fulfill({json:{
-   available:true,restore_supported:true,units:{'xcache-lancache.service':'active','xcache-analytics.service':'activating','xcache-autotune.service':'unknown'},containers:{lancache:'running','lancache-analytics-collector-1':'running','lancache-analytics-backend-1':'failed','lancache-analytics-frontend-1':'exited','lancache-analytics-clickhouse-1':'missing'},
+   available:true,restore_supported:true,write_allowed:opsWriteAllowed,units:{'xcache-lancache.service':'active','xcache-analytics.service':'activating','xcache-autotune.service':'unknown'},containers:{lancache:'running','lancache-analytics-collector-1':'running','lancache-analytics-backend-1':'failed','lancache-analytics-frontend-1':'exited','lancache-analytics-clickhouse-1':'missing'},
    jobs:opsJobs,restart_targets:['lancache','collector','backend','frontend','clickhouse','analytics'],
    backup_ids:opsJobs.some(j=>j.action==='backup')?[fakeBackupId]:[],
  }}));
@@ -274,6 +275,14 @@ try {
  const maintenance=page.locator('.appliance-operations');
  const restartCollector=page.getByRole('button',{name:'Restart Collector',exact:true});
  await restartCollector.waitFor();
+ await maintenance.getByText('Read-only management access.',{exact:false}).waitFor();
+ assert.equal(await restartCollector.isDisabled(),true);
+ assert.equal(await page.getByRole('button',{name:'Create backup',exact:true}).isDisabled(),true);
+ assert.equal(await page.getByRole('button',{name:'Reboot server',exact:true}).isDisabled(),true);
+ assert.equal(opsPosts.length,0);
+ opsWriteAllowed=true;
+ await page.getByRole('button',{name:'Refresh status',exact:true}).click();
+ await page.waitForFunction(()=>!document.querySelector('[aria-label="Restart Collector"]')?.disabled);
  assert.match(await maintenance.locator('[data-component="lancache"]').getAttribute('class'),/ops-tone-running/);
  assert.match(await maintenance.locator('[data-component="xcache-lancache.service"]').getAttribute('class'),/ops-tone-active/);
  assert.match(await maintenance.locator('[data-component="lancache-analytics-backend-1"]').getAttribute('class'),/ops-tone-danger/);

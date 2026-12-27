@@ -220,7 +220,8 @@ def test_restore_routes_require_auth_and_reject_upload(monkeypatch,setup):
     monkeypatch.setenv("XCACHE_OPS_RELAY","a"*64)
     monkeypatch.setenv("XCACHE_OPS_OPERATOR","admin")
     monkeypatch.setenv("XCACHE_OPS_ORIGIN","https://xcache.example")
-    headers={"X-XCache-Relay":"a"*64,"X-XCache-Operator":"admin","Origin":"https://xcache.example",
+    monkeypatch.delenv("XCACHE_OPS_ORIGINS",raising=False)
+    headers={"X-XCache-Relay":"a"*64,"X-XCache-Operator":"admin","Origin":"https://xcache.example","Host":"xcache.example",
              "X-XCache-Operation":"1","Content-Type":"application/json","Sec-Fetch-Site":"same-origin"}
     def dispatch(data):
         try:return a.dispatch(data)

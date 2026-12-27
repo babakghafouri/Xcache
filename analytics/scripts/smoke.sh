@@ -27,7 +27,12 @@ compose exec -T collector python - < scripts/replay_status.py | grep -q "History
 api 'collector' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["available"] and x["state_db_available"] and x["queue_rows"] >= 0 and x["status"] in ("healthy","warning")'
 api 'alerts' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["status"] in ("ok","warning","critical") and x["active_count"] == len(x["alerts"]) and x["critical_count"]+x["warning_count"]==x["active_count"]; assert x["thresholds"]["cpu_warning_pct"]==70 and x["thresholds"]["cpu_critical_pct"]==90 and x["resource_sustained_seconds"]==13'
 api 'settings/alerts' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="environment" and x["thresholds"]["cpu_warning_pct"]==70'
-curl -fsS --max-time 30 -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" -H 'Content-Type: application/json' -X PUT --data '{"thresholds":{"disk_warning_pct":70,"disk_critical_pct":90},"resource_sustained_seconds":15}' "$base/api/settings/alerts" | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="database" and x["thresholds"]["disk_warning_pct"]==70 and x["resource_sustained_seconds"]==15'
+# Even valid dashboard authentication cannot authorize a remote plain-HTTP
+# settings mutation or a mismatched Origin/Host.
+[ "$(curl -s -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" -o /dev/null -w '%{http_code}' -H 'Host: 192.168.50.10:8088' -H 'Origin: http://192.168.50.10:8088' -H 'Content-Type: application/json' -H 'X-XCache-Operation: 1' -X PUT --data '{}' "$base/api/settings/alerts")" = 403 ]
+[ "$(curl -s -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" -o /dev/null -w '%{http_code}' -H 'Origin: https://unlisted.example' -H 'Content-Type: application/json' -H 'X-XCache-Operation: 1' -X PUT --data '{}' "$base/api/settings/alerts")" = 403 ]
+
+curl -fsS --max-time 30 -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" -H 'Content-Type: application/json' -H "Origin: $base" -H 'X-XCache-Operation: 1' -H 'Sec-Fetch-Site: same-origin' -X PUT --data '{"thresholds":{"disk_warning_pct":70,"disk_critical_pct":90},"resource_sustained_seconds":15}' "$base/api/settings/alerts" | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="database" and x["thresholds"]["disk_warning_pct"]==70 and x["resource_sustained_seconds"]==15'
 compose restart backend
 settings_ready=false
 for _ in $(seq 1 60); do
