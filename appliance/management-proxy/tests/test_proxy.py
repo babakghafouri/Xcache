@@ -66,13 +66,30 @@ class ProxyTests(unittest.TestCase):
             calls.append(argv)
             return result(b"200" if argv[-1].endswith("/health") else b"401")
         p.verify_health(DIR,ADDRESS,"selfsigned",runner)
-        self.assertEqual(len(calls),3)
+        self.assertEqual(len(calls),4)
         for argv in calls:
             self.assertIn("--cacert",argv)
             self.assertNotIn("-k",argv)
             self.assertTrue(argv[-1].startswith("https://"+ADDRESS+":8443"))
         with self.assertRaises(p.Failure):
             p.verify_health(DIR,ADDRESS,"selfsigned",lambda *a,**kw:result(b"200"))
+
+    def test_branded_login_public_root_does_not_weaken_api_guard(self):
+        for login_code in (b"200", b"302", b"401"):
+            def runner(argv, **kwargs):
+                url=argv[-1]
+                if url.endswith("/health"):
+                    return result(b"200")
+                if url.endswith(":8443/"):
+                    return result(login_code)
+                return result(b"401")
+            p.verify_health(DIR,ADDRESS,"selfsigned",runner)
+        for unprotected in ("/api/kpi","/api/appliance/status"):
+            def runner(argv, **kwargs):
+                url=argv[-1]
+                return result(b"200" if url.endswith(("/health",":8443/",unprotected)) else b"401")
+            with self.assertRaises(p.Failure):
+                p.verify_health(DIR,ADDRESS,"selfsigned",runner)
 
     def test_tls_verifies_key_match_expiry_ip(self):
         calls=[]

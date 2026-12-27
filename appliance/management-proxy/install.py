@@ -267,9 +267,13 @@ def verify_health(directory, bind, mode, runner=invoke):
         if attempt == 3:
             raise Failure("TLS health check failed; refusing activation.")
         time.sleep(1)
-    for path in ("/", "/api/appliance/status"):
+    # Legacy Basic auth challenges root; the branded login page may be public
+    # or redirect to a login route. Neither mode may expose protected API data.
+    if runner((*args, base + "/"), timeout=12).stdout not in (b"200", b"302", b"401"):
+        raise Failure("Unexpected dashboard/login response; refusing activation.")
+    for path in ("/api/kpi", "/api/appliance/status"):
         if runner((*args, base + path), timeout=12).stdout != b"401":
-            raise Failure("Authentication guard failed; refusing activation.")
+            raise Failure("Protected API authentication guard failed; refusing activation.")
 
 
 def activate(directory, bind, image, mode, *, runner=invoke, health=verify_health):

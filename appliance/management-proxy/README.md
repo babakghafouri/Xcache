@@ -71,9 +71,11 @@ separate and not performed by this installer.
   existing authenticated frontend unchanged. Internal relay headers from
   external clients are dropped; no access logging.
 - Validates nginx configuration in a temporary container without starting a
-  listener. Starts/replaces only the dedicated proxy container. Unauthenticated
-  HTTPS root and appliance API must return 401; HTTPS /health must return 200,
-  using normal TLS verification (no insecure bypass). Old managed container
+  listener. Starts/replaces only the dedicated proxy container. HTTPS /health
+  must return 200, unauthenticated root must return a login page, login redirect,
+  or legacy Basic challenge (200/302/401), and protected dashboard KPI and
+  appliance APIs must both return 401 without credentials, using normal TLS
+  verification (no insecure bypass). Old managed container
   remains available for rollback until these checks pass. An unmanaged
   pre-existing container or unresolved rollback is refused without replacing it.
 - Repeating the same active configuration is idempotent and rechecks certificate,
