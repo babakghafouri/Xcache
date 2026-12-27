@@ -50,6 +50,10 @@ fn collect_node(entry: &fs::DirEntry, dev_root: &Path) -> Result<ObservedNode, &
         return Err("sysfs_dev_number_invalid");
     }
 
+    if entry.file_name().to_str() != Some(dev_number.as_str()) {
+        return Err("sysfs_dev_number_mismatch");
+    }
+
     let name = sysfs_path
         .file_name()
         .and_then(|v| v.to_str())
@@ -343,6 +347,24 @@ mod tests {
         assert_eq!(snapshot.nodes.len(), 1);
         assert!(!snapshot.nodes[0].dependencies_observed);
         assert!(snapshot.reasons.contains(&"sysfs_slaves_unreadable"));
+    }
+
+    #[test]
+    fn mismatched_device_number_is_excluded_from_inventory() {
+        let f = Fixture::new();
+        let disk = f.node("sdb", "8:16", true);
+        let sys = f.path("sys/dev/block");
+        let dev = f.path("dev");
+        let aliases = f.path("dev/disk/by-id");
+        fs::create_dir_all(&sys).unwrap();
+        fs::create_dir_all(&dev).unwrap();
+        fs::create_dir_all(&aliases).unwrap();
+        symlink(&disk, sys.join("8:32")).unwrap();
+
+        let snapshot = collect_from(&sys, &dev, &aliases);
+        assert_eq!(snapshot.status, "unknown");
+        assert!(snapshot.nodes.is_empty());
+        assert!(snapshot.reasons.contains(&"sysfs_dev_number_mismatch"));
     }
 
     #[test]
