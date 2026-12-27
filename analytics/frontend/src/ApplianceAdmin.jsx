@@ -36,7 +36,7 @@ function RoleBadge({role}){
  const [tone,label]=known[role]||['neutral','Unknown'];
  return <span className={'ops-state ops-tone-'+tone}>{label}</span>;
 }
-function StoragePanel({supported,secure,disabled,refreshKey,job,post,onBusy,onAccepted}){
+export function StoragePanel({supported,secure,disabled,refreshKey,job,post,onBusy,onAccepted}){
  const [localRefresh,setLocalRefresh]=useState(0),[plan,setPlan]=useState(null),[typed,setTyped]=useState(''),[error,setError]=useState(''),[now,setNow]=useState(Date.now());
  const growing=job&&['queued','running'].includes(job.state);
  const state=useAdminStatus('storage',supported&&secure&&!growing,refreshKey+':'+localRefresh+':'+(job?.id||'')+':'+(job?.state||''));
@@ -66,7 +66,7 @@ function StoragePanel({supported,secure,disabled,refreshKey,job,post,onBusy,onAc
   }catch(e){setError('Growth request not confirmed. Inspect recent operations and storage capacity before retrying.')}
   finally{setPlan(null);setTyped('');previewRef.current=false;onBusy(false)}
  }
- return <section className="ops-admin-panel" aria-labelledby="ops-storage-title"><header className="ops-admin-head"><div><h3 id="ops-storage-title">Storage</h3><span>Cache filesystem · protected system disks</span></div><button type="button" disabled={!secure||!supported||state.loading||disabled} onClick={reset}>Refresh storage</button></header>
+ return <section className="ops-admin-panel" aria-labelledby="ops-storage-title"><header className="ops-admin-head"><div><h3 id="ops-storage-title">Cache inventory</h3><span>Detected filesystem and protected devices</span></div><button type="button" disabled={!secure||!supported||state.loading||disabled} onClick={reset}>Refresh storage</button></header>
   <SectionState enabled={supported} secure={secure} state={state}/>
   {data&&<>
    <div className="ops-admin-stat-grid">
@@ -106,7 +106,7 @@ function StoragePanel({supported,secure,disabled,refreshKey,job,post,onBusy,onAc
 function NetValues({heading,data}){
  return <div className="ops-network-values"><strong>{heading}</strong><dl><div><dt>Mode</dt><dd>{text(data?.mode)}</dd></div><div><dt>IPv4</dt><dd>{text(data?.address)}</dd></div><div><dt>Gateway</dt><dd>{text(data?.gateway)}</dd></div><div><dt>DNS</dt><dd>{data?.dns?.length?data.dns.join(', '):'—'}</dd></div></dl></div>;
 }
-function NetworkPanel({supported,secure,disabled,refreshKey,post,onBusy}){
+export function NetworkPanel({supported,secure,disabled,refreshKey,post,onBusy}){
  const [localRefresh,setLocalRefresh]=useState(0),[mode,setMode]=useState('dhcp'),[address,setAddress]=useState(''),[gateway,setGateway]=useState(''),[dns,setDNS]=useState(''),[preview,setPreview]=useState(null),[error,setError]=useState('');
  const initialized=useRef(false),requestRef=useRef(false);
  const state=useAdminStatus('network',supported&&secure,refreshKey+':'+localRefresh);
@@ -129,7 +129,7 @@ function NetworkPanel({supported,secure,disabled,refreshKey,post,onBusy}){
   catch(e){setError('Network preview refused. Check the addresses and detected network configuration; nothing changed.')}
   finally{requestRef.current=false;onBusy(false)}
  }
- return <section className="ops-admin-panel" aria-labelledby="ops-network-title"><header className="ops-admin-head"><div><h3 id="ops-network-title">Network</h3><span>Detected primary interface · DHCP / static IPv4</span></div><button type="button" disabled={!secure||!supported||state.loading||disabled} onClick={()=>{setPreview(null);setError('');setLocalRefresh(x=>x+1)}}>Refresh network</button></header>
+ return <section className="ops-admin-panel" aria-labelledby="ops-network-title"><header className="ops-admin-head"><div><h3 id="ops-network-title">Runtime &amp; configuration</h3><span>Detected primary interface · DHCP / static IPv4</span></div><button type="button" disabled={!secure||!supported||state.loading||disabled} onClick={()=>{setPreview(null);setError('');setLocalRefresh(x=>x+1)}}>Refresh network</button></header>
   <SectionState enabled={supported} secure={secure} state={state}/>
   {data&&<>
    <div className="ops-admin-stat-grid"><Stat label="Primary interface" value={text(data.interface)}/><Stat label="IPv6" value={data.ipv6_preserved?'Preserved':'Not verified'} detail="No automatic IPv6 modification"/></div>
@@ -150,11 +150,4 @@ function NetworkPanel({supported,secure,disabled,refreshKey,post,onBusy}){
   </>}
   {error&&<p role="alert" className="error">{error}</p>}
  </section>;
-}
-export function ApplianceAdmin({snapshot,secure,disabled,refreshKey,post,onBusy,onAccepted}){
- const growth=(snapshot?.jobs||[]).filter(job=>job.action==='grow').at(-1);
- return <div className="ops-admin-grid" aria-label="Administrator storage and network">
-  <StoragePanel supported={snapshot?.storage_supported===true} secure={secure} disabled={disabled} refreshKey={refreshKey} job={growth} post={post} onBusy={onBusy} onAccepted={onAccepted}/>
-  <NetworkPanel supported={snapshot?.network_supported===true} secure={secure} disabled={disabled} refreshKey={refreshKey} post={post} onBusy={onBusy}/>
- </div>;
 }
