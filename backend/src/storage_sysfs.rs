@@ -153,9 +153,17 @@ pub fn collect_from(sys_dev_block: &Path, dev_root: &Path, by_id_dir: &Path) -> 
         }
         dependencies.sort();
         dependencies.dedup();
+        // A sysfs "device" directory does not prove that the backing medium
+        // is physical; virtual disks (including ESXi VMDKs) expose one too.
+        // Keep this leaf unresolved until transport/device identity evidence is
+        // collected by a dedicated, independently tested probe.
+        let physical_disk = false;
+        if node.has_device && !node.partition && node.slaves.is_empty() {
+            reasons.insert("physical_device_identity_unproven");
+        }
         nodes.push(BlockNode {
             path: node.path.clone(),
-            physical_disk: node.has_device && !node.partition && node.slaves.is_empty(),
+            physical_disk,
             dependencies,
             dependencies_observed: node.dependencies_observed,
         });
@@ -281,9 +289,12 @@ mod tests {
         symlink(&disk, sys.join("8:16")).unwrap();
         symlink(dev.join("sdb"), aliases.join("wwn-test")).unwrap();
         let snapshot = collect_from(&sys, &dev, &aliases);
-        assert_eq!(snapshot.status, "observed");
+        assert_eq!(snapshot.status, "unknown");
         assert_eq!(snapshot.nodes.len(), 1);
-        assert!(snapshot.nodes[0].physical_disk);
+        assert!(!snapshot.nodes[0].physical_disk);
+        assert!(snapshot
+            .reasons
+            .contains(&"physical_device_identity_unproven"));
         assert_eq!(
             snapshot.stable_aliases[dev.join("sdb").to_str().unwrap()].len(),
             1
