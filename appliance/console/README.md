@@ -147,3 +147,16 @@ References:
 - [Red Hat: increasing XFS filesystem size](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_file_systems/increasing-the-size-of-an-xfs-file-system)
 - [NGINX proxy cache configuration](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_cache_path)
 - [NGINX cache placement strategies](https://blog.nginx.org/blog/cache-placement-strategies-nginx-plus)
+
+The root Storage screen additionally runs independent-disk migration preflight.
+It rejects mounted, partitioned, removable, read-only, holder-backed or
+unidentifiable devices; verifies the kernel block identity, persistent
+/dev/disk/by-id identifier, blockdev size, and absence of detectable signatures
+using two independent probes; and checks whether the existing live data can
+fit with a conservative reserve. This is informational only: absence of a
+detected signature is not proof a disk is disposable, and no LVM creation,
+copy, mount switch or reclaim executor is installed. A migration rehearsal
+must verify the full stopped-writer tree, metadata and checksums, stable
+persistent mount/UUID, cache HIT, reboot, and rollback with the old disk
+intact; source PV initialization remains a separate irreversible operation
+requiring separate exact authorization after successful migration.

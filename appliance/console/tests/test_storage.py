@@ -92,6 +92,57 @@ class StorageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.preview()
 
+    def migration_fixture(self, **overrides):
+        target = {"path":"/dev/sdc", "type":"disk", "size":2*1024*s.GIB,
+                  "maj:min":"8:32", "mountpoints":[None], "fstype":None,
+                  "uuid":None, "ro":False, "rm":False}
+        target.update(overrides)
+        self.rows.append(target)
+        identity = "/dev/disk/by-id/scsi-fixture"
+        def runner(argv, timeout=15):
+            if argv[0].endswith("blockdev") and argv[-1] == "/dev/sdc":
+                return str(target["size"])
+            return self.fake_run(argv, timeout)
+        source = self.preview()
+        return (source, runner, lambda path:"8:32" if path in ("/dev/sdc", identity) else "8:16",
+                lambda path:identity)
+
+    def test_independent_lvm_preview_only_with_capacity_and_identity(self):
+        source, runner, number, identity = self.migration_fixture()
+        rows=s.migration_previews(source,runner=runner,number=number,identity=identity,
+                                   has_holders=lambda dev:False,probe=lambda path:True,
+                                   used=lambda:40*s.GIB)
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]["status"],"preview only")
+        self.assertEqual(rows[0]["identity"],"/dev/disk/by-id/scsi-fixture")
+        self.assertGreater(rows[0]["reserve"],50*s.GIB)
+        self.assertNotIn(s.RESTART,self.calls)
+
+    def test_independent_lvm_rejects_probes_holders_identity_or_capacity(self):
+        source, runner, number, identity = self.migration_fixture()
+        for options in ({"has_holders":lambda dev:True}, {"probe":lambda path:False},
+                        {"identity":lambda path:None}, {"used":lambda:2040*s.GIB},
+                        {"number":lambda path:"8:1"}):
+            kwargs=dict(runner=runner,number=number,identity=identity,has_holders=lambda dev:False,
+                        probe=lambda path:True,used=lambda:40*s.GIB)
+            kwargs.update(options)
+            self.assertEqual(s.migration_previews(source,**kwargs)[0]["status"],"blocked")
+        self.assertNotIn(s.RESTART,self.calls)
+
+    def test_independent_lvm_rejects_occupied_signed_and_partitioned(self):
+        source, runner, number, identity = self.migration_fixture()
+        target=self.rows[-1]
+        for options in ({"fstype":"xfs"}, {"uuid":UUID}, {"mountpoints":["/"]},
+                        {"children":[{"type":"part"}]}, {"ro":True}, {"rm":True}):
+            original=target.copy()
+            target.update(options)
+            rows=s.migration_previews(source,runner=runner,number=number,identity=identity,
+                                       has_holders=lambda dev:False,probe=lambda path:True,
+                                       used=lambda:40*s.GIB)
+            self.assertEqual(rows[0]["status"],"blocked")
+            target.clear()
+            target.update(original)
+
     def test_no_growth_no_restart(self):
         self.bytes = self.item["size"] - 16*1024**2
         preview = self.preview()

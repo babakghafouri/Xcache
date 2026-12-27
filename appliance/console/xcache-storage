@@ -107,6 +107,104 @@ def plan(runner=run, configuration=secure_config, number=block_number,
             "can_grow": actual-current >= GIB}
 
 
+def stable_id(path, number=block_number):
+    matches = []
+    for entry in Path("/dev/disk/by-id").glob("*"):
+        if (entry.is_symlink() and re.fullmatch(r"(?:wwn-|scsi-|nvme-|ata-|virtio-)[A-Za-z0-9._:+-]+",
+                                                entry.name)):
+            try:
+                if number(entry) == number(path):
+                    matches.append(str(entry))
+            except OSError:
+                continue
+    return sorted(matches, key=lambda x: (not x.startswith("/dev/disk/by-id/wwn-"), x))[0] if matches else None
+
+
+def holders(major_minor):
+    if not re.fullmatch(r"\d+:\d+", major_minor):
+        raise ValueError("Invalid kernel device number.")
+    return any(Path("/sys/dev/block", major_minor, "holders").iterdir())
+
+
+def blank_probe(path, runner=run):
+    # Both independent probes must agree. Ambiguous/error is never blank.
+    data = json.loads(runner(("/usr/sbin/wipefs", "--no-act", "--json", path)))
+    if data["signatures"]:
+        return False
+    result = subprocess.run(("/usr/sbin/blkid", "-p", path), env=ENV, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+    return result.returncode == 2 and not result.stdout and not result.stderr
+
+
+def used_bytes():
+    data = os.statvfs(MOUNT)
+    return (data.f_blocks - data.f_bfree) * data.f_frsize
+
+
+def migration_previews(source, *, runner=run, number=block_number, identity=stable_id,
+                       has_holders=holders, probe=blank_probe, used=used_bytes):
+    """Read-only preflight for replacing a whole-disk XFS with LVM.
+    No partitioning, formatting, activation, mounting, or service actions.
+    This is not a blank-disk guarantee or an authorization to destroy data.
+    """
+    occupied = used()
+    results = []
+    for item, parent in inventory(runner):
+        path = item.get("path", "")
+        if (item.get("type") != "disk" or item.get("maj:min") == source["maj:min"]
+                or not re.fullmatch(r"/dev/[A-Za-z0-9._-]+", path)):
+            continue
+        row = {"device":path, "status":"blocked"}
+        try:
+            if (parent is not None or item.get("children") or item.get("ro") or item.get("rm")
+                    or item.get("fstype") or item.get("uuid") or any(item.get("mountpoints") or [])
+                    or number(path) != item["maj:min"] or has_holders(item["maj:min"])):
+                raise ValueError("Not an unused standalone device.")
+            ident = identity(path)
+            if not ident or number(ident) != item["maj:min"]:
+                raise ValueError("No verifiable persistent device identifier.")
+            size = int(runner(("/usr/sbin/blockdev", "--getsize64", path)))
+            if size != int(item["size"]):
+                raise ValueError("Backing disk size mismatch.")
+            if not probe(path):
+                raise ValueError("Existing/ambiguous signature or probe error.")
+            # At least 50 GiB free, 10% reserve, another GiB for LVM/XFS overhead.
+            reserve = max(50*GIB, size//10) + GIB
+            if size <= reserve or occupied > size-reserve:
+                raise ValueError("Insufficient target capacity for preserved data and reserve.")
+            row.update(status="preview only", identity=ident, size=size,
+                       used=occupied, reserve=reserve)
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
+            row["reason"] = display(exc)
+        results.append(row)
+    return results
+
+
+def show_migration(source):
+    print("\nIndependent disk migration preflight (read-only)")
+    rows = migration_previews(source)
+    if not rows:
+        print("No additional block disk detected.")
+    for row in rows:
+        print(display(row["device"]) + ": " + row["status"])
+        if row["status"] == "preview only":
+            print(f"  {display(row['identity'])}  {row['size']/GIB:.1f} GiB; "
+                  f"source used {row['used']/GIB:.1f} GiB, reserve {row['reserve']/GIB:.1f} GiB")
+            print("  No detected signatures; operator must independently verify it is disposable.")
+        else:
+            print("  " + row["reason"])
+    if any(row["status"] == "preview only" for row in rows):
+        print("Proposed future migration, not executed:")
+        for phase in ("1) Confirm stable target identity, size and disposable-disk authorization.",
+                      "2) Create LVM/XFS on NEW disk only; keep original XFS intact.",
+                      "3) Stop writers; copy all objects, logs and metadata to new LV; verify checksums.",
+                      "4) Switch persistent mount and enrolled UUID atomically; test boot, capacity and HITs.",
+                      "5) Keep old volume intact for rollback until separately authorized to reclaim.",
+                      "6) Only then extend LVM with the old PV; grow LV and XFS, recalculate limits."):
+            print("  " + phase)
+        print("No migration, LVM creation, formatting or reclaim action is installed by this preflight.")
+
+
 def apply(preview, answer, *, euid=None, planner=plan, runner=run):
     if (os.geteuid() if euid is None else euid) != 0:
         raise ValueError("Root required for growth. No action.")
@@ -152,6 +250,7 @@ def main():
         print(f"\nApproved objects volume: {preview['uuid']} ({preview['device']})")
         print(f"Current XFS: {preview['filesystem']/GIB:.1f} GiB | "
               f"Backing device: {preview['device_bytes']/GIB:.1f} GiB")
+        show_migration(preview)
         if not preview["can_grow"]:
             print("No material expansion detected. Enlarge the EXISTING virtual disk first.")
             return 0
