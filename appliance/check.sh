@@ -12,6 +12,7 @@ for name in (
     'appliance/bin/xcache-autotune',
     'appliance/bin/xcache-cache-profile',
     'appliance/bin/xcache-analytics-profile',
+    'appliance/management-proxy/install.py',
     'analytics/appliance/host_agent.py',
     'analytics/appliance/configure-relay.py',
 ):
@@ -28,3 +29,5 @@ for line in (
     assert "grep -Fxq '" + line + "'" in prepare, 'Preparation preflight does not match: ' + line
 print('Appliance and operations syntax + service compatibility: PASS')
 PY
+
+python3 -B -m unittest discover -s appliance/management-proxy/tests -v

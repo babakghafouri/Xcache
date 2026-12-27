@@ -7,7 +7,7 @@ const browser=await chromium.launch({headless:true});
 const base='http://127.0.0.1:'+process.env.DASHBOARD_PORT;
 const dir=process.env.XCACHE_SCREENSHOT_DIR;
 try {
- const ctx=await browser.newContext({viewport:{width:2048,height:900},acceptDownloads:true,httpCredentials:{username:process.env.DASHBOARD_USER,password:process.env.DASHBOARD_PASSWORD}});
+ const ctx=await browser.newContext({viewport:{width:2048,height:900},acceptDownloads:true});
  const page=await ctx.newPage(),errors=[];
  await page.addInitScript(()=>{
   let count=0;const native=window.requestAnimationFrame.bind(window);
@@ -31,7 +31,26 @@ try {
  await page.route(/\/api\/alerts(?:\?|$)/,route=>route.fulfill({json:{generated_at:'2026-12-13T04:00:00Z',status:'warning',active_count:1,critical_count:0,warning_count:1,thresholds:{disk_warning_pct:85,disk_critical_pct:95,queue_warning_pct:80,queue_critical_pct:95,cpu_warning_pct:85,cpu_critical_pct:95,ram_warning_pct:85,ram_critical_pct:95,swap_warning_pct:85,swap_critical_pct:95},resource_sustained_seconds:13,alerts:[{id:'cpu_utilization',severity:'warning',title:'Host CPU utilization is high',message:'Host CPU utilization is 87.0% and remained at or above 85% for at least 13s.',metric:'percent',value:87,threshold:85,observed_for_seconds:14,required_seconds:13}]}}));
  await page.route(/\/api\/alerts\/history(?:\?|$)/,route=>route.fulfill({json:{items:[{observed_at:'2026-12-13T04:00:00Z',alert_id:'cache_disk_usage',transition:'opened',severity:'warning',title:'LANCache filesystem is running low on free space',message:'LANCache filesystem usage is 90.0% (warning 85%, critical 95%).'}]}}));
  await page.goto(base);
+ await page.getByRole('heading',{name:'Welcome back',exact:true}).waitFor();
+ assert.equal(new URL(page.url()).pathname,'/login');
+ await shot('login-desktop');
+ await page.setViewportSize({width:390,height:844});await fits();await shot('login-mobile');
+ await page.setViewportSize({width:2048,height:900});
+ await page.getByLabel('Username',{exact:true}).fill(process.env.DASHBOARD_USER);
+ await page.getByLabel('Password',{exact:true}).fill('not-the-password');
+ await page.getByRole('button',{name:'Show password'}).click();
+ assert.equal(await page.getByLabel('Password',{exact:true}).getAttribute('type'),'text');
+ await page.getByRole('button',{name:'Hide password'}).click();
+ await page.getByRole('button',{name:'Sign in',exact:true}).click();
+ await page.getByRole('alert').waitFor();
+ assert.equal(await page.getByRole('alert').textContent(),'Incorrect username or password.');
+ await page.getByLabel('Password',{exact:true}).fill(process.env.DASHBOARD_PASSWORD);
+ await page.getByRole('button',{name:'Sign in',exact:true}).click();
  await page.locator('.dash-network canvas').waitFor();
+ const session=(await ctx.cookies()).find(c=>c.name==='xcache_session');
+ assert.ok(session?.httpOnly&&session.sameSite==='Strict','valid login must set a private strict session cookie');
+ assert.equal(new URL(page.url()).pathname,'/');
+
  await page.getByRole('heading',{name:'Collector pipeline',exact:true}).waitFor();
  await page.getByText('LAST REQUEST IN SELECTED RANGE',{exact:true}).waitFor();
  assert.notEqual(await page.locator('.xcc-summary-last strong').textContent(),'No recorded requests');
@@ -133,6 +152,23 @@ try {
  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
  await shot('dashboard-dark');
  await page.getByRole('button',{name:'Toggle theme'}).click();
+ // Grouped disclosure is keyboard-accessible and has one non-duplicated menu.
+ const brand=page.getByTitle('Open navigation');
+ await brand.focus();await brand.press('Enter');
+ const grouped=page.getByRole('navigation',{name:'Pages'});
+ await grouped.waitFor();
+ assert.equal(await grouped.getByRole('button').count(),11);
+ assert.equal(await grouped.getByRole('button',{name:'Gaming CDN',exact:true}).count(),0);
+ for(const label of ['Monitoring','Analytics','Management'])await grouped.getByRole('group',{name:label,exact:true}).waitFor();
+ assert.equal(await grouped.getByRole('button',{name:'Traffic overview',exact:true}).evaluate(e=>e===document.activeElement),true);
+ await page.keyboard.press('Tab');
+ assert.equal(await grouped.getByRole('button',{name:'Live Map / Insights',exact:true}).evaluate(e=>e===document.activeElement),true);
+ await page.keyboard.press('Escape');
+ assert.equal(await grouped.count(),0);
+ assert.equal(await brand.evaluate(e=>e===document.activeElement),true);
+ await page.setViewportSize({width:390,height:844});await brand.click();await fits();await shot('navigation-mobile');
+ await page.keyboard.press('Escape');await page.setViewportSize({width:2048,height:900});
+ await brand.click();await shot('navigation-light');await page.keyboard.press('Escape');
  await go('Apps Usage');
  await page.locator('.au-tile').filter({hasText:'Steam'}).waitFor();
  await page.locator('.au-tile-spark').waitFor();
@@ -155,10 +191,23 @@ try {
  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
  if(dir)await page.screenshot({path:dir+'/apps-dark.png',fullPage:true});
  await page.getByRole('button',{name:'Toggle theme'}).click();
- await go('Gaming CDN');
+ await page.getByRole('button',{name:'Gaming CDN details',exact:true}).click();
+ await page.waitForURL('**/#cdns');
  await page.getByRole('heading',{name:'Gaming CDN inventory',exact:true}).waitFor();
  await page.getByText('cache.steamcontent.com',{exact:true}).waitFor();
  await page.getByText('Observed from XCache access logs',{exact:true}).waitFor();
+ await page.goBack();
+ await page.locator('.au-tile').filter({hasText:'Steam'}).waitFor();
+ assert.equal(new URL(page.url()).hash,'#apps');
+ await page.goForward();
+ await page.getByRole('heading',{name:'Gaming CDN inventory',exact:true}).waitFor();
+ assert.equal(new URL(page.url()).hash,'#cdns');
+ await page.evaluate(()=>location.hash='gaming-cdn');
+ await page.getByRole('heading',{name:'Gaming CDN inventory',exact:true}).waitFor();
+ await page.reload();
+ await page.getByRole('heading',{name:'Gaming CDN inventory',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Back to Apps Usage',exact:true}).click();
+ await page.locator('.au-tile').filter({hasText:'Steam'}).waitFor();
  await page.route(/\/api\/geography(?:\?|$)/,geoTestRoute);
  await go('ASN Usage');
  const asnUsage=page.locator('.asn-usage');
@@ -223,10 +272,14 @@ try {
  await insights.getByText('cache.steamcontent.com',{exact:true}).waitFor();
  await go('XCache Maintenance');
  await page.getByRole('heading',{name:'XCache Maintenance',exact:true}).waitFor();
+ assert.equal(await page.getByRole('group',{name:'Dashboard time range'}).count(),0);
+ assert.equal(await page.locator('.md-auto').count(),0);
+ assert.equal(await page.getByRole('button',{name:'Refresh',exact:true}).count(),0);
  await page.getByText('Host operations unavailable (disabled, reconnecting or host agent offline).',{exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Reboot server'}).count(),0);
  // Test the enabled controls with a fake agent response, never execute a host command.
  const opsJobs=[],opsPosts=[];
+ let opsWriteAllowed=false;
  const fakeNonce='a'.repeat(64),fakeBackupId='b'.repeat(32);
  const backupZip=Buffer.from('UEsDBBQAAAAIAAAAIVwEbyxINgAAADYAAAANAAAAbWFuaWZlc3QuanNvbqtWKk7OSM1NVLIy1AEy8wtSlayUkvPz0jLTS4sSSzLz83Tz83IqFUpSi0sU0jIrSkqLUpVqAVBLAQIUAxQAAAAIAAAAIVwEbyxINgAAADYAAAANAAAAAAAAAAAAAACAAQAAAABtYW5pZmVzdC5qc29uUEsFBgAAAAABAAEAOwAAAGEAAAAAAA==','base64');
  let backupRequests=0,backupFailure=true;
@@ -238,7 +291,7 @@ try {
  });
 
  await page.route(/\/api\/appliance\/status(?:\?|$)/,route=>route.fulfill({json:{
-   available:true,restore_supported:true,units:{'xcache-lancache.service':'active','xcache-analytics.service':'activating','xcache-autotune.service':'unknown'},containers:{lancache:'running','lancache-analytics-collector-1':'running','lancache-analytics-backend-1':'failed','lancache-analytics-frontend-1':'exited','lancache-analytics-clickhouse-1':'missing'},
+   available:true,restore_supported:true,write_allowed:opsWriteAllowed,password_supported:true,password_recovery_required:false,units:{'xcache-lancache.service':'active','xcache-analytics.service':'activating','xcache-autotune.service':'unknown'},containers:{lancache:'running','lancache-analytics-collector-1':'running','lancache-analytics-backend-1':'failed','lancache-analytics-frontend-1':'exited','lancache-analytics-clickhouse-1':'missing'},
    jobs:opsJobs,restart_targets:['lancache','collector','backend','frontend','clickhouse','analytics'],
    backup_ids:opsJobs.some(j=>j.action==='backup')?[fakeBackupId]:[],
  }}));
@@ -271,9 +324,32 @@ try {
   const job={id:'c'.repeat(32),action:'restore',target:'configuration',actor:'admin',state:'succeeded',created_at:Date.now()/1000,rollback_id:'c'.repeat(32)};
   opsJobs.push(job);return route.fulfill({status:202,json:job});
  });
+ const passwordPosts=[];
+ const demoCurrent='ExampleCurrent16!',demoNew='ExampleNewPassword16!';
+ await page.route('**/api/appliance/password/challenge',route=>{
+  assert.equal(route.request().headers()['x-xcache-operation'],'1');
+  assert.deepEqual(route.request().postDataJSON(),{});
+  passwordPosts.push('challenge');return route.fulfill({json:{nonce:fakeNonce,expires_in:60}});
+ });
+ await page.route('**/api/appliance/password/execute',route=>{
+  assert.equal(route.request().headers()['x-xcache-operation'],'1');
+  assert.deepEqual(route.request().postDataJSON(),{nonce:fakeNonce,confirmation:'CHANGE',current_password:demoCurrent,new_password:demoNew,repeat_password:demoNew});
+  passwordPosts.push('execute');
+  const job={id:'d'.repeat(32),action:'password',target:'dashboard',actor:'admin',state:'succeeded',created_at:Date.now()/1000};
+  opsJobs.push(job);return route.fulfill({status:202,json:job});
+ });
  const maintenance=page.locator('.appliance-operations');
  const restartCollector=page.getByRole('button',{name:'Restart Collector',exact:true});
  await restartCollector.waitFor();
+ await maintenance.getByText('Read-only management access.',{exact:false}).waitFor();
+ assert.equal(await restartCollector.isDisabled(),true);
+ assert.equal(await page.getByRole('button',{name:'Create backup',exact:true}).isDisabled(),true);
+ assert.equal(await page.getByRole('button',{name:'Change dashboard password',exact:true}).isDisabled(),true);
+ assert.equal(await page.getByRole('button',{name:'Reboot server',exact:true}).isDisabled(),true);
+ assert.equal(opsPosts.length,0);
+ opsWriteAllowed=true;
+ await page.getByRole('button',{name:'Refresh status',exact:true}).click();
+ await page.locator('button[aria-label="Restart Collector"]:enabled').waitFor();
  assert.match(await maintenance.locator('[data-component="lancache"]').getAttribute('class'),/ops-tone-running/);
  assert.match(await maintenance.locator('[data-component="xcache-lancache.service"]').getAttribute('class'),/ops-tone-active/);
  assert.match(await maintenance.locator('[data-component="lancache-analytics-backend-1"]').getAttribute('class'),/ops-tone-danger/);
@@ -334,6 +410,22 @@ try {
  await page.getByText('Restore accepted',{exact:false}).waitFor();
  assert.equal(restorePosts.length,3);
  await shot('maintenance-restore');
+ const changePassword=page.getByRole('button',{name:'Change dashboard password',exact:true});
+ const currentInput=page.getByLabel('Current dashboard password',{exact:true}),newInput=page.getByLabel('New dashboard password',{exact:true}),repeatInput=page.getByLabel('Confirm new dashboard password',{exact:true});
+ assert.equal(await currentInput.getAttribute('type'),'password');
+ assert.equal(await changePassword.isDisabled(),true);
+ await currentInput.fill(demoCurrent);await newInput.fill(demoNew);await repeatInput.fill('MismatchPassword16!');
+ assert.equal(await changePassword.isDisabled(),true);
+ await repeatInput.fill(demoNew);
+ page.once('dialog',dialog=>dialog.dismiss());await changePassword.click();
+ assert.equal(passwordPosts.length,0);assert.equal(await currentInput.inputValue(),'');
+ await currentInput.fill(demoCurrent);await newInput.fill(demoNew);await repeatInput.fill(demoNew);
+ page.once('dialog',dialog=>dialog.accept());await changePassword.click();
+ await page.getByText('Password change accepted',{exact:false}).waitFor();
+ assert.deepEqual(passwordPosts,['challenge','execute']);
+ assert.equal(await currentInput.inputValue(),'');assert.equal(await newInput.inputValue(),'');assert.equal(await repeatInput.inputValue(),'');
+ assert.equal(await maintenance.getByText(demoCurrent,{exact:true}).count(),0);
+ await shot('maintenance-password');
  const reboot=page.getByRole('button',{name:'Reboot server'});
  assert.equal(await reboot.isDisabled(),true);
  await page.getByLabel('Type REBOOT to confirm server reboot').fill('REBOOT');
@@ -369,7 +461,7 @@ try {
  await page.locator('dialog[open] .table-wrap tbody tr').filter({hasText:'192.0.2.10'}).waitFor();
  await page.getByRole('button',{name:'بستن ×',exact:true}).click();
  await page.setViewportSize({width:390,height:844});await fits();await shot('clients-mobile');
- await go('Geography / ASN');
+ await go('Geography');
  await page.locator('.country-tile').filter({hasText:'Unknown'}).waitFor();
  await fits();await shot('geography-mobile');
  await page.setViewportSize({width:2048,height:900});await shot('geography-light');
@@ -417,7 +509,10 @@ try {
  const idleRafDelta=await page.evaluate(start=>window.__xcacheRafCount-start,idleRafStart);
  assert.ok(idleRafDelta<10,'live chart animation must stop after leaving the dashboard; observed '+idleRafDelta+' RAF registrations in 500ms');
  await page.locator('.au-tile').waitFor();
- await go('30-day report');
+ await go('Bandwidth Reports');
+ await page.getByRole('heading',{name:'Bandwidth Reports · 30-day',exact:true}).waitFor();
+ assert.equal(await page.getByRole('group',{name:'Dashboard time range'}).count(),0);
+ assert.equal(await page.locator('.md-auto').count(),0);
  await page.getByRole('heading',{name:'Network cache performance',exact:true}).waitFor();
  assert.equal(await page.getByText(/LANCache/i).count(),0);
  await page.getByText('Served from cache',{exact:true}).waitFor();
@@ -446,6 +541,12 @@ try {
  assert.deepEqual(fallbackErrors,[]);
  await fallbackPage.close();
 
+ const signOut=page.getByRole('button',{name:'Sign out',exact:true});
+ assert.match(await signOut.innerText(),/Sign out/,'logout must have a visible text label');
+ await signOut.click();
+ await page.getByRole('heading',{name:'Welcome back',exact:true}).waitFor();
+ assert.equal((await ctx.request.get(base+'/api/kpi')).status(),401);
+ assert.equal((await ctx.cookies()).some(c=>c.name==='xcache_session'),false);
  assert.deepEqual(errors,[]);
  console.log('PASS: Chromium dashboard, Apps Usage, 30-day PDF-ready report, clients, geography, live WebSocket, REST telemetry fallback, search, categories, sessions, theme, mobile and navigation.');
 }finally{await browser.close()}

@@ -195,7 +195,7 @@ Smoke test با پروژه Compose جدا، پوشه موقت، رمزهای ت�
 
 ## XCache integration
 
-The dashboard includes a 30-day management report at **30-day report**. It reuses existing ClickHouse aggregates for overall cache delivery, HIT ratio, HTTP requests, services and observed subscriber networks. **Print / Save PDF** opens the browser print dialog; select **Save as PDF** in Chrome. The report distinguishes logged HIT response bytes from a monetary saving estimate and does not include HTTPS passthrough or in-progress downloads. The overview also displays the last request within the selected time range.
+The dashboard includes a 30-day management report at **Bandwidth Reports** (rolling 30-day report). It reuses existing ClickHouse aggregates for overall cache delivery, HIT ratio, HTTP requests, services and observed subscriber networks. **Print / Save PDF** opens the browser print dialog; select **Save as PDF** in Chrome. The report distinguishes logged HIT response bytes from a monetary saving estimate and does not include HTTPS passthrough or in-progress downloads. The overview also displays the last request within the selected time range.
 This optional stack lives in `analytics/` in lancache-manager. Run all setup and compose commands from that directory. It does not replace the existing manager or its PostgreSQL database. The default dashboard port is 8088 (loopback only). UI inspiration: [MikroDash](https://github.com/SecOps-7/MikroDash), MIT, design reference commit a9665138a0410cd45647613e7d55530097c4f0df. See UX.md. The upstream manager and analytics are independently deployed; no shared authentication or single-sign-on is implied.
 
 ## ورود کنترل‌شده تاریخچه فایل جاری (اختیاری)
@@ -291,3 +291,28 @@ Open **Live Map / Insights** to see a response flow grouped by the observed HTTP
 Bandwidth-saving insight reports recorded HIT response bytes and the average rate over the complete API measurement interval (HIT bytes × 8 / elapsed seconds), not total ISP upstream savings or a percentage of ISP bandwidth. Net savings require independent upstream measurements; completion-time logging, range requests, HTTPS passthrough and traffic coverage can affect interpretation. Forecasts are intentionally omitted without representative historical coverage. Empty ranges and incomplete metrics remain explicit.
 
 Bottleneck screening uses actual Linux host counters: CPU execution, available-memory-based RAM usage, separately accounted I/O wait, per-selected-device busy time and average latency of completed reads/writes, observed NIC RX/TX rates, and cache filesystem capacity. Diagnostic thresholds are CPU 85%, RAM 90%, I/O wait 10%, device busy 85%, with a continuous 10-second high sequence required before sustained pressure is reported; space thresholds are 85/95%. They are not configured alerts or proof of a bottleneck. Link speed / physical utilization is deliberately unknown because the host interface counters do not disclose negotiated capacity. The selected storage device may be a virtual/logical device; its busy time is not its maximum bandwidth. Select the actual device to investigate; missing/reset/stale/paused counters never become zero or a healthy score. This page is read-only and does not change networking, DNS, settings or services.
+
+## Dashboard navigation
+
+Open the XCacheDash disclosure for **Monitoring**, **Analytics** and **Management**. Gaming host inventory remains available under **Apps Usage → Gaming CDN details**, with a return button and stable `#cdns` link. Geography and ASN are separate views (locations versus autonomous systems). **Bandwidth Reports** keeps the rolling 30-day PDF-ready report. The global range and live-refresh controls appear only where they actually affect a page; fixed reports and maintenance use their own scope and controls. Page hashes support reload and the browser's Back/Forward buttons (including descriptive aliases such as `#gaming-cdn` and `#30-day-report`). Open the navigation using Enter, move through its buttons with Tab/Shift+Tab, and press Escape to close and return focus to the disclosure.
+
+### Dashboard sign-in
+
+The dashboard uses a branded sign-in page rather than a browser Basic Auth
+dialog. Enter the existing dashboard credentials (unchanged); the frontend
+validates them against the active bcrypt htpasswd. A temporary, host-bound,
+HttpOnly/SameSite=Strict session expires after eight hours or 30 minutes idle.
+HTTPS sessions use Secure cookies; plaintext browser sign-in is only available
+to the loopback SSH tunnel. Sign out from the top bar. Recreating/restarting the
+frontend invalidates every session (including after a password rotation); sign
+in again with the current password.
+
+Explicit HTTP Basic Authorization is still supported for a non-browser CLI
+client. Use only a trusted HTTPS endpoint or loopback tunnel for credentials.
+Unauthenticated API or WebSocket requests receive 401 without a challenge;
+unauthenticated dashboard paths redirect to /login. Public access is limited to
+the sign-in assets and a minimal health endpoint. Nginx strips client operator
+and relay headers and derives the operator from the verified session on the
+same protected appliance API. Do not bind the backend or auth daemon publicly.
+A reverse proxy must preserve the real Host and Origin; configure the exact
+allowed management HTTPS origins independently. Never accept arbitrary origins.

@@ -1,5 +1,7 @@
 .git
 .env
+.env.ops-*
+.env.password*
 **/__pycache__
 **/node_modules
 **/dist

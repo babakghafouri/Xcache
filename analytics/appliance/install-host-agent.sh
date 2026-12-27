@@ -14,6 +14,18 @@ if getent group 10001 >/dev/null; then
 else
     groupadd --gid 10001 xcache-ops
 fi
+# Shared, fixed password helper: reject an unknown pre-existing executable.
+helper=/usr/local/sbin/xcache-dashboard-password
+source_helper=../../appliance/console/xcache-dashboard-password
+[[ -f "$source_helper" && ! -L "$source_helper" ]] &&
+grep -Fq 'XCache managed dashboard password:' "$source_helper" ||
+    { echo 'Reviewed shared dashboard password helper missing.' >&2; exit 1; }
+if [[ -e "$helper" || -L "$helper" ]]; then
+    [[ -f "$helper" && ! -L "$helper" && $(stat -c '%u:%a:%h' "$helper") = 0:755:1 ]] &&
+    grep -Fq 'XCache managed dashboard password:' "$helper" ||
+        { echo 'Unknown dashboard password helper; refusing replacement.' >&2; exit 1; }
+fi
+install -o root -g root -m 0755 "$source_helper" "$helper"
 install -d -o root -g root -m 0755 /usr/local/lib/xcache-ops
 install -o root -g root -m 0755 host_agent.py /usr/local/lib/xcache-ops/host_agent.py
 install -o root -g root -m 0644 xcache-ops.service /etc/systemd/system/xcache-ops.service

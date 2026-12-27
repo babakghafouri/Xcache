@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 from fastapi import Body, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
+from starlette.responses import JSONResponse
 from common.db import connect
 from backend.network import NetworkSampler
 from backend.resources import ResourceSampler
@@ -19,6 +20,7 @@ from backend.capacity import cache_capacity
 from backend.dns_health import inspect_dns_listeners
 from backend.collector import collector_status
 from backend.appliance import router as appliance_router
+from backend.ops_origins import dashboard_write_policy
 from backend.alerts import (
     DEFAULT_THRESHOLDS, MAX_RESOURCE_SUSTAINED_SECONDS, PAIRS,
     evaluate_alerts, load_thresholds, load_resource_sustained_seconds,
@@ -267,6 +269,20 @@ async def lifespan(app):
 
 app=FastAPI(title='XCache Analytics',version='1.0.0',docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
 app.include_router(appliance_router)
+
+
+@app.middleware("http")
+async def management_write_boundary(request, call_next):
+    # Alert settings are the only non-agent mutation. Private HTTP remains
+    # read-only, even for an authenticated operator. No forwarded scheme trust.
+    if request.method == "PUT" and request.url.path == "/api/settings/alerts":
+        try:
+            dashboard_write_policy(request.headers, os.getenv("XCACHE_OPS_ORIGIN", ""),
+                                   os.getenv("XCACHE_OPS_ORIGINS", ""))
+        except ValueError:
+            return JSONResponse({"detail": "Secure same-origin management write required"}, status_code=403)
+    return await call_next(request)
+
 
 
 @app.get('/api/dns/catalog')
