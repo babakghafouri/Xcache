@@ -26,7 +26,7 @@ export function Reports({refresh=0}) {
   return <section className="md-card xcc-report">
     <header className="md-card-header report-actions">
       <div className="md-heading">
-        <h2 className="card-title">30-day network report</h2>
+        <h2 className="card-title">Bandwidth Reports · 30-day</h2>
         <span className="md-range-note">XCache operations · last 30 days</span>
       </div>
       <button type="button" className="report-print-button" onClick={printReport}>Print / Save PDF</button>

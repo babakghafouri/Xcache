@@ -224,3 +224,19 @@
 .insight-rate-pair strong{color:var(--accent-rx)}
 .insight-device{margin-top:.7rem;max-width:360px}
 @media(max-width:680px){.insight-flow{grid-template-columns:1fr;gap:.4rem}.insight-arrow{transform:rotate(90deg);text-align:center}.insight-traffic-ring{max-width:155px}.insight-flow-results{grid-template-columns:repeat(3,minmax(0,1fr))}.insight-flow-results article{padding:.35rem}.insight-savings{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Compact grouped navigation. Keep the existing disclosure, theme and native keyboard order. */
+.md-nav-grouped{top:calc(100% + 3px);width:min(252px,calc(100vw - 16px));max-height:calc(100dvh - 60px);min-width:0;overflow-y:auto;overscroll-behavior:contain;display:grid;gap:.45rem;padding:.65rem}
+.md-nav-group{display:grid;gap:.15rem;min-width:0}
+.md-nav-group+.md-nav-group{border-top:1px solid var(--border);padding-top:.45rem}
+.md-nav-heading{font:600 .61rem var(--font-ui);text-transform:uppercase;letter-spacing:.09em;color:var(--text-muted);margin:.1rem .35rem .2rem}
+.md-shell .md-nav-group button{display:flex;align-items:center;text-align:left;gap:.55rem;width:100%;min-height:32px;padding:.3rem .45rem;border:1px solid transparent;background:transparent;color:var(--text-main)}
+.md-shell .md-nav-group button:hover,.md-shell .md-nav-group button[aria-current=page]{background:color-mix(in srgb,var(--accent-tx) 10%,var(--bg-card));color:var(--accent-tx);border-color:color-mix(in srgb,var(--accent-tx) 50%,var(--border))}
+.md-nav-glyph{display:inline-grid;place-items:center;min-width:20px;flex:none;color:var(--accent-tx);font:700 .88rem var(--font-ui)}
+.md-nav-context{margin-left:auto;font:.62rem var(--font-mono);color:var(--text-muted)}
+.md-shell .md-nav-group button:focus-visible,.md-shell .md-brand:focus-visible,.md-context-link button:focus-visible{outline:2px solid var(--accent-tx);outline-offset:2px}
+.md-nav-chevron{font-size:.77rem;vertical-align:middle}
+.md-source{display:inline-flex;align-items:center;gap:.15rem;font:.66rem var(--font-ui);color:var(--text-muted);white-space:nowrap}
+.md-source i.unknown{background:var(--text-muted)}
+.md-context-link{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;border-top:1px solid var(--border);margin-top:.65rem;padding-top:.6rem;font:.7rem var(--font-ui);color:var(--text-muted)}
+@media(max-width:500px){.md-nav-grouped{max-height:calc(100dvh - 100px)}.md-source{display:none}.md-nav-grouped .md-nav-group button{min-height:36px}}
