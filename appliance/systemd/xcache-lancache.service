@@ -1,0 +1,16 @@
+[Unit]
+Description=XCache adaptive cache appliance
+Requires=docker.service xcache-autotune.service
+After=docker.service xcache-autotune.service network-online.target
+RequiresMountsFor=/mnt/lancache
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/lancache
+ExecStartPre=/usr/local/sbin/xcache-cache-profile
+ExecStart=/usr/bin/docker compose up -d --force-recreate --wait --wait-timeout 180
+ExecStop=/usr/bin/docker compose stop
+TimeoutStartSec=240
+TimeoutStopSec=90
+[Install]
+WantedBy=multi-user.target

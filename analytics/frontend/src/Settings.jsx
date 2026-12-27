@@ -16,7 +16,7 @@ const defaults={
   swap_warning_pct:85,swap_critical_pct:95,
 };
 
-export function Settings(){
+export function Settings({onNavigate}){
   const [values,setValues]=useState(null);
   const [seconds,setSeconds]=useState(10);
   const [source,setSource]=useState('environment');
@@ -83,6 +83,7 @@ export function Settings(){
           <p className="dash-note">History is retained for 180 days. Only state changes and severity changes are recorded; resolved alerts remain available for review.</p>
         </div>
       </section>
+      <section className="md-card" style={{marginTop:16}}><header className="md-card-header"><h3 className="card-title">XCache Maintenance</h3></header><div className="md-card-body"><p className="dash-note">Manage host status, service restart and configuration backup in the opt-in operations panel.</p><button type="button" onClick={()=>onNavigate('operations')}>Open XCache Maintenance</button></div></section>
     </div>
   </section>;
 }

@@ -1,0 +1,34 @@
+# Consolidated XCache release candidate — scope and audit
+
+## Source history
+
+This candidate combines two tested source snapshots as a merge commit with both parents intact:
+
+- `feature/xcache-appliance-operations` at `680e1f5df3e7cae91d6ae1f5a40250ae2714a1f6`: Analytics, Add Card, ASN Usage, DB-IP fallback, XCache Maintenance and secure host operations. Analytics Python, JavaScript and Chromium/Compose validation passed at that head; the isolated pilot received the graphical revision without restarting other services.
+- `feature/xcache-adaptive-appliance` at `45fb45c0191938e8a7caa8da46bd012d41ca4021`: installer, boot-time resource profiles, pinned cache composition, systemd services and appliance CI validation.
+
+Their common ancestor is `3236e85764998e2781c3d454d61b7ffa5461027e`. The two source histories and all other remote branches are retained. The merge required no conflict resolution; release-specific changes are documentation, targeted ignore rules and validation of the combined installation contract. Nothing is merged into or deployed from the default branch by this candidate.
+
+## Code layout and deliberately retained files
+
+| Area | Purpose | Disposition |
+|---|---|---|
+| `appliance/` | Clean Ubuntu installation, host tuning, cache and Analytics service prerequisites | Unified entry point for this product |
+| `analytics/` | Independent HTTP analytics, collector/database/backend and MikroDash dashboard | Keep, with existing tests |
+| `analytics/appliance/` | Opt-in privileged host agent and safe maintenance deployment/backup procedure | Keep separate from default base installation |
+| `Api/`, `Web/`, `rust-processor/`, `Tests/`, `docs-site/`, root Docker/Compose and historical documentation | Existing upstream manager application, baseline tests and reference materials; not the deployed pilot stack | Preserve, not unused merely because this pilot uses the independent analytics implementation |
+| `LICENSE`, `TRADEMARK.md`, `CONTRIBUTING.md`, upstream-source metadata and notices | Upstream legal and contribution terms | Preserve without change |
+
+The two appliance directories have distinct responsibilities; flattening or deleting one would break install and operations paths. The root Compose file is for the inherited manager; the pilot uses `appliance/compose.yaml` and the explicit Analytics Compose files. Documentation now distinguishes them.
+
+No tracked source or tests were removed. The older Debian/ISO, Apple, storage, release-gate, preflight, DNS and other feature branches were identified as separate historical or candidate work; their unique changes were not verified in this pilot and are not included or deleted here. They need a separate comparison, not a bulk branch removal.
+
+## Generated/local data boundary
+
+The merged clean scratch checkout had no unrelated untracked files. Runtime files are generated on the appliance, not stored in Git: `.env` and relay secrets, machine/storage IDs, cache objects, logs, database/state volumes, licensed local MMDB files, and configuration backups. The existing analytics ignore rules cover local `.env`, MMDBs and generated frontend/test caches. The release adds scoped appliance ignores for generated `.env` and Python bytecode and an explicit root exception for source scripts under `appliance/bin/` (the generic inherited bin ignore would otherwise hide newly added source scripts).
+
+Temporary dependency caches and generated build/test artifacts used during validation are not shipped. No existing server data, backup archive, user keys or customer records are included in this repository.
+
+## Validation boundary
+
+The unified candidate triggers Analytics unit/browser/Compose checks, adaptive installer syntax and combined Compose validation, and the inherited manager regression jobs. An actual clean-VM installer rehearsal, load/soak tests, and approved production deployment remain separate gates. Green CI does not authorize migration of subscribers, DNS/router changes, or deletion of other branches.

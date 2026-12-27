@@ -1,0 +1,42 @@
+name: XCache appliance validation
+on:
+  push:
+    paths:
+      - 'appliance/**'
+      - 'analytics/appliance/**'
+      - 'analytics/docker-compose.operations.yml'
+      - '.github/workflows/xcache-appliance-validation.yml'
+  pull_request:
+    paths:
+      - 'appliance/**'
+      - 'analytics/appliance/**'
+      - 'analytics/docker-compose.operations.yml'
+      - '.github/workflows/xcache-appliance-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  syntax-and-compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate shell and Python syntax
+        run: bash appliance/check.sh
+      - name: Validate pinned LANCache Compose template
+        run: |
+          trap 'rm -f appliance/.env' EXIT
+          printf 'CACHE_ROOT=/mnt/lancache\nCACHE_DISK_SIZE=1843g\nCACHE_INDEX_SIZE=500m\n' > appliance/.env
+          docker compose -f appliance/compose.yaml config --quiet
+
+      - name: Validate combined analytics and opt-in operations Compose files
+        run: |
+          fixture="$(mktemp)"
+          trap 'rm -f "$fixture"' EXIT
+          printf '%s\n' '{"services":{"clickhouse":{"mem_limit":"2048m"},"collector":{"mem_limit":"512m"},"backend":{"mem_limit":"512m"},"frontend":{"mem_limit":"256m"}}}' > "$fixture"
+          export CLICKHOUSE_PASSWORD="$(openssl rand -hex 24)"
+          export DASHBOARD_PASSWORD="$(openssl rand -hex 24)"
+          export DASHBOARD_USER=admin
+          export XCACHE_OPS_OPERATOR=admin
+          export XCACHE_OPS_RELAY="$(openssl rand -hex 32)"
+          export XCACHE_OPS_ORIGIN=http://127.0.0.1:18088
+          docker compose -f analytics/docker-compose.yml -f "$fixture" -f analytics/docker-compose.operations.yml config --quiet
