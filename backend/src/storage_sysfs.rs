@@ -78,7 +78,7 @@ fn collect_node(entry: &fs::DirEntry, dev_root: &Path) -> Result<ObservedNode, &
             values.dedup();
             (values, true)
         }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => (Vec::new(), true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => (Vec::new(), false),
         Err(_) => (Vec::new(), false),
     };
 
@@ -323,6 +323,26 @@ mod tests {
             .unwrap();
         assert!(!part.physical_disk);
         assert_eq!(part.dependencies, vec![dev.join("sdb").to_string_lossy()]);
+    }
+
+    #[test]
+    fn missing_slaves_directory_keeps_dependency_graph_unknown() {
+        let f = Fixture::new();
+        let disk = f.node("sdb", "8:16", true);
+        fs::remove_dir_all(disk.join("slaves")).unwrap();
+        let sys = f.path("sys/dev/block");
+        let dev = f.path("dev");
+        let aliases = f.path("dev/disk/by-id");
+        fs::create_dir_all(&sys).unwrap();
+        fs::create_dir_all(&dev).unwrap();
+        fs::create_dir_all(&aliases).unwrap();
+        symlink(&disk, sys.join("8:16")).unwrap();
+
+        let snapshot = collect_from(&sys, &dev, &aliases);
+        assert_eq!(snapshot.status, "unknown");
+        assert_eq!(snapshot.nodes.len(), 1);
+        assert!(!snapshot.nodes[0].dependencies_observed);
+        assert!(snapshot.reasons.contains(&"sysfs_slaves_unreadable"));
     }
 
     #[test]
