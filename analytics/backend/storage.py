@@ -6,6 +6,7 @@ from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
+from backend.device_selection import configured_cache_mount
 
 INTERVAL_SECONDS = 1
 MAX_GAP_SECONDS = 5
@@ -34,7 +35,7 @@ def parse_diskstats(text):
 
 
 class StorageSampler:
-    def __init__(self, path="/host/proc/diskstats", clock=time.monotonic):
+    def __init__(self, path="/host/proc/diskstats", clock=time.monotonic, cache_mount=configured_cache_mount):
         self.path = Path(path)
         self.clock = clock
         self.observed_at = None
@@ -44,8 +45,14 @@ class StorageSampler:
         self.last_time = None
         self.default_device = ""
         self.error = "Waiting for host block device counters"
+        self.cache_mount=cache_mount
+        self.cache_identity=None
+        self.cache_device=None
+        self.cache_error="Waiting for cache filesystem mount metadata"
+        self.cache_history=deque(maxlen=120)
+        self.selection_epoch=0
 
-    def sample(self, counters, now, stamp):
+    def sample(self, counters, now, stamp, cache_identity=None, cache_error="Cache filesystem mount identity unavailable"):
         with self.lock:
             elapsed = now - self.last_time if self.last_time is not None else 0
             self.history = {name: points for name, points in self.history.items() if name in counters}
@@ -71,6 +78,20 @@ class StorageSampler:
                 })
             if self.default_device not in counters:
                 self.default_device = max(counters, key=lambda n: counters[n][1][1] + counters[n][1][3], default="")
+            selected=[name for name,(identity,_) in counters.items()
+                      if cache_identity and identity==cache_identity[:2]]
+            name=selected[0] if len(selected)==1 else None
+            prior_identity,prior_name=self.cache_identity,self.cache_device
+            self.cache_identity,self.cache_device=cache_identity,name
+            self.cache_error=cache_error or ("" if name else "Mounted cache device counters unavailable or ambiguous")
+            latest=self.history.get(name)
+            if (prior_identity!=cache_identity or prior_name!=name or not name
+                    or not latest or latest[-1].get("timestamp")!=stamp):
+                if prior_identity!=cache_identity or prior_name!=name or self.cache_history:
+                    self.selection_epoch+=1
+                self.cache_history.clear()
+            else:
+                self.cache_history.append(latest[-1])
             self.previous = counters
             self.last_time = now
             self.observed_at = self.clock()
@@ -87,8 +108,13 @@ class StorageSampler:
                 self.observed_at = None
                 self.default_device = ""
                 self.error = "Host block device counters unavailable"
+                self.cache_identity=None
+                self.cache_device=None
+                self.cache_history.clear()
+                self.selection_epoch+=1
             return
-        self.sample(counters, self.clock(), datetime.now(timezone.utc).isoformat())
+        identity,error=self.cache_mount()
+        self.sample(counters, self.clock(), datetime.now(timezone.utc).isoformat(),identity,error)
 
     async def run(self):
         while True:
@@ -115,3 +141,17 @@ class StorageSampler:
                 "current": points[-1] if points else None,
                 "points": points,
             }
+
+    def appliance_snapshot(self):
+        with self.lock:
+            stale=self.observed_at is None or not 0<=self.clock()-self.observed_at<=MAX_GAP_SECONDS
+            available=bool(not stale and not self.error and self.cache_device)
+            points=list(self.cache_history) if available else []
+            return {"available":available,
+                    "error":self.error or ("Host block device counters stale" if stale else self.cache_error),
+                    "scope":"appliance","selection_epoch":self.selection_epoch,
+                    "interval_seconds":INTERVAL_SECONDS,
+                    "device":self.cache_device if available else "",
+                    "devices":[{"name":self.cache_device,"major":self.cache_identity[0],"minor":self.cache_identity[1]}] if available else [],
+                    "source":"Mounted cache filesystem (logical block device)" if available else None,
+                    "current":points[-1] if points else None,"points":points}

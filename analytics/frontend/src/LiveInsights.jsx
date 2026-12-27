@@ -69,10 +69,11 @@ function HostPressure({auto,refresh}){
  useEffect(()=>{setNow(Date.now());if(!auto)return;const timer=setInterval(()=>setNow(Date.now()),2000);return()=>clearInterval(timer)},[auto]);
  const clock=Math.max(now,Date.now());
  const cache=useData('cache-capacity',{},refresh,true,auto?5000:0);
- const system=freshPoint(cpu,clock,auto),disk=freshPoint(storage,clock,auto);
- const net=observedRates(network,['rx_bps','tx_bps'],clock,auto),io=observedRates(storage,['read_bps','write_bps'],clock,auto);
- const selectedDisk=storage.data?.device||'',selectedNet=network.data?.interface||'';
- const diskPressure=pressure(storage,'busy_pct',85,clock,auto);
+ const scopedNetwork=network.data?.scope==='appliance'?network:{...network,data:null},scopedStorage=storage.data?.scope==='appliance'?storage:{...storage,data:null};
+ const system=freshPoint(cpu,clock,auto),disk=freshPoint(scopedStorage,clock,auto);
+ const net=observedRates(scopedNetwork,['rx_bps','tx_bps'],clock,auto),io=observedRates(scopedStorage,['read_bps','write_bps'],clock,auto);
+ const selectedDisk=storage.data?.scope==='appliance'&&storage.data?.available?storage.data.device||'':'',selectedNet=network.data?.scope==='appliance'&&network.data?.available?network.data.interface||'':'';
+ const diskPressure=pressure(scopedStorage,'busy_pct',85,clock,auto);
  const cacheState=auto?capacityStatus(cache):{label:"Paused",tone:"neutral",value:null};
  return <section className="md-card insight-panel"><header className="md-card-header"><h2 className="card-title">Bottleneck diagnostics</h2><span className="md-range-note">{auto?'Host samples · independent of selected HTTP range':'Host sampling paused'}</span></header>
   <div className="md-card-body">
@@ -81,19 +82,15 @@ function HostPressure({auto,refresh}){
     <PressureCard title="CPU execution" state={pressure(cpu,'cpu_pct',85,clock,auto)} threshold="Screening threshold: 85%" detail="CPU time excluding idle and I/O wait" foot={'Logical CPUs: '+count(system?.logical_cpus)}/>
     <PressureCard title="Memory pressure" state={pressure(cpu,'ram_pct',90,clock,auto)} threshold="Screening threshold: 90%" detail={'RAM used: '+bytes(system?.ram_used_bytes)+' / '+bytes(system?.ram_total_bytes)} foot={'Available: '+bytes(system?.ram_available_bytes)+' · Linux reclaimable cache remains available'}/>
     <PressureCard title="I/O wait" state={pressure(cpu,'iowait_pct',10,clock,auto)} threshold="Screening threshold: 10%" detail="CPU accounting time waiting on I/O" foot="High wait can indicate I/O pressure, not a specific disk fault."/>
-    <PressureCard title={'Block-device busy'+(selectedDisk?' · '+selectedDisk:'')} state={diskPressure} threshold="Screening threshold: 85%" detail={'Read '+diskRate(io.values[0])+' · Write '+diskRate(io.values[1])} foot={'Average completed I/O: read '+ms(disk?.read_await_ms)+' / write '+ms(disk?.write_await_ms)+'; busy time is not throughput capacity.'}/>
+    <PressureCard title={'Cache block device'+(selectedDisk?' · '+selectedDisk:'')} state={diskPressure} threshold="Screening threshold: 85%" detail={'Read '+diskRate(io.values[0])+' · Write '+diskRate(io.values[1])} foot={selectedDisk?'Mounted cache filesystem · average completed I/O: read '+ms(disk?.read_await_ms)+' / write '+ms(disk?.write_await_ms)+'; logical device only.':(auto?scopedStorage.error||scopedStorage.data?.error||'Actual cache block device not detected.':'Sampling paused.')}/>
     <article className={'insight-pressure-card ops-tone-'+net.tone}><header><h3>Network interface</h3><StateChip {...net}/></header>
-     <label className="field"><span>Observed interface</span><select value={network.interface||''} onChange={e=>network.setInterface(e.target.value)}>
-      <option value="">Automatic{selectedNet?' · '+selectedNet:''}</option>{network.interface&&!(network.data?.interfaces||[]).includes(network.interface)&&<option value={network.interface}>{network.interface} · unavailable</option>}{(network.data?.interfaces||[]).map(name=><option key={name}>{name}</option>)}
-     </select></label><div className="insight-rate-pair"><span>↓ RX <strong>{rate(net.values[0])}</strong></span><span>↑ TX <strong>{rate(net.values[1])}</strong></span></div>
-     {selectedNet&&<small>Actually sampled: {selectedNet}</small>}<small>Link speed/utilization unknown; rates are measured host-interface counters, not ISP link capacity.</small>
+     <div className="insight-device-name"><small>Primary uplink</small><strong>{selectedNet||'Not detected'}</strong></div>
+     <div className="insight-rate-pair"><span>↓ RX <strong>{rate(net.values[0])}</strong></span><span>↑ TX <strong>{rate(net.values[1])}</strong></span></div>
+     <small>{selectedNet?scopedNetwork.data.source||'Host default route':(auto?scopedNetwork.error||scopedNetwork.data?.error||'Primary default route not detected.':'Sampling paused.')}</small><small>Link speed/utilization unknown; rates are measured host-interface counters, not ISP link capacity.</small>
     </article>
     <PressureCard title="Cache filesystem capacity" state={cacheState} threshold="Space threshold: 85% · low free space: 95%" detail={'Available '+bytes(cache.data?.available&&!cache.error?cache.data.free_bytes:null)+' of '+bytes(cache.data?.available&&!cache.error?cache.data.total_bytes:null)} foot={auto?'Capacity snapshots every 5s; includes all files on the mounted filesystem.':'Last capacity snapshot; host sampling paused.'}/>
    </div>
-   <label className="field insight-device"><span>Observed block device (select the actual cache disk)</span><select value={storage.device||''} onChange={e=>storage.setDevice(e.target.value)}>
-    <option value="">Automatic{selectedDisk?' · '+selectedDisk:''}</option>{storage.device&&!(storage.data?.devices||[]).some(d=>d.name===storage.device)&&<option value={storage.device}>{storage.device} · unavailable</option>}{(storage.data?.devices||[]).map(d=><option key={d.name} value={d.name}>{d.name} ({d.major}:{d.minor})</option>)}
-   </select></label>
-   <p className="dash-note">Selected device and interface are samples of the Linux host, not necessarily the cache's dedicated physical disk or NIC. Missing, stale, paused or reset counters are Unknown; no link saturation is inferred.</p>
+   <p className="dash-note">The primary default-route uplink and the block device of the mounted cache filesystem are detected automatically. A logical device can represent RAID or volume management; no parent/member disks are summed and busy time is not throughput capacity. Missing, stale, paused or ambiguous counters are Unknown.</p>
   </div></section>;
 }
 export function LiveInsights({params,refresh,poll,auto,onNavigate}){

@@ -7,6 +7,7 @@ import math
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import Body, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
@@ -356,16 +357,16 @@ def dns_listener_stats():
     return inspect_dns_listeners(os.getenv("DNS_PROC_ROOT", "/host/proc"))
 
 @app.get('/api/network')
-def network_stats(interface:str=Query('',max_length=128)):
-    return network.snapshot(interface)
+def network_stats(interface:str=Query('',max_length=128),scope:Literal['host','appliance']='host'):
+    return network.appliance_snapshot() if scope=='appliance' else network.snapshot(interface)
 
 @app.get('/api/resources')
 def resource_stats():
     return resources.snapshot()
 
 @app.get('/api/storage-io')
-def storage_stats(device:str=Query('',max_length=128)):
-    return storage_io.snapshot(device)
+def storage_stats(device:str=Query('',max_length=128),scope:Literal['host','appliance']='host'):
+    return storage_io.appliance_snapshot() if scope=='appliance' else storage_io.snapshot(device)
 
 @app.get('/api/cache-capacity')
 def cache_capacity_stats():
@@ -577,12 +578,12 @@ async def live(ws:WebSocket):
         except RuntimeError: pass
 
 
-def telemetry_payload(interface='', device='', include_history=True):
+def telemetry_payload(interface='', device='', include_history=True, scope='host'):
     """Return one initial history frame or a compact one-second telemetry delta."""
     snapshots = {
-        'network': network.snapshot(interface),
+        'network': network.appliance_snapshot() if scope=='appliance' else network.snapshot(interface),
         'resources': resources.snapshot(),
-        'storage': storage_io.snapshot(device),
+        'storage': storage_io.appliance_snapshot() if scope=='appliance' else storage_io.snapshot(device),
     }
     if include_history:
         return snapshots
@@ -603,12 +604,16 @@ async def telemetry(ws: WebSocket):
         return
     interface = ws.query_params.get('interface', '')[:128]
     device = ws.query_params.get('device', '')[:128]
+    scope = ws.query_params.get('scope', 'host')
+    if scope not in ('host','appliance'):
+        await ws.close(code=1008)
+        return
     await ws.accept()
     from fastapi.encoders import jsonable_encoder
     try:
-        await ws.send_json(jsonable_encoder({'type': 'ready', **telemetry_payload(interface, device, True)}))
+        await ws.send_json(jsonable_encoder({'type': 'ready', **telemetry_payload(interface, device, True, scope)}))
         while True:
             await asyncio.sleep(1)
-            await ws.send_json(jsonable_encoder({'type': 'sample', **telemetry_payload(interface, device, False)}))
+            await ws.send_json(jsonable_encoder({'type': 'sample', **telemetry_payload(interface, device, False, scope)}))
     except (WebSocketDisconnect, RuntimeError):
         pass
