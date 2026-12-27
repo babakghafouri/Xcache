@@ -1,0 +1,25 @@
+name: XCache appliance validation
+on:
+  push:
+    paths:
+      - 'appliance/**'
+      - '.github/workflows/xcache-appliance-validation.yml'
+  pull_request:
+    paths:
+      - 'appliance/**'
+      - '.github/workflows/xcache-appliance-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  syntax-and-compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate shell and Python syntax
+        run: bash appliance/check.sh
+      - name: Validate pinned LanCache Compose template
+        run: |
+          printf 'CACHE_ROOT=/mnt/lancache\nCACHE_DISK_SIZE=1843g\nCACHE_INDEX_SIZE=500m\n' > appliance/.env
+          docker compose -f appliance/compose.yaml config --quiet
+          rm appliance/.env
