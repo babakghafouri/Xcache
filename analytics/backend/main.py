@@ -457,6 +457,14 @@ def services(period:str='24h',start:datetime|None=None,end:datetime|None=None):
     w,p,*_=conditions(period,start,end)
     return query(f'SELECT service,{METRICS},uniqExact(client_ip) AS unique_ips,topK(1)(client_ip) AS top_ips FROM {BASE} WHERE {w} GROUP BY service ORDER BY total_bytes DESC LIMIT 200',p)
 
+@app.get('/api/domains')
+def domains(period:str='24h',start:datetime|None=None,end:datetime|None=None,service:str=''):
+    # Same bounded primary-key time filter and parameterized exact service filter
+    # as the rest of the analytics. Return domain groups, never client IPs or paths.
+    w,p,*_=conditions(period,start,end,service=service)
+    return query(f'''SELECT host,{METRICS} FROM {BASE} WHERE {w}
+        GROUP BY host ORDER BY total_bytes DESC,host LIMIT 100''',p)
+
 @app.get('/api/cdns')
 def cdns(period:str='24h',start:datetime|None=None,end:datetime|None=None):
     w,p,*_=conditions(period,start,end)

@@ -186,3 +186,41 @@
 
 .appliance-operations input[type=file]{max-width:100%;min-width:0}
 .appliance-operations .ops-backup-ready li{overflow-wrap:anywhere}
+
+/* Live Map: an explicit observed-response flow, not a physical network topology. */
+.live-insights{display:grid;gap:8px;min-width:0}
+.insight-panel{min-width:0;overflow:hidden}
+.insight-flow{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(130px,190px) minmax(0,1.3fr);gap:1rem;align-items:center;margin:.7rem 0 1.1rem}
+.insight-flow-start,.insight-flow-results article{border:1px solid var(--border);border-radius:8px;padding:.65rem;display:grid;gap:.3rem;min-width:0;overflow-wrap:anywhere}
+.insight-flow-start{background:color-mix(in srgb,var(--accent-tx) 7%,var(--bg-card))}
+.insight-flow-start span,.insight-flow-results article span{font-size:.72rem;color:var(--text-muted)}
+.insight-flow-start strong,.insight-flow-results article strong{font:600 clamp(.9rem,1.4vw,1.3rem) var(--font-mono)}
+.insight-flow-start small,.insight-flow-results article small{font-size:.65rem;color:var(--text-muted)}
+.insight-arrow{font-size:1.55rem;color:var(--accent-tx)}
+.insight-traffic-ring{position:relative;max-width:190px;width:100%;margin:auto}
+.insight-traffic-ring svg{display:block;width:100%;height:auto}
+.insight-ring-caption{position:absolute;inset:23%;display:grid;align-content:center;justify-items:center;text-align:center;gap:.25rem}
+.insight-ring-caption strong{font:700 clamp(1rem,2vw,1.65rem) var(--font-mono);color:var(--accent-tx)}
+.insight-ring-caption small{font-size:.68rem;color:var(--text-muted)}
+.insight-flow-results{display:grid;gap:.4rem;min-width:0}
+.insight-flow-results article{border-left:3px solid var(--insight-kind);background:linear-gradient(100deg,color-mix(in srgb,var(--insight-kind) 9%,var(--bg-card)),var(--bg-card) 80%)}
+.insight-flow-results article strong{color:var(--insight-kind)}
+.insight-node-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+.insight-node-grid,.insight-pressure-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:.5rem}
+.live-insights .insight-node{border:1px solid var(--border);border-radius:7px;background:var(--bg-card);min-width:0;padding:.65rem;display:grid;gap:.4rem;text-align:left;color:var(--text-main)}
+.live-insights button.insight-node:hover,.live-insights button.insight-node.is-selected{border-color:var(--accent-tx);background:color-mix(in srgb,var(--accent-tx) 8%,var(--bg-card))}
+.insight-node-header{display:flex;align-items:flex-start;justify-content:space-between;gap:.4rem;min-width:0}
+.insight-node-header strong{font:.77rem var(--font-ui);overflow-wrap:anywhere;min-width:0}
+.insight-node-header b{font:.75rem var(--font-mono);white-space:nowrap;color:var(--accent-tx)}
+.insight-node-track,.insight-split{display:flex;height:5px;border-radius:4px;overflow:hidden;background:color-mix(in srgb,var(--border) 60%,transparent)}
+.insight-node-track span{background:var(--accent-tx)}
+.insight-node-values{display:flex;gap:.3rem .6rem;flex-wrap:wrap;font:.61rem var(--font-mono);color:var(--text-muted)}
+.insight-pressure-card{padding:.75rem;min-width:0;border:1px solid var(--border);border-left:3px solid var(--ops-tone);border-radius:7px;display:grid;gap:.45rem;align-content:start;overflow-wrap:anywhere;background:linear-gradient(115deg,color-mix(in srgb,var(--ops-tone) 7%,var(--bg-card)),var(--bg-card) 75%)}
+.insight-pressure-card header{display:flex;justify-content:space-between;align-items:flex-start;gap:.4rem;flex-wrap:wrap}
+.insight-pressure-card h3{margin:0;font:600 .79rem var(--font-ui)}
+.insight-pressure-card p,.insight-pressure-card small{margin:0;font:.69rem var(--font-ui);color:var(--text-muted)}
+.insight-pressure-value{font:600 1.35rem var(--font-mono);color:var(--ops-tone)}
+.insight-rate-pair{display:flex;gap:.6rem;flex-wrap:wrap;font:.72rem var(--font-mono)}
+.insight-rate-pair strong{color:var(--accent-rx)}
+.insight-device{margin-top:.7rem;max-width:360px}
+@media(max-width:680px){.insight-flow{grid-template-columns:1fr;gap:.4rem}.insight-arrow{transform:rotate(90deg);text-align:center}.insight-traffic-ring{max-width:155px}.insight-flow-results{grid-template-columns:repeat(3,minmax(0,1fr))}.insight-flow-results article{padding:.35rem}.insight-savings{grid-template-columns:repeat(2,minmax(0,1fr))}}

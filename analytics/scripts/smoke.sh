@@ -67,6 +67,9 @@ api 'cache-capacity' | python -c 'import json,sys; x=json.load(sys.stdin); asser
 api 'storage-capacity' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["available"] and x["scope"]=="clickhouse_data_filesystem" and x["used_bytes"]+x["free_bytes"]==x["total_bytes"]>0'
 api 'users?period=15m&group=subnet' | python -c 'import json,sys; assert json.load(sys.stdin)["items"][0]["user_key"]=="192.0.2.0/24"'
 api 'services?period=15m' | python -c 'import json,sys; assert json.load(sys.stdin)[0]["service"]=="Steam"'
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/domains")" = 401 ]
+api 'domains?period=15m&service=Steam' | python -c 'import json,sys; x=json.load(sys.stdin); assert len(x)==1 and x[0]["host"]=="cache.steamcontent.com" and x[0]["hit_bytes"]==1000 and x[0]["miss_bytes"]==500 and "client_ip" not in x[0]'
+api 'domains?period=15m&service=unknown-service-fixture' | python -c 'import json,sys; assert json.load(sys.stdin)==[]'
 api 'cdns?period=15m' | python -c 'import json,sys; x=json.load(sys.stdin); assert x and x[0]["service"]=="Steam" and x[0]["host"]=="cache.steamcontent.com"'
 api 'service-series?period=15m' | python -c 'import json,sys; x=json.load(sys.stdin); assert sum(x["series"]["Steam"])==1500'
 api 'services?period=15m' | python -c 'import json,sys; x=json.load(sys.stdin)[0]; assert x["unique_ips"]==1 and x["top_ips"]==["192.0.2.10"]'
