@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import json
 from collections import OrderedDict
 import pytest
 from fastapi import HTTPException
@@ -219,3 +220,46 @@ def test_alert_settings_api_rejects_fractional_sustained_duration():
     with pytest.raises(HTTPException) as error:
         api.validate_alert_settings({"resource_sustained_seconds": 1.5})
     assert error.value.status_code == 422
+
+
+def test_dns_catalog_endpoint_reports_verified_snapshot_and_unavailable_xcc_profile():
+    import backend.main as api
+
+    result = api.dns_catalog_stats()
+    assert result["available"] is True
+    assert result["state"] == "not_configured"
+    assert result["enabled"] is False
+    assert result["domain_catalog"]["unique_local_zones"] == 346
+    assert result["domain_catalog"]["unique_local_data"] == 347
+    assert result["domain_catalog"]["orphan_local_data"] == ["pdn.sharezilla.ir"]
+    assert result["xcc_profile"] == {
+        "state": "unavailable", "expected_domains": 131, "verified_domains": None,
+    }
+    assert result["upstream"] is None and result["cache_target"] is None
+    assert result["last_sync"] is None and result["last_success"] is None
+    assert result["apply_allowed"] is False and result["revert_available"] is False
+
+
+def test_dns_catalog_endpoint_fails_closed_for_invalid_snapshot(monkeypatch, tmp_path):
+    import backend.main as api
+
+    path = tmp_path / "default-domains.json"
+    path.write_text(json.dumps({"schema_version": 1, "zones": [], "records": []}))
+    monkeypatch.setattr(api, "DNS_CATALOG_PATH", path)
+    result = api.dns_catalog_stats()
+    assert result["available"] is False
+    assert result["state"] == "unavailable"
+    assert result["domain_catalog"] is None
+    assert result["xcc_profile"]["verified_domains"] is None
+    assert result["apply_allowed"] is False
+
+
+def test_dns_listener_endpoint_uses_read_only_procfs_inspector(monkeypatch):
+    import backend.main as api
+
+    observed = []
+    expected = {"available": False, "state": "unknown", "listeners": [], "conflict": None}
+    monkeypatch.setattr(api, "inspect_dns_listeners", lambda root: observed.append(root) or expected)
+    monkeypatch.setenv("DNS_PROC_ROOT", "/isolated/proc")
+    assert api.dns_listener_stats() == expected
+    assert observed == ["/isolated/proc"]

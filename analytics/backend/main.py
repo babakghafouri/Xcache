@@ -1,10 +1,12 @@
 import asyncio
+import json
 import os
 import ipaddress
 import logging
 import math
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import Body, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
@@ -14,6 +16,7 @@ from backend.network import NetworkSampler
 from backend.resources import ResourceSampler
 from backend.storage import StorageSampler
 from backend.capacity import cache_capacity
+from backend.dns_health import inspect_dns_listeners
 from backend.collector import collector_status
 from backend.alerts import (
     DEFAULT_THRESHOLDS, MAX_RESOURCE_SUSTAINED_SECONDS, PAIRS,
@@ -23,6 +26,7 @@ from backend.alert_store import AlertStore
 from contextlib import asynccontextmanager
 
 LOG=logging.getLogger('analytics')
+DNS_CATALOG_PATH = Path(__file__).resolve().parents[1] / 'dns' / 'default-domains.json'
 UTC=timezone.utc
 BASE='analytics.traffic FINAL'
 EVENTS='ts,event_id,client_ip,subnet,method,path,http_status,bytes,cache_status,host,service,cache_id,country,region,city,asn,isp,request_time,ingest_seq'
@@ -261,6 +265,77 @@ async def lifespan(app):
         await asyncio.gather(*tasks,return_exceptions=True)
 
 app=FastAPI(title='XCache Analytics',version='1.0.0',docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
+
+
+@app.get('/api/dns/catalog')
+def dns_catalog_stats():
+    """Expose verified static DNS source metadata without implying a running engine."""
+    unavailable = {
+        "available": False, "state": "unavailable", "enabled": False,
+        "mode": "unknown", "domain_catalog": None, "xcc_profile": {
+            "state": "unavailable", "expected_domains": 131, "verified_domains": None,
+        },
+        "last_sync": None, "last_success": None, "stale": None,
+        "upstream": None, "cache_target": None, "last_error": "CatalogSnapshotUnavailable",
+        "dry_run_available": False, "apply_allowed": False, "revert_available": False,
+    }
+    try:
+        catalog = json.loads(DNS_CATALOG_PATH.read_text(encoding="utf-8"))
+        zones, records = catalog["zones"], catalog["records"]
+        zone_names = [item["name"] for item in zones]
+        record_names = [item["name"] for item in records]
+        source_hash = catalog["source_sha256"]
+        if (
+            catalog.get("schema_version") != 1
+            or catalog.get("zone_count") != 346 or len(zones) != 346
+            or len(set(zone_names)) != 346
+            or catalog.get("record_count") != 347 or len(records) != 347
+            or len(set(record_names)) != 347
+            or catalog.get("orphan_records") != ["pdn.sharezilla.ir"]
+            or not isinstance(source_hash, str) or len(source_hash) != 64
+            or any(ch not in "0123456789abcdef" for ch in source_hash.lower())
+        ):
+            raise ValueError("DNS source snapshot does not match its verified manifest")
+    except (OSError, UnicodeError, ValueError, KeyError, TypeError):
+        LOG.warning("DNS catalog snapshot unavailable or invalid")
+        return unavailable
+
+    configured_mode = os.getenv("DNS_MODE", "").strip().lower()
+    mode = configured_mode if configured_mode in {"internal", "external"} else "unknown"
+    return {
+        "available": True,
+        "state": "not_configured",
+        "enabled": False,
+        "mode": mode,
+        "domain_catalog": {
+            "source": "default_unbound_snapshot",
+            "source_file": catalog["source_file"],
+            "source_sha256": source_hash,
+            "unique_local_zones": len(zone_names),
+            "unique_local_data": len(record_names),
+            "orphan_local_data": catalog["orphan_records"],
+        },
+        "xcc_profile": {
+            "state": "unavailable",
+            "expected_domains": 131,
+            "verified_domains": None,
+        },
+        "upstream": None,
+        "cache_target": None,
+        "last_sync": None,
+        "last_success": None,
+        "stale": None,
+        "last_error": None,
+        "dry_run_available": False,
+        "apply_allowed": False,
+        "revert_available": False,
+    }
+
+
+@app.get('/api/dns/listeners')
+def dns_listener_stats():
+    """Read-only port-53 snapshot; unavailable procfs remains unknown."""
+    return inspect_dns_listeners(os.getenv("DNS_PROC_ROOT", "/host/proc"))
 
 @app.get('/api/network')
 def network_stats(interface:str=Query('',max_length=128)):

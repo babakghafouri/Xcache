@@ -6,6 +6,7 @@
 - Cache target is injected at runtime; no historic LANCache, Unbound, MikroTik, upstream or public DNS address is promoted to a new operational default.
 
 ## Implemented primitives
+- Read-only `/api/dns/catalog` and `/api/dns/listeners` endpoints are available behind the dashboard's existing authenticated reverse-proxy boundary. They report the verified 346/347 snapshot, preserve the `pdn.sharezilla.ir` orphan, and explicitly expose the 131-domain XCC profile as unavailable. Listener state remains unknown when procfs is unavailable; no socket is opened.
 - Internal and external modes are explicit; external mode is read-only.
 - Authenticated HTTPS client requires a runtime bearer token and default TLS verification, uses ETag/304 caching, and rejects schema-invalid data.
 - Preview is side-effect-free and reports source overlap and catalog counts.
@@ -16,7 +17,7 @@
 
 ## Not yet implemented / not production-ready
 - Exact active-XCC profile export and its provenance.
-- Authenticated API routes and RBAC integration for status, preview, apply, revert, and persistent audit.
+- Authenticated API routes and RBAC integration for preview, apply, revert, and persistent audit; only read-only catalog/listener endpoints exist so far.
 - Runtime wiring of the poller with deployment-provided secret/configuration.
 - Safe, platform-specific port-conflict integration and cache-target TCP 80/443 checks.
 - UDP/TCP DNS query integration tests in isolated network namespaces.
