@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import {mkdir} from 'node:fs/promises';
+import {mkdir,readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 const {chromium}=await import(pathToFileURL(process.env.XCACHE_BROWSER_MODULE).href);
 const browser=await chromium.launch({headless:true});
 const base='http://127.0.0.1:'+process.env.DASHBOARD_PORT;
 const dir=process.env.XCACHE_SCREENSHOT_DIR;
 try {
- const ctx=await browser.newContext({viewport:{width:2048,height:900},httpCredentials:{username:process.env.DASHBOARD_USER,password:process.env.DASHBOARD_PASSWORD}});
+ const ctx=await browser.newContext({viewport:{width:2048,height:900},acceptDownloads:true,httpCredentials:{username:process.env.DASHBOARD_USER,password:process.env.DASHBOARD_PASSWORD}});
  const page=await ctx.newPage(),errors=[];
  await page.addInitScript(()=>{
   let count=0;const native=window.requestAnimationFrame.bind(window);
@@ -195,6 +195,15 @@ try {
  // Test the enabled controls with a fake agent response, never execute a host command.
  const opsJobs=[],opsPosts=[];
  const fakeNonce='a'.repeat(64),fakeBackupId='b'.repeat(32);
+ const backupZip=Buffer.from('UEsDBBQAAAAIAAAAIVwEbyxINgAAADYAAAANAAAAbWFuaWZlc3QuanNvbqtWKk7OSM1NVLIy1AEy8wtSlayUkvPz0jLTS4sSSzLz83Tz83IqFUpSi0sU0jIrSkqLUpVqAVBLAQIUAxQAAAAIAAAAIVwEbyxINgAAADYAAAANAAAAAAAAAAAAAACAAQAAAABtYW5pZmVzdC5qc29uUEsFBgAAAAABAAEAOwAAAGEAAAAAAA==','base64');
+ let backupRequests=0,backupFailure=true;
+ await page.route('**/api/appliance/backups/'+fakeBackupId,route=>{
+  backupRequests++;
+  assert.equal(route.request().headers().accept,'application/zip');
+  if(backupFailure)return route.fulfill({status:502,contentType:'text/plain',body:'Temporary proxy failure'});
+  return route.fulfill({status:200,contentType:'application/zip',headers:{'Content-Disposition':'attachment; filename="xcache-config-'+fakeBackupId+'.zip"'},body:backupZip});
+ });
+
  await page.route(/\/api\/appliance\/status(?:\?|$)/,route=>route.fulfill({json:{
    available:true,units:{'xcache-lancache.service':'active','xcache-analytics.service':'activating','xcache-autotune.service':'unknown'},containers:{lancache:'running','lancache-analytics-collector-1':'running','lancache-analytics-backend-1':'failed','lancache-analytics-frontend-1':'exited','lancache-analytics-clickhouse-1':'missing'},
    jobs:opsJobs,restart_targets:['lancache','collector','backend','frontend','clickhouse','analytics'],
@@ -237,8 +246,25 @@ try {
  page.once('dialog',dialog=>dialog.accept());
  await page.getByRole('button',{name:'Create backup'}).click();
  await page.getByText('Accepted backup / Configuration',{exact:false}).waitFor();
+ const latestDownload=page.getByRole('button',{name:'Download latest backup (.zip)',exact:true});
+ await latestDownload.waitFor();
+ await maintenance.getByText('Backup ready',{exact:false}).waitFor();
+ assert.equal(backupRequests,0,'Creating a backup must not automatically download it');
+ await latestDownload.click();
+ await page.getByRole('alert').filter({hasText:'Download failed (HTTP 502)'}).waitFor();
+ assert.equal(backupRequests,1,'Failed downloads must not retry automatically');
+ backupFailure=false;
+ const downloadEvent=page.waitForEvent('download');
+ await latestDownload.click();
+ const downloaded=await downloadEvent;
+ assert.equal(downloaded.suggestedFilename(),'xcache-config-'+fakeBackupId+'.zip');
+ assert.deepEqual(await readFile(await downloaded.path()),backupZip);
+ await page.getByText('Download started:',{exact:false}).waitFor();
+ assert.equal(backupRequests,2);
+ await maintenance.getByText('Backup history (1)',{exact:true}).click();
  await page.getByRole('link',{name:/Download bbbbbbbb/}).waitFor();
  assert.equal(await page.getByRole('link',{name:/Download bbbbbbbb/}).getAttribute('href'),'/api/appliance/backups/'+fakeBackupId);
+
  const reboot=page.getByRole('button',{name:'Reboot server'});
  assert.equal(await reboot.isDisabled(),true);
  await page.getByLabel('Type REBOOT to confirm server reboot').fill('REBOOT');

@@ -1,0 +1,88 @@
+# XCache adaptive appliance — release candidate
+
+This is the unified clean-install candidate for the pilot XCache cache/analytics stack on Ubuntu Server 26.04. It combines the validated adaptive host profiles with the Analytics dashboard, graphical ASN Usage, Add Card catalog and optional XCache Maintenance host controls. The standard distribution kernel is retained. The cache uses the official upstream [LANCache monolithic](https://github.com/lancachenet/monolithic) image pinned to the tested digest; upstream source, license and trademark notices remain in this repository.
+
+No credentials, host SSH keys, network or machine identities, storage UUIDs, customer data, database exports or DNS/router rules are bundled. This branch is a release candidate, not an instruction to cut over production.
+
+## Which stack should I install?
+
+- `appliance/`: the Ubuntu bootstrap, adaptive kernel/cache/Analytics sizing profiles, pinned cache container and systemd services.
+- `analytics/`: the actual pilot ClickHouse, collector, FastAPI and MikroDash frontend; it reads existing cache logs and capacity. `analytics/appliance/` is the separately enabled, narrow host-operation agent and its UI/API integration.
+- The root `docker-compose.yml`, `Dockerfile`, `Api/`, `Web/`, `rust-processor/`, `Tests/` and upstream documentation serve the independent inherited manager product. They are intentionally retained. **Do not run the root Compose stack as the XCache adaptive appliance.**
+
+## New isolated VM: clean installation
+
+1. Install Ubuntu Server 26.04 minimal amd64 with SSH and security updates. Use a separate system disk and verify the host identity/SSH access securely.
+2. Identify and explicitly authorize the separate empty cache device. Format it as XFS only when approved and persistently mount it by UUID at `/mnt/lancache` with `noatime`. **This installer never formats a disk.** Check the mount is the intended separate device, not the OS filesystem.
+3. Clone the release candidate on that new host, inspect the approved commit and review the installer. To install the cache and Analytics together:
+
+   ```bash
+   sudo git clone --single-branch --branch feature/xcache-appliance-release https://github.com/babakghafouri/Xcache.git /opt/xcache-analytics
+   cd /opt/xcache-analytics
+   git rev-parse HEAD
+   # Compare with the approved CI-tested candidate SHA before proceeding.
+   sudo bash appliance/check.sh
+   sudo bash appliance/install.sh --analytics
+   ```
+
+   Use `sudo bash appliance/install.sh` without `--analytics` for the cache alone. A full installer run is for a **new** host: it refuses an existing installation. Do not rerun it on a live pilot. The constituent profiles and stack were validated on the existing isolated VM; a clean-VM installation using the consolidated script is still a release gate.
+
+4. Verify the base services and isolated cache behavior before any management enablement:
+
+   ```bash
+   sudo systemctl is-active xcache-autotune.service xcache-lancache.service xcache-analytics.service
+   sudo findmnt /mnt/lancache
+   sudo sysctl net.ipv4.tcp_congestion_control
+   sudo docker exec lancache nginx -t
+   sudo docker ps
+   ```
+
+   Confirm a real HTTP test returns MISS followed by HIT, and the expected logs arrive in Analytics. Keep Unbound separate. Do not change subscriber DNS or route production traffic until an isolated pilot confirms origin resolution, cache correctness, security and measured capacity. Test any alternative upstream DNS policy independently.
+
+5. Access Analytics through a trusted management tunnel or TLS reverse proxy. The installer generates independent random dashboard and database secrets in the root-owned local `analytics/.env`; keep it mode 0600 and read the credentials only on the private console. Never commit or publish it. The dashboard binds to server loopback port 8088 by default. For example, on a management workstation:
+
+   ```bash
+   ssh -N -L 18088:127.0.0.1:8088 <ssh-user>@<new-appliance>
+   ```
+
+   Open `http://127.0.0.1:18088` in the workstation browser. A private administrator HTTPS endpoint is an alternative; do not expose this single-admin dashboard to subscribers or the public Internet. See [analytics/README.md](../analytics/README.md) for dashboard setup, metrics and the optional local GeoLite2 / DB-IP Lite files. DB-IP Lite attribution is retained in the dashboard. Missing databases or private/unmapped source addresses truthfully display Unknown, not invented ASN values; installing a database does not fabricate traffic or retroactively rewrite historical rows.
+
+## Optional XCache Maintenance enablement
+
+The normal base dashboard stays read-only. Enable the fixed-operation host agent separately after cache and Analytics health are established. On the exact fresh adaptive installation above:
+
+```bash
+cd /opt/xcache-analytics
+# Use the actual browser origin, not the internal server port.
+sudo bash analytics/appliance/prepare-operations.sh http://127.0.0.1:18088
+# Preparation builds the images, installs the local agent, and stages the systemd drop-in.
+# It deliberately does not restart the currently running Analytics services.
+# Only after written preparation success and an approved maintenance window:
+sudo systemctl restart xcache-analytics.service
+sudo systemctl is-active xcache-ops.service xcache-analytics.service
+```
+
+For direct private HTTPS access, replace the example origin with the exact administrator browser origin. Non-loopback HTTP is rejected. Open **XCache Maintenance** in the dashboard navigation. Real status cards, named restart controls, configuration backup/download and persisted recent operation results are available only when the agent/relay are correctly configured. There is no arbitrary command endpoint, Docker socket in the web container, automatic disk format, factory reset, automatic restore, or DNS cutover. Reboot requires typing REBOOT and a separate confirmation; test an actual host reboot only in an explicitly scheduled isolated maintenance window. The configuration backup contains no cache objects, raw logs, database data or password files.
+
+See [analytics/appliance/README.md](../analytics/appliance/README.md) for the trust boundary, exact Compose override, configuration backup and rollback. The preparation script verifies the original adaptive systemd unit and local `.env`; if preparation fails it restores the prior local configuration without intentionally restarting Analytics.
+
+## Adaptive behavior
+
+- `xcache-autotune.service` calculates kernel/network settings from actual CPU and RAM at boot. It enables in-tree BBR, applies fq to the standard VMware multiqueue interface while preserving multiqueue, sets bounded socket/backlog and dirty-write limits, logs applied values and saves original settings. Run `/usr/local/sbin/xcache-autotune --plan` for a no-write plan; stop/disable service and use `--rollback` to restore first-run settings.
+- `xcache-lancache.service` verifies the enrolled XFS UUID, grows the **existing approved volume** with xfs_growfs, and regenerates cache size, free-space reserve, index, Nginx worker connections and thread count before recreating the container. A missing or mismatched mount prevents startup so objects cannot silently fill the OS disk. Enlarging the enrolled virtual disk is supported; new devices require explicit enrollment/design; XFS cannot shrink. The sizing formulas are starting points, not throughput guarantees.
+- `xcache-analytics.service` derives container memory limits from actual host RAM. Analytics reads cache logs and a capacity probe; its database and state remain separate from the object cache. XCache Maintenance adds an optional local agent and leaves the adaptive resource-profile paths intact.
+
+## Evidence and remaining release gates
+
+- Isolated VMware pilot: Ubuntu kernel 7.0.0-56, 12 vCPU, approximately 15 GiB usable RAM, 300 GiB system SSD and 2 TiB XFS cache disk.
+- BBR active; eight fq leaves; XFS mounted using UUID; official image Nginx 1.28.3; `nginx -t` passed. A real HTTP test returned MISS then HIT; after a controlled base-appliance reboot the services became healthy and the test object remained cached.
+- Analytics, Add Card, ASN Usage, DB-IP fallback and XCache Maintenance source were tested separately; the graphical dashboard was deployed to the isolated pilot via a frontend-only update, preserving other service/container IDs. Unit and browser CI are not by themselves a production approval.
+- The consolidated fresh installer still requires an end-to-end clean-VM rehearsal, validation on varied CPU/RAM and enrolled disk sizes, representative throughput/latency/load tests, reliable data backup/restore drills, administrator access review and separately approved production cutover. No host reboot is required just to use the graphical UI.
+
+## Deferred roadmap (not implemented or approved for rollout)
+
+- **Additional disks and storage pools:** grow the enrolled approved XFS volume only. Design separate explicit, identity-checked enrollment for additional disks and multi-device allocation with failure handling, capacity limits and measured I/O. Never automatically format unknown disks; never shrink XFS. RAID/datastore capacity and cache throughput must be measured independently.
+- **Apple content caching:** independent pilot with a supported Mac and Apple's native Content Caching service. Verify actual registration/discovery, network addressing, DNS requirements and publisher-supported transfer/storage behavior before designing the XCache integration. No proprietary XCC mechanism, automatic cache redirection, TLS interception or forced HTTPS downgrade is included here.
+- **Portable ISO/OVA:** build only after fresh-install and recovery validation. Strip first-run tuning state, logs, machine IDs, cloud-init data, host/user SSH keys, storage UUIDs, local credentials, licensed database files and customer data; create fresh identities/secrets and enroll storage on first boot. Do not export the working VM with its private data.
+
+See [RELEASE-AUDIT.md](RELEASE-AUDIT.md) for the consolidation scope and what was deliberately preserved.

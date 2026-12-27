@@ -1,5 +1,5 @@
-import React,{useEffect,useState} from 'react';
-import {get} from './api';
+import React,{useEffect,useRef,useState} from 'react';
+import {get,fetchBackupArchive} from './api';
 import {operationLabels,operationComponents,summarizeOperations,jobStatus} from './operationsModel.js';
 
 async function post(path, body) {
@@ -38,6 +38,8 @@ function ComponentGroup({title,items,disabled,onRestart}){
 export function ApplianceOperations(){
  const [snapshot,setSnapshot]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [busy,setBusy]=useState(false),[rebootText,setRebootText]=useState(''),[refreshKey,setRefreshKey]=useState(0),[checked,setChecked]=useState(null);
+ const [downloading,setDownloading]=useState(null),[downloadNotice,setDownloadNotice]=useState(''),[downloadError,setDownloadError]=useState('');
+ const downloadInFlight=useRef(false);
  useEffect(()=>{
   let stopped=false,request=null;
   async function refresh(){
@@ -56,8 +58,29 @@ export function ApplianceOperations(){
   return ()=>{stopped=true;clearInterval(timer);request?.abort()}
  },[refreshKey]);
  const active=snapshot?.jobs?.some(j=>['queued','running','reboot_requested'].includes(j.state));
- const disabled=busy||!snapshot?.available||active;
+ const disabled=busy||!snapshot?.available||active||downloading!==null;
+ const backups=(snapshot?.backup_ids||[]).filter(id=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)).slice().reverse();
+ const latestBackup=backups[0];
+ const latestBackupJob=snapshot?.jobs?.find(job=>job.id===latestBackup);
+ const backupPending=snapshot?.jobs?.some(job=>job.action==='backup'&&['queued','running'].includes(job.state));
  const components=operationComponents(snapshot),summary=summarizeOperations(components),total=summary.reduce((n,row)=>n+row.count,0);
+ async function downloadZip(id){
+  if(downloadInFlight.current||busy||active)return;
+  downloadInFlight.current=true;setDownloading(id);setDownloadError('');setDownloadNotice('');
+  try{
+   const {blob,filename}=await fetchBackupArchive(id);
+   const url=URL.createObjectURL(blob);
+   const link=document.createElement('a');
+   link.href=url;link.download=filename;link.hidden=true;
+   document.body.appendChild(link);
+   try{link.click()}catch(e){URL.revokeObjectURL(url);throw e}
+   finally{link.remove()}
+   // The browser may read the object asynchronously after the click.
+   window.setTimeout(()=>URL.revokeObjectURL(url),60000);
+   setDownloadNotice('Download started: '+filename+' ('+(blob.size/1024).toFixed(1)+' KB). Check browser Downloads.');
+  }catch(e){setDownloadError(e.message||'Download failed: browser did not complete the request')}
+  finally{downloadInFlight.current=false;setDownloading(null)}
+ }
  async function perform(action,target,confirmation=''){
   if(disabled)return;
   const message=action==='restart'?'Restart '+nameFor(target)+'? Active requests may be interrupted.'+(target==='lancache'?' Analytics will also restart to preserve the service dependency.':''):
@@ -97,9 +120,16 @@ export function ApplianceOperations(){
     <ComponentGroup title="Host services" items={components.units} disabled={disabled} onRestart={target=>perform('restart',target)}/>
     <ComponentGroup title="Containers" items={components.containers} disabled={disabled} onRestart={target=>perform('restart',target)}/>
     <div className="ops-action-grid">
-     <section className="ops-action-card"><h3>Configuration backup</h3><p>Create a compact archive of approved local configuration files. Cache objects, logs, database data and credentials are excluded.</p>
-      <button type="button" disabled={disabled} onClick={()=>perform('backup','configuration')}>Create backup</button>
-      {(snapshot.backup_ids||[]).length>0&&<div className="ops-downloads">{snapshot.backup_ids.slice().reverse().map(id=><a key={id} href={'/api/appliance/backups/'+id} download>↓ Download {id.slice(0,8)}</a>)}</div>}
+     <section className="ops-action-card"><h3>Configuration backup</h3><p>Create a compact archive of approved local configuration files. Cache objects, logs, database data and credentials are excluded. Creating an archive does not download it automatically.</p>
+      <button type="button" disabled={disabled} onClick={()=>perform('backup','configuration')}>{backupPending?'Creating backup…':'Create backup'}</button>
+      {latestBackup&&<div className="ops-backup-ready ops-tone-running">
+       <div><StateChip state={{tone:'running',label:'Backup ready',icon:'✓'}}/><small>{latestBackupJob?.finished_at||latestBackupJob?.created_at?new Date((latestBackupJob.finished_at||latestBackupJob.created_at)*1000).toLocaleString():'Latest available archive'} · {latestBackup.slice(0,8)}</small></div>
+       <button className="ops-download-button" type="button" disabled={disabled} onClick={()=>downloadZip(latestBackup)}>{downloading===latestBackup?'Downloading…':'Download latest backup (.zip)'}</button>
+       <a className="ops-direct-download" href={'/api/appliance/backups/'+latestBackup} download>Open ZIP directly (fallback)</a>
+      </div>}
+      {backups.length>0&&<details className="ops-download-history"><summary>Backup history ({backups.length})</summary><div className="ops-downloads">{backups.map(id=><a key={id} href={'/api/appliance/backups/'+id} download aria-disabled={disabled} onClick={event=>{event.preventDefault();if(!disabled)downloadZip(id)}}>↓ Download {id.slice(0,8)} (.zip)</a>)}</div></details>}
+      {downloadNotice&&<p role="status" className="au-note">{downloadNotice}</p>}
+      {downloadError&&<p role="alert" className="error">{downloadError}</p>}
      </section>
      <section className="ops-action-card ops-tone-danger"><h3>Server reboot</h3><p>Temporarily interrupts the cache and dashboard. Confirm only in a maintenance window.</p>
       <label className="field" htmlFor="ops-reboot"><span>Type REBOOT to confirm server reboot</span><input id="ops-reboot" value={rebootText} onChange={e=>setRebootText(e.target.value)} autoComplete="off"/></label>

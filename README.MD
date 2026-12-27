@@ -8,6 +8,8 @@
 
 A web UI for [LANCache](https://lancache.net/). See what your cache is doing, and act on it, without touching a terminal. Available in English and 简体中文.
 
+> **XCache adaptive appliance candidate:** for the isolated Ubuntu 26.04 cache and Analytics/Maintenance stack, use the [unified appliance installation guide](appliance/README.md). The inherited LANCache Manager quick start below is a different stack; its source and upstream license/attribution are retained.
+
 The dashboard is the live view: bandwidth saved, cache hit ratio, top clients, and per-service analytics. Behind it sits a full cache browser with every cached game, its cover art, size, and per-client history. Prometheus metrics are exposed out of the box.
 
 It also acts on the cache. Prefill Steam, Epic, Battle.net, Riot, and Xbox games before guests arrive, by hand or on a schedule, and run the server from the browser: process logs, clear cache, detect corruption, and check DNS and cache health when something looks off.

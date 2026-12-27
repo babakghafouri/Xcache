@@ -172,3 +172,14 @@
 .asn-usage .asn-provider{white-space:normal;overflow-wrap:anywhere;line-height:1.35}
 .asn-usage .asn-ring-empty{min-height:180px;border:1px dashed var(--border);border-radius:8px;display:grid;place-items:center;text-align:center;padding:1rem;font-size:.8rem;color:var(--text-muted)}
 .asn-usage .md-table td:nth-child(2){overflow-wrap:anywhere;max-width:18rem;white-space:normal}
+
+.ops-backup-ready{width:100%;display:flex;flex-direction:column;align-items:flex-start;gap:.55rem;border:1px solid color-mix(in srgb,var(--ops-tone) 40%,var(--border));background:color-mix(in srgb,var(--ops-tone) 6%,var(--bg-card));border-radius:7px;padding:.7rem;min-width:0}
+.ops-backup-ready>div{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap}
+.ops-backup-ready small{font:.65rem var(--font-mono);color:var(--text-muted)}
+.md-shell .ops-download-button:not(:disabled){background:var(--ops-tone);color:#fff;border:1px solid var(--ops-tone);font-weight:600;white-space:normal}
+[data-theme=dark] .md-shell .ops-download-button:not(:disabled){color:#052e16}
+.ops-direct-download{font-size:.68rem;color:var(--accent-rx)}
+.ops-download-history{width:100%;font-size:.72rem;color:var(--text-muted)}
+.ops-download-history summary{cursor:pointer}
+.ops-download-history .ops-downloads{padding-top:.4rem}
+.ops-downloads a[aria-disabled=true]{opacity:.55;cursor:not-allowed}

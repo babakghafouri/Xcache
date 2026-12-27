@@ -1,0 +1,93 @@
+#!/usr/bin/python3
+import argparse, json, os, pathlib, subprocess, sys
+STATE=pathlib.Path('/var/lib/xcache-autotune')
+def run(*a):
+    try: return subprocess.check_output(a,text=True,stderr=subprocess.STDOUT).strip()
+    except subprocess.CalledProcessError as e: raise RuntimeError(f'{a}: {e.output}') from e
+def write(k,v):
+    run('sysctl','-w',f'{k}={v}')
+def read(k): return run('sysctl','-n',k)
+def qdiscs():
+    routes=json.loads(run('ip','-j','route','show','default'))
+    dev=next((x.get('dev') for x in routes if x.get('dev')),None)
+    if not dev: return None,[]
+    driver=pathlib.Path('/sys/class/net')/dev/'device/driver'
+    if not driver.exists() or driver.resolve().name!='vmxnet3': return None,[]
+    qs=json.loads(run('tc','-j','qdisc','show','dev',dev))
+    if not any(x.get('kind')=='mq' and x.get('root') for x in qs): return None,[]
+    root=next(x for x in qs if x.get('kind')=='mq' and x.get('root'))
+    leaves=[x for x in qs if x.get('parent')]
+    if not leaves or any(x.get('kind') not in ('fq_codel','pfifo_fast','fq') for x in leaves): return None,[]
+    return dev,[{'parent':x['parent'],'kind':x['kind'],'root_handle':root['handle']} for x in leaves]
+def restore(snap):
+    for k,v in snap['sysctl'].items():
+        if k.startswith('vm.dirty_'): continue
+        write(k,v)
+    for name in ('dirty','dirty_background'):
+        b='vm.'+name+'_bytes'; r='vm.'+name+'_ratio'
+        if int(snap['sysctl'][b]): write(b,snap['sysctl'][b])
+        else: write(r,snap['sysctl'][r])
+    dev=snap.get('dev')
+    if dev:
+        current=json.loads(run('tc','-j','qdisc','show','dev',dev))
+        current_root=next((x for x in current if x.get('root')), {})
+        root_handle=snap['queues'][0].get('root_handle','0:') if snap['queues'] else '0:'
+        if root_handle=='0:':
+            if current_root.get('handle')=='1:': run('tc','qdisc','del','dev',dev,'root')
+        else:
+            for x in snap['queues']:
+                if not any(c.get('parent')==x['parent'] and c.get('kind')==x['kind'] for c in current):
+                    run('tc','qdisc','replace','dev',dev,'parent',x['parent'],x['kind'])
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--rollback',action='store_true')
+    parser.add_argument('--plan',action='store_true')
+    args=parser.parse_args()
+    if args.rollback:
+        restore(json.loads((STATE/'original.json').read_text()))
+        print('Original runtime settings restored; disable service to keep rollback.'); return
+    mem=int(next(l.split()[1] for l in open('/proc/meminfo') if l.startswith('MemTotal:')))*1024
+    cpu=len(os.sched_getaffinity(0)); mib=1024**2
+    floor=lambda n: int(n//mib)*mib
+    cap=16*mib if mem<24*1024**3 else (32*mib if mem<64*1024**3 else 64*mib)
+    # preserve autotuned receive ceiling if kernel default is higher
+    r=read('net.ipv4.tcp_rmem').split(); w=read('net.ipv4.tcp_wmem').split()
+    target={'net.core.default_qdisc':'fq','net.ipv4.tcp_congestion_control':'bbr',
+      'net.core.somaxconn':str(max(8192,min(32768,cpu*2048))),
+      'net.ipv4.tcp_max_syn_backlog':str(max(8192,min(32768,cpu*2048))),
+      'net.core.netdev_max_backlog':str(max(8192,min(32768,cpu*1024))),
+      'net.core.rmem_max':str(max(cap,int(r[2]))),'net.core.wmem_max':str(max(cap,int(w[2]))),
+      'net.ipv4.tcp_rmem':' '.join(r[:2]+[str(max(cap,int(r[2])))]),
+      'net.ipv4.tcp_wmem':' '.join(w[:2]+[str(max(cap,int(w[2])))]),
+      'vm.swappiness':'10','vm.vfs_cache_pressure':'100' if mem<32*1024**3 else '75',
+      'vm.dirty_background_bytes':str(max(64*mib,min(512*mib,floor(mem*0.02)))),
+      'vm.dirty_bytes':str(max(256*mib,min(2048*mib,floor(mem*0.06))))}
+    print(json.dumps({'cpu':cpu,'ram_gib':round(mem/1024**3,2),'target':target},indent=2),flush=True)
+    if args.plan:return
+    run('modprobe','tcp_bbr'); run('modprobe','sch_fq')
+    if 'bbr' not in read('net.ipv4.tcp_available_congestion_control').split():raise RuntimeError('BBR unavailable')
+    dev,queues=qdiscs()
+    snap={'sysctl':{k:read(k) for k in list(target)+['vm.dirty_ratio','vm.dirty_background_ratio']},'dev':dev,'queues':queues}
+    STATE.mkdir(mode=0o700,parents=True,exist_ok=True)
+    original=STATE/'original.json'
+    if not original.exists(): original.write_text(json.dumps(snap,indent=2)); original.chmod(0o600)
+    try:
+        for k,v in target.items(): write(k,v)
+        if queues and any(q['kind']!='fq' for q in queues):
+            if queues[0]['root_handle']=='0:':
+                run('tc','qdisc','replace','dev',dev,'root','handle','1:','mq')
+            else:
+                for q in queues:
+                    if q['kind']!='fq': run('tc','qdisc','replace','dev',dev,'parent',q['parent'],'fq')
+            verify=json.loads(run('tc','-j','qdisc','show','dev',dev))
+            if any(q.get('parent') and q.get('kind')!='fq' for q in verify):
+                raise RuntimeError('Not all TX leaf queues use fq')
+        for k,v in target.items():
+            if read(k).split()!=v.split(): raise RuntimeError(f'verification failed: {k}')
+        if dev: print(run('tc','qdisc','show','dev',dev))
+        (STATE/'last-applied.json').write_text(json.dumps({'target':target,'cpu':cpu,'ram_bytes':mem,'device':dev},indent=2))
+    except Exception:
+        restore(snap)
+        raise
+    print('XCACHE_AUTOTUNE_OK',flush=True)
+if __name__=='__main__':main()
