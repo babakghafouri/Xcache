@@ -1,0 +1,19 @@
+#!/bin/sh
+# XCache managed tty1 launcher: read-only kiosk then normal authenticated login.
+set -eu
+[ "$(id -u)" -eq 0 ] || exit 1
+[ "$(tty 2>/dev/null)" = /dev/tty1 ] || exit 1
+# Only this fixed executable is run. No input from the kiosk is used as argv.
+# The child loses all supplementary groups, capabilities and privilege escalation.
+# If the kiosk fails, fall back to agetty rather than trapping the console.
+if [ -f /usr/local/sbin/xcache-console ] && [ ! -L /usr/local/sbin/xcache-console ] &&
+   [ "$(stat -c %u /usr/local/sbin/xcache-console)" -eq 0 ] &&
+   [ "$(( 0$(stat -c %a /usr/local/sbin/xcache-console) & 022 ))" -eq 0 ] &&
+   grep -Fq '# XCache kiosk entry point' /usr/local/sbin/xcache-console; then
+TERM=linux /usr/bin/setpriv --reuid xcache-kiosk --regid xcache-kiosk \
+    --clear-groups --inh-caps=-all --ambient-caps=-all --bounding-set=-all \
+    --no-new-privs --reset-env -- /usr/local/sbin/xcache-console --kiosk || :
+fi
+# agetty invokes the ordinary /bin/login / PAM flow. No auto-login, no -f.
+# After logout systemd's existing getty Restart=always returns to the kiosk.
+exec /sbin/agetty --noclear --login-program /bin/login --login-options '-p -- \u' - linux

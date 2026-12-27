@@ -3,10 +3,16 @@ on:
   push:
     paths:
       - 'appliance/console/**'
+      - 'analytics/frontend/Dockerfile'
+      - 'analytics/frontend/nginx.conf'
+      - 'analytics/frontend/**/auth*'
       - '.github/workflows/xcache-console-validation.yml'
   pull_request:
     paths:
       - 'appliance/console/**'
+      - 'analytics/frontend/Dockerfile'
+      - 'analytics/frontend/nginx.conf'
+      - 'analytics/frontend/**/auth*'
       - '.github/workflows/xcache-console-validation.yml'
   workflow_dispatch:
 permissions:
@@ -24,3 +30,13 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends apache2-utils
       - name: Test console and isolated interactive login
         run: python3 -B -m unittest discover -s appliance/console/tests -v
+
+  compose-password:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build actual dashboard frontend image
+        run: docker build --tag xcache-password-ci:fixture analytics/frontend
+      - name: Verify real frontend-only rotation and rollback
+        run: sudo python3 -B appliance/console/tests/password_compose_smoke.py

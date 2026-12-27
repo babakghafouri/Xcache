@@ -83,7 +83,19 @@ sudo bash appliance/console/install.sh --uninstall
 
 The graphical console also offers **5 Storage**. The helper can preview and apply expansion of the existing enrolled XFS virtual disk, with exact UUID confirmation and a cache-service interruption. Independent additional disks can only be inspected with a read-only migration preflight: they cannot be assigned, formatted, mounted, pooled or added to cache. See the [Storage Manager documentation](console/README.md#storage-manager-key-5) before any growth. No new disk adoption or destructive LVM executor is installed.
 
+The authenticated SSH console also offers **6 Dashboard password**. It verifies the current dashboard password, hides entry, changes only the private dashboard credential and recreates only the frontend with a verified rollback path. It does not change Linux/SSH passwords. **7 Return to Linux shell** returns to the already authenticated SSH shell.
+
 No reboot is required to install or uninstall this login feature.
+
+### Optional physical VMware/tty1 kiosk
+
+After the reviewed console installer, stage the separate read-only physical console:
+
+```bash
+sudo bash appliance/kiosk/install.sh --install
+```
+
+This makes the next physical tty1 boot enter `/usr/local/sbin/xcache-console --kiosk` as a locked nonroot account. It does not restart getty or reboot. Key 7 exits the read-only screen to ordinary `/bin/login` via agetty/PAM, then logout returns to the kiosk. No root autologin, logs, credential views, mutation, Docker access or privilege escalation are available without Linux authentication. Separate tty/SSH recovery is preserved. The next actual VM boot, PAM authentication and logout/fallback are isolated deployment gates, not proven by code CI. See [kiosk/README.md](kiosk/README.md) for rollback.
 
 ## Experimental Live Map / Insights
 
