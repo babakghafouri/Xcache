@@ -239,7 +239,7 @@ try {
  });
 
  await page.route(/\/api\/appliance\/status(?:\?|$)/,route=>route.fulfill({json:{
-   available:true,restore_supported:true,write_allowed:opsWriteAllowed,units:{'xcache-lancache.service':'active','xcache-analytics.service':'activating','xcache-autotune.service':'unknown'},containers:{lancache:'running','lancache-analytics-collector-1':'running','lancache-analytics-backend-1':'failed','lancache-analytics-frontend-1':'exited','lancache-analytics-clickhouse-1':'missing'},
+   available:true,restore_supported:true,write_allowed:opsWriteAllowed,password_supported:true,password_recovery_required:false,units:{'xcache-lancache.service':'active','xcache-analytics.service':'activating','xcache-autotune.service':'unknown'},containers:{lancache:'running','lancache-analytics-collector-1':'running','lancache-analytics-backend-1':'failed','lancache-analytics-frontend-1':'exited','lancache-analytics-clickhouse-1':'missing'},
    jobs:opsJobs,restart_targets:['lancache','collector','backend','frontend','clickhouse','analytics'],
    backup_ids:opsJobs.some(j=>j.action==='backup')?[fakeBackupId]:[],
  }}));
@@ -272,17 +272,32 @@ try {
   const job={id:'c'.repeat(32),action:'restore',target:'configuration',actor:'admin',state:'succeeded',created_at:Date.now()/1000,rollback_id:'c'.repeat(32)};
   opsJobs.push(job);return route.fulfill({status:202,json:job});
  });
+ const passwordPosts=[];
+ const demoCurrent='ExampleCurrent16!',demoNew='ExampleNewPassword16!';
+ await page.route('**/api/appliance/password/challenge',route=>{
+  assert.equal(route.request().headers()['x-xcache-operation'],'1');
+  assert.deepEqual(route.request().postDataJSON(),{});
+  passwordPosts.push('challenge');return route.fulfill({json:{nonce:fakeNonce,expires_in:60}});
+ });
+ await page.route('**/api/appliance/password/execute',route=>{
+  assert.equal(route.request().headers()['x-xcache-operation'],'1');
+  assert.deepEqual(route.request().postDataJSON(),{nonce:fakeNonce,confirmation:'CHANGE',current_password:demoCurrent,new_password:demoNew,repeat_password:demoNew});
+  passwordPosts.push('execute');
+  const job={id:'d'.repeat(32),action:'password',target:'dashboard',actor:'admin',state:'succeeded',created_at:Date.now()/1000};
+  opsJobs.push(job);return route.fulfill({status:202,json:job});
+ });
  const maintenance=page.locator('.appliance-operations');
  const restartCollector=page.getByRole('button',{name:'Restart Collector',exact:true});
  await restartCollector.waitFor();
  await maintenance.getByText('Read-only management access.',{exact:false}).waitFor();
  assert.equal(await restartCollector.isDisabled(),true);
  assert.equal(await page.getByRole('button',{name:'Create backup',exact:true}).isDisabled(),true);
+ assert.equal(await page.getByRole('button',{name:'Change dashboard password',exact:true}).isDisabled(),true);
  assert.equal(await page.getByRole('button',{name:'Reboot server',exact:true}).isDisabled(),true);
  assert.equal(opsPosts.length,0);
  opsWriteAllowed=true;
  await page.getByRole('button',{name:'Refresh status',exact:true}).click();
- await page.waitForFunction(()=>!document.querySelector('[aria-label="Restart Collector"]')?.disabled);
+ await page.locator('button[aria-label="Restart Collector"]:enabled').waitFor();
  assert.match(await maintenance.locator('[data-component="lancache"]').getAttribute('class'),/ops-tone-running/);
  assert.match(await maintenance.locator('[data-component="xcache-lancache.service"]').getAttribute('class'),/ops-tone-active/);
  assert.match(await maintenance.locator('[data-component="lancache-analytics-backend-1"]').getAttribute('class'),/ops-tone-danger/);
@@ -343,6 +358,22 @@ try {
  await page.getByText('Restore accepted',{exact:false}).waitFor();
  assert.equal(restorePosts.length,3);
  await shot('maintenance-restore');
+ const changePassword=page.getByRole('button',{name:'Change dashboard password',exact:true});
+ const currentInput=page.getByLabel('Current dashboard password',{exact:true}),newInput=page.getByLabel('New dashboard password',{exact:true}),repeatInput=page.getByLabel('Confirm new dashboard password',{exact:true});
+ assert.equal(await currentInput.getAttribute('type'),'password');
+ assert.equal(await changePassword.isDisabled(),true);
+ await currentInput.fill(demoCurrent);await newInput.fill(demoNew);await repeatInput.fill('MismatchPassword16!');
+ assert.equal(await changePassword.isDisabled(),true);
+ await repeatInput.fill(demoNew);
+ page.once('dialog',dialog=>dialog.dismiss());await changePassword.click();
+ assert.equal(passwordPosts.length,0);assert.equal(await currentInput.inputValue(),'');
+ await currentInput.fill(demoCurrent);await newInput.fill(demoNew);await repeatInput.fill(demoNew);
+ page.once('dialog',dialog=>dialog.accept());await changePassword.click();
+ await page.getByText('Password change accepted',{exact:false}).waitFor();
+ assert.deepEqual(passwordPosts,['challenge','execute']);
+ assert.equal(await currentInput.inputValue(),'');assert.equal(await newInput.inputValue(),'');assert.equal(await repeatInput.inputValue(),'');
+ assert.equal(await maintenance.getByText(demoCurrent,{exact:true}).count(),0);
+ await shot('maintenance-password');
  const reboot=page.getByRole('button',{name:'Reboot server'});
  assert.equal(await reboot.isDisabled(),true);
  await page.getByLabel('Type REBOOT to confirm server reboot').fill('REBOOT');

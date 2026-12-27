@@ -40,6 +40,8 @@ export function ApplianceOperations(){
  const [busy,setBusy]=useState(false),[rebootText,setRebootText]=useState(''),[refreshKey,setRefreshKey]=useState(0),[checked,setChecked]=useState(null);
  const [downloading,setDownloading]=useState(null),[downloadNotice,setDownloadNotice]=useState(''),[downloadError,setDownloadError]=useState('');
  const downloadInFlight=useRef(false);
+ const [currentPassword,setCurrentPassword]=useState(''),[newPassword,setNewPassword]=useState(''),[repeatPassword,setRepeatPassword]=useState(''),[passwordError,setPasswordError]=useState('');
+
  const [restoreFile,setRestoreFile]=useState(null),[restorePlan,setRestorePlan]=useState(null),[restoreText,setRestoreText]=useState(''),[restoreError,setRestoreError]=useState(''),[restoreNotice,setRestoreNotice]=useState('');
 
  useEffect(()=>{
@@ -67,6 +69,24 @@ export function ApplianceOperations(){
  const latestBackupJob=snapshot?.jobs?.find(job=>job.id===latestBackup);
  const backupPending=snapshot?.jobs?.some(job=>job.action==='backup'&&['queued','running'].includes(job.state));
  const components=operationComponents(snapshot),summary=summarizeOperations(components),total=summary.reduce((n,row)=>n+row.count,0);
+ const passwordPattern=/^[A-Za-z0-9._~!@%+=,:/-]{16,72}$/;
+ const passwordValid=passwordPattern.test(currentPassword)&&passwordPattern.test(newPassword)&&newPassword!==currentPassword&&repeatPassword===newPassword;
+ function clearPasswords(){setCurrentPassword('');setNewPassword('');setRepeatPassword('')}
+ async function changeDashboardPassword(event){
+  event.preventDefault();
+  if(disabled||!snapshot?.password_supported||snapshot?.password_recovery_required||!passwordValid)return;
+  if(!window.confirm('Change the dashboard password? The web frontend will briefly restart and you may need to sign in again.')){clearPasswords();return;}
+  const current=currentPassword,newValue=newPassword,repeat=repeatPassword;
+  clearPasswords();setPasswordError('');setBusy(true);
+  try{
+   const {nonce}=await post('password/challenge',{});
+   const job=await post('password/execute',{nonce,confirmation:'CHANGE',current_password:current,new_password:newValue,repeat_password:repeat});
+   setNotice('Password change accepted · '+job.id.slice(0,8)+'. The web frontend may reconnect. Sign in with the new password after confirmed success; if the request fails or disconnects, check the operation result before retrying.');
+   setSnapshot(s=>s?{...s,jobs:[...(s.jobs||[]),job]}:s);
+  }catch(e){setPasswordError('Password change not confirmed. Check recent operations before trying again.')}
+  finally{setBusy(false)}
+ }
+
  async function downloadZip(id){
   if(downloadInFlight.current||busy||active||!writeAllowed)return;
   downloadInFlight.current=true;setDownloading(id);setDownloadError('');setDownloadNotice('');
@@ -174,6 +194,17 @@ export function ApplianceOperations(){
       {restoreError&&<p role="alert" className="error">{restoreError}</p>}
       {restoreNotice&&<p role="status" className="au-note">{restoreNotice}</p>}
      </section>}
+     {(snapshot.password_supported||snapshot.password_recovery_required)&&<section className="ops-action-card"><h3>Change dashboard password</h3>
+      <p>Changes the web dashboard only, not Linux, SSH, DNS or the cache. The current password is verified by the appliance; changing it briefly recreates the dashboard frontend. You may need to sign in again.</p>
+      {snapshot.password_recovery_required?<p role="alert" className="error">A previous rotation requires local console recovery. Do not retry until resolved.</p>:<form className="ops-password-form" onSubmit={changeDashboardPassword}>
+       <label className="field"><span>Current dashboard password</span><input type="password" autoComplete="current-password" minLength={16} maxLength={72} required disabled={disabled} value={currentPassword} onChange={event=>setCurrentPassword(event.target.value)}/></label>
+       <label className="field"><span>New dashboard password</span><input type="password" autoComplete="new-password" minLength={16} maxLength={72} required disabled={disabled} value={newPassword} onChange={event=>setNewPassword(event.target.value)}/></label>
+       <label className="field"><span>Confirm new dashboard password</span><input type="password" autoComplete="new-password" minLength={16} maxLength={72} required disabled={disabled} value={repeatPassword} onChange={event=>setRepeatPassword(event.target.value)}/></label>
+       <small>16–72 ASCII characters: letters, digits and ._~!@%+=,:/- · new password must differ from current.</small>
+       <button type="submit" disabled={disabled||!passwordValid}>Change dashboard password</button>
+      </form>}
+      {passwordError&&<p role="alert" className="error">{passwordError}</p>}
+     </section>}
      <section className="ops-action-card ops-tone-danger"><h3>Server reboot</h3><p>Temporarily interrupts the cache and dashboard. Confirm only in a maintenance window.</p>
       <label className="field" htmlFor="ops-reboot"><span>Type REBOOT to confirm server reboot</span><input id="ops-reboot" value={rebootText} onChange={e=>setRebootText(e.target.value)} autoComplete="off"/></label>
       <button className="ops-danger-button" type="button" disabled={disabled||rebootText!=='REBOOT'} onClick={()=>perform('reboot','host',rebootText)}>Reboot server</button>
@@ -183,7 +214,7 @@ export function ApplianceOperations(){
     {!snapshot.jobs?.length&&<p className="dash-note">No operations recorded yet.</p>}
     <div className="ops-job-list" role="list" aria-label="Recent operations">
      {(snapshot.jobs||[]).slice().reverse().map(job=><article role="listitem" className="ops-job" key={job.id}>
-      <div><strong>{job.action} / {nameFor(job.target)}</strong><small>{new Date(job.created_at*1000).toLocaleString()} · {job.id.slice(0,8)}</small>{job.rollback_id&&<small>Rollback {job.rollback_id.slice(0,8)}{job.rollback_state?' · '+job.rollback_state.replaceAll('_',' '): ''}</small>}</div>
+      <div><strong>{job.action} / {nameFor(job.target)}</strong><small>{new Date(job.created_at*1000).toLocaleString()} · {job.id.slice(0,8)}</small>{job.action==='password'&&['failed','interrupted'].includes(job.state)&&<small>Check local recovery status before retrying.</small>}{job.rollback_id&&<small>Rollback {job.rollback_id.slice(0,8)}{job.rollback_state?' · '+job.rollback_state.replaceAll('_',' '): ''}</small>}</div>
       <StateChip state={jobStatus(job.state)}/>
      </article>)}
     </div>

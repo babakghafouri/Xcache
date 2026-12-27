@@ -10,6 +10,8 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 from backend.ops_origins import management_origins, policy_for_headers
 
 router = APIRouter(prefix="/api/appliance")
@@ -17,6 +19,8 @@ HEX = re.compile(r"[0-9a-f]{64}\Z")
 ACTOR = re.compile(r"[A-Za-z0-9_.-]{1,72}\Z")
 SOCKET = "/run/xcache-ops/agent.sock"
 RESPONSE_LIMIT = 3 * 1024 * 1024
+PASSWORD_LIMIT = 2048
+PASSWORD_FORMAT = re.compile(r"[A-Za-z0-9._~!@%+=,:/-]{16,72}\Z")
 
 
 class Action(BaseModel):
@@ -93,6 +97,9 @@ def relay(data):
                 404: "Selected file does not match a retained local backup",
                 409: "Restore unavailable: mount/Compose incompatible, changed preview, expired confirmation or operation busy",
             }
+            if data.get("op") in ("password_challenge", "password_execute"):
+                raise HTTPException(status, {400: "Invalid password request", 409: "Password operation busy, unavailable or confirmation expired",
+                                               429: "Password operation rate limited; try later"}.get(status, errors[status]))
             raise HTTPException(status, restore_errors.get(status, errors[status])
                                 if data.get("op") in ("restore_preview", "restore_execute") else errors[status])
         raise ValueError("Agent error")
@@ -125,6 +132,54 @@ def restore_preview(request: Request, body: RestorePreview):
 @router.post("/restore/execute", status_code=202)
 def restore_execute(request: Request, body: RestoreExecution):
     return relay({"op": "restore_execute", "actor": actor(request, mutate=True), **body.model_dump()})
+
+
+async def password_body(request, expected):
+    # Manual bounded decoding avoids default validation responses echoing
+    # raw Pydantic input containing password fields.
+    raw = bytearray()
+    try:
+        async for part in request.stream():
+            if len(raw) + len(part) > PASSWORD_LIMIT:
+                raise ValueError()
+            raw.extend(part)
+        def unique(pairs):
+            obj = {}
+            for key, value in pairs:
+                if key in obj:
+                    raise ValueError()
+                obj[key] = value
+            return obj
+        body = json.loads(raw, object_pairs_hook=unique)
+        if not isinstance(body, dict) or set(body) != expected:
+            raise ValueError()
+        return body
+    except (ValueError, UnicodeError, TypeError, ClientDisconnect):
+        raise HTTPException(400, "Invalid password request") from None
+
+
+@router.post("/password/challenge")
+async def password_challenge(request: Request):
+    username = actor(request, mutate=True)
+    await password_body(request, set())
+    return await run_in_threadpool(relay, {"op": "password_challenge", "actor": username})
+
+
+@router.post("/password/execute", status_code=202)
+async def password_execute(request: Request):
+    username = actor(request, mutate=True)
+    data = await password_body(request, {"nonce", "confirmation", "current_password",
+                                        "new_password", "repeat_password"})
+    current, new, repeated, nonce = (data[k] for k in ("current_password","new_password","repeat_password","nonce"))
+    if (not all(isinstance(v, str) for v in (current,new,repeated,nonce))
+            or not PASSWORD_FORMAT.fullmatch(current) or not PASSWORD_FORMAT.fullmatch(new)
+            or not PASSWORD_FORMAT.fullmatch(repeated) or not HEX.fullmatch(nonce)
+            or not hmac.compare_digest(new,repeated) or hmac.compare_digest(current,new)
+            or data["confirmation"] != "CHANGE"):
+        raise HTTPException(400, "Invalid password request")
+    return await run_in_threadpool(relay, {"op": "password_execute", "actor": username,
+                                          "nonce": nonce, "confirmation": "CHANGE",
+                                          "current_password": current, "new_password": new})
 
 
 @router.get("/backups/{job_id}")
