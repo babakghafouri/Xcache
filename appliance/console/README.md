@@ -51,6 +51,7 @@ replaces/execs the normal shell. If the terminal is too small, enlarge it.
 - `3`: choose a fixed, named service restart. Type **RESTART** to confirm.
 - `4`: reboot the appliance. Type **REBOOT** to confirm. Only perform this in
   an approved maintenance window. The SSH session normally disconnects.
+- `5`: open Storage Manager (enrolled-volume growth and independent disk preflight; see below).
 - `R`: refresh live resource/service state. `Q`: return to the shell.
 
 An accepted systemd restart/reboot request is **queued in systemd**, not a completion
@@ -90,3 +91,82 @@ session (full, compact and tiny terminal dimensions), real resource labels
 and color escape sequences, and an isolated profile-hook fixture returning to shell. Tests never
 restart a real service or reboot a machine. Pilot login on the approved
 Ubuntu VM remains a separate deployment check.
+
+
+## Storage Manager (key 5)
+
+This supports the current XCache appliance layout: an explicitly enrolled
+whole-disk XFS filesystem mounted at /mnt/lancache. It is also available
+as `sudo /usr/local/sbin/xcache-storage` in an interactive terminal.
+
+- Inventory lists block device capacity, detectable filesystem, and mount
+  information; unmounted does **not** mean blank or disposable.
+- For more capacity, enlarge the **existing cache virtual disk** in the
+  hypervisor, ensure the operating system sees the larger device, and enter
+  Storage. The preview verifies the mounted UUID against the enrollment
+  configuration and on-disk metadata, rejects duplicate UUIDs, root or
+  read-only/multiply mounted devices, unsupported layouts, and original-size
+  filesystems. It requires root and the exact typed UUID.
+- It re-verifies the preview, restarts the fixed cache and analytics services
+  (brief cache interruption), and checks filesystem growth and service health.
+  The existing cache profile runs XFS online growth and recalculates the
+  cache limit and index from actual capacity and RAM. It does not erase
+  cache data or promise that all new bytes will fit within RAM policy.
+  Growth cannot be reversed by shrinking XFS. If any step fails or times
+  out, inspect state before retrying; the filesystem may already have grown.
+- Additional independent disks are detected but **not enrolled**, formatted,
+  mounted, or treated as additional space automatically. There is no
+  arbitrary-device execution or web control of disks in this initial stage.
+
+### Independent-disk roadmap
+
+XFS grows into free blocks on its existing block device; it cannot absorb a
+second independent filesystem. The pilot has an existing whole-disk XFS
+volume, not an expandable LVM filesystem. Calling pvcreate on that existing
+disk would destroy its contents and is explicitly prohibited. A second disk
+requires deliberate storage architecture work.
+
+A conservative multi-volume design would keep the original XFS filesystem,
+mount path and Nginx cache zone unchanged. New dedicated XFS volumes would
+have individually enrolled UUIDs, mounts, size limits and cache zones.
+Existing services would keep their original cache placement; new service
+groups could be assigned deterministically to new zones, with a durable
+mapping persisted independently of changing disk counts. This preserves
+existing object lookup and bytes, though capacity for an already assigned
+service does not automatically expand across volumes. Changing hash weights
+or modulus to include a new disk can cause avoidable misses for existing
+objects; it is not transparent expansion.
+
+Before implementing enrollment, require a root agent with read-only
+inventory and bounded preview, stable device identifier, exact size,
+duplicate UUID/holder/partition/root ancestry/mount checks, and independently
+verified no-signature evidence (wipefs --no-act and blkid -p). Explicit
+typed device identity confirmation, a config rollback point, mount-by-UUID
+verification and fail-closed cache service dependencies are mandatory.
+No formatting or mounting based on a UI-supplied path. Existing volumes
+must never be reformatted; disallow automatically adopting a device with
+unknown metadata or active holders. Test failed mounts, reboots, duplicate
+UUIDs, untrusted requests, concurrent enrollment, unchanged HITs on old
+services, successful HITs on the new zone, per-zone memory budgeting, and
+rollbacks on isolated virtual disks before exposing the operation in the web
+or terminal UI. For transparent expansion of the existing zone, an alternative
+is to migrate to LVM using verified offline copy and a tested recovery plan
+before changing the old device; do not in-place initialize the old XFS disk.
+
+References:
+- [Red Hat: increasing XFS filesystem size](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_file_systems/increasing-the-size-of-an-xfs-file-system)
+- [NGINX proxy cache configuration](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_cache_path)
+- [NGINX cache placement strategies](https://blog.nginx.org/blog/cache-placement-strategies-nginx-plus)
+
+The root Storage screen additionally runs independent-disk migration preflight.
+It rejects mounted, partitioned, removable, read-only, holder-backed or
+unidentifiable devices; verifies the kernel block identity, persistent
+/dev/disk/by-id identifier, blockdev size, and absence of detectable signatures
+using two independent probes; and checks whether the existing live data can
+fit with a conservative reserve. This is informational only: absence of a
+detected signature is not proof a disk is disposable, and no LVM creation,
+copy, mount switch or reclaim executor is installed. A migration rehearsal
+must verify the full stopped-writer tree, metadata and checksums, stable
+persistent mount/UUID, cache HIT, reboot, and rollback with the old disk
+intact; source PV initialization remains a separate irreversible operation
+requiring separate exact authorization after successful migration.

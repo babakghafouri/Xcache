@@ -364,7 +364,7 @@ def draw_overview(win, snap, notice: str):
     add(win, h - 4, 1, notice, curses.A_BOLD)
     rule(win, h - 3, attr=tone(1))
     add(win, h - 2, 1, "1 Status  |  2 Logs  |  3 Service actions  |  4 Reboot", tone(1))
-    add(win, h - 1, 1, "R Refresh   Q Return to shell", curses.A_BOLD)
+    add(win, h - 1, 1, "5 Storage | R Refresh | Q Return to shell", curses.A_BOLD)
 
 
 def prompt(win, label: str, word: str) -> str:
@@ -488,6 +488,19 @@ def ui(win):
             n = choose(win, "Bounded, redacted log views", [label for label, _ in LOGS])
             if n is not None:
                 view_log(win, n)
+        elif c == ord("5"):
+            # Restore the normal terminal while running the fixed interactive helper.
+            curses.def_prog_mode()
+            curses.endwin()
+            try:
+                subprocess.run(("/usr/local/sbin/xcache-storage",), env=ENV, check=False)
+                input("Press Enter to return to the console...")
+            except (OSError, EOFError, KeyboardInterrupt):
+                notice = "Storage console unavailable or cancelled."
+            finally:
+                curses.reset_prog_mode()
+                win.refresh()
+            snap = snapshot()
         elif c in (ord("3"), ord("4")):
             n = len(ACTIONS)-1 if c == ord("4") else choose(win, "Service actions",
                                               [item[0] for item in ACTIONS[:-1]])

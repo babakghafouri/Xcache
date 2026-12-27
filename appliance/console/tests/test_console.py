@@ -119,7 +119,7 @@ class ConsoleUnitTests(unittest.TestCase):
 
 
 class ConsolePTYTests(unittest.TestCase):
-    def start_pty(self, argv, env, wait_for, keys=None, dimensions=(26, 100)):
+    def start_pty(self, argv, env, wait_for, keys=None, dimensions=(26, 100), next_keys=None):
         import fcntl
         import termios
         master, slave = os.openpty()
@@ -129,6 +129,7 @@ class ConsolePTYTests(unittest.TestCase):
         os.close(slave)
         data = bytearray()
         sent = False
+        next_sent = False
         deadline = time.monotonic() + 25
         try:
             while time.monotonic() < deadline:
@@ -141,6 +142,9 @@ class ConsolePTYTests(unittest.TestCase):
                 if wait_for in data and keys is not None and not sent:
                     os.write(master, keys)
                     sent = True
+                if sent and next_keys and not next_sent and next_keys[0] in data:
+                    os.write(master, next_keys[1])
+                    next_sent = True
                 if proc.poll() is not None:
                     break
             proc.wait(timeout=3)
@@ -185,7 +189,7 @@ class ConsolePTYTests(unittest.TestCase):
                                       dimensions=dimensions)
             self.assertEqual(rc, 0)
             for label in (b"RESOURCE MONITOR", b"SYSTEM SERVICES", b"CONTAINERS", b"25%", b"50%",
-                          b"80%", b"Failed", b"Starting", b"Running", b"Active", b"Unknown", b"Return to shell"):
+                          b"80%", b"Failed", b"Starting", b"Running", b"Active", b"Unknown", b"5 Storage", b"Return to shell"):
                 self.assertIn(label, data)
             self.assertIn(b"[", data)  # curses color/position escape codes
 
@@ -199,6 +203,21 @@ class ConsolePTYTests(unittest.TestCase):
                                   dimensions=(8, 32))
         self.assertEqual(rc, 0)
         self.assertIn(b"Resize", data)
+
+    def test_storage_key_launches_only_fixed_helper_and_returns(self):
+        env = {**os.environ, "TERM": "xterm-256color"}
+        fixture = (
+            f"import runpy; m=runpy.run_path({str(SCRIPT)!r});"
+            "g=m['ui'].__globals__;"
+            "g['subprocess'].run=lambda argv, **kw: print('STORAGE_HELPER_OK' if argv==('/usr/local/sbin/xcache-storage',) else 'BAD_HELPER',flush=True);"
+            "g['input']=lambda *a: None;"
+            "m['curses'].wrapper(m['ui'])"
+        )
+        rc, data = self.start_pty([sys.executable, "-c", fixture], env,
+                                  b"5 Storage", b"5", next_keys=(b"STORAGE_HELPER_OK", b"q"))
+        self.assertEqual(rc, 0)
+        self.assertIn(b"STORAGE_HELPER_OK", data)
+        self.assertNotIn(b"BAD_HELPER", data)
 
     def test_login_hook_returns_to_shell_and_bypass(self):
         # Exercise the actual sourced hook with isolated fixture paths instead
