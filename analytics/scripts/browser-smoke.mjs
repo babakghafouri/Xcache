@@ -18,9 +18,9 @@ try {
  const go=async name=>{await page.getByTitle('Open navigation').click();await page.getByRole('navigation',{name:'Pages'}).getByRole('button',{name,exact:true}).click()};
  const shot=async name=>{if(dir){await mkdir(dir,{recursive:true});await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:dir+'/'+name+'.png',fullPage:true})}};
  const fits=async()=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
- let liveTrafficRequests=0,telemetryConnections=0;const timeseriesPeriods=[];
+ let liveTrafficRequests=0,telemetryConnections=0,applianceTelemetryConnections=0;const timeseriesPeriods=[];
  page.on('request',r=>{try{const u=new URL(r.url());if(u.pathname==='/api/timeseries'){liveTrafficRequests++;timeseriesPeriods.push(u.searchParams.get('period'));}}catch{}});
- page.on('websocket',ws=>{if(ws.url().includes('/api/telemetry'))telemetryConnections++});
+ page.on('websocket',ws=>{if(ws.url().includes('/api/telemetry')){telemetryConnections++;const u=new URL(ws.url());if(u.searchParams.get('scope')==='appliance'){assert.equal(u.searchParams.has('interface'),false);assert.equal(u.searchParams.has('device'),false);applianceTelemetryConnections++}}});
  await page.route(/\/api\/storage-capacity(?:\?|$)/,route=>route.fulfill({json:{
   available:true,scope:'clickhouse_data_filesystem',total_bytes:1000000000,free_bytes:750000000,
   used_bytes:250000000,used_pct:25,
@@ -243,6 +243,14 @@ try {
  await insights.getByRole('heading',{name:'XCache Live Map',exact:true}).waitFor();
  await insights.getByRole('heading',{name:'Bandwidth-saving insight',exact:true}).waitFor();
  await insights.getByRole('heading',{name:'Bottleneck diagnostics',exact:true}).waitFor();
+ await insights.getByText('Primary uplink',{exact:true}).waitFor();
+ await insights.getByRole('heading',{name:/Cache block device/}).waitFor();
+ assert.equal(await insights.getByRole('combobox',{name:'Observed interface'}).count(),0);
+ assert.equal(await insights.getByRole('combobox',{name:/Observed block device/}).count(),0);
+ // Route/device choices are host-derived, not client hints. The scoped WS
+ // must not request manual device or interface values.
+ assert.ok(telemetryConnections>=1);
+
  const serviceNode=insights.getByRole('button',{name:/Steam.*HIT/});
  await serviceNode.waitFor();
  await insights.getByText('cache.steamcontent.com',{exact:true}).waitFor();
@@ -253,6 +261,7 @@ try {
  await insights.getByText('Link speed/utilization unknown; rates are measured host-interface counters, not ISP link capacity.',{exact:true}).waitFor();
  await insights.getByText('This is not measured ISP upstream savings',{exact:false}).waitFor();
  await insights.getByRole('meter',{name:'CPU execution',exact:true}).waitFor();
+ assert.ok(applianceTelemetryConnections>=1,'Insights must use appliance-scoped telemetry');
  await shot('insights-light');
  await page.getByRole('button',{name:'Toggle theme'}).click();await shot('insights-dark');
  await page.getByRole('button',{name:'Toggle theme'}).click();

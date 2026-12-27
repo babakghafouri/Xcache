@@ -77,6 +77,10 @@ api 'resources' | python -c 'import json,sys; x=json.load(sys.stdin); c=x["curre
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/storage-io")" = 401 ]
 api 'storage-io' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["available"] and x["devices"] and x["device"] and len(x["points"])>=2; c=x["current"]; assert all(c[k]>=0 for k in ("read_bps","write_bps","read_iops","write_iops"))'
 api 'storage-io?device=xc-not-present' | python -c 'import json,sys; x=json.load(sys.stdin); assert not x["available"] and x["current"] is None and x["device"]=="xc-not-present"'
+# Appliance-only query ignores manual hints and never returns unrelated devices.
+api 'network?scope=appliance&interface=lo' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["scope"]=="appliance" and len(x["interfaces"])<=1; assert (x["available"] and x["interfaces"]==[x["interface"]] and x["interface"]!="lo" and not x["interface"].startswith(("docker","veth","br-"))) or (not x["available"] and x["interfaces"]==[] and x["points"]==[])'
+api 'storage-io?scope=appliance&device=xc-not-present' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["scope"]=="appliance" and len(x["devices"])<=1; assert (x["available"] and x["devices"][0]["name"]==x["device"] and x["device"]!="xc-not-present") or (not x["available"] and x["device"]=="" and x["devices"]==[] and x["points"]==[])'
+
 api 'cache-capacity' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["available"] and x["scope"]=="cache_filesystem" and x["used_bytes"]+x["free_bytes"]+x["reserved_bytes"]==x["total_bytes"]>0 and x["device"]'
 api 'storage-capacity' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["available"] and x["scope"]=="clickhouse_data_filesystem" and x["used_bytes"]+x["free_bytes"]==x["total_bytes"]>0'
 api 'users?period=15m&group=subnet' | python -c 'import json,sys; assert json.load(sys.stdin)["items"][0]["user_key"]=="192.0.2.0/24"'

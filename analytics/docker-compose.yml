@@ -83,6 +83,7 @@ services:
     environment:
       <<: *db-env
       CACHE_CAPACITY_CONFIGURED: ${CACHE_CAPACITY_PATH:+true}
+      CACHE_CAPACITY_HOST_PATH: ${CACHE_CAPACITY_PATH:-}
       COLLECTOR_STATE_PATH: /collector-state
       BATCH_SIZE: ${BATCH_SIZE:-2000}
       SPOOL_MAX_ROWS: ${SPOOL_MAX_ROWS:-200000}
