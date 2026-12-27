@@ -111,3 +111,11 @@ The Analytics page shows observed cache response flows, ranked services and host
 - **Portable ISO/OVA:** build only after fresh-install and recovery validation. Strip first-run tuning state, logs, machine IDs, cloud-init data, host/user SSH keys, storage UUIDs, local credentials, licensed database files and customer data; create fresh identities/secrets and enroll storage on first boot. Do not export the working VM with its private data.
 
 See [RELEASE-AUDIT.md](RELEASE-AUDIT.md) for the consolidation scope and what was deliberately preserved.
+
+## Optional private management HTTPS
+
+For administrator access without an SSH tunnel, see
+[Private management HTTPS](management-proxy/README.md). This optional
+installer requires an explicit local private IPv4:8443 bind and a validated
+IP-SAN certificate, leaves the existing dashboard on loopback, and does not
+change any cache, DNS, or external reverse-proxy settings.
