@@ -2,8 +2,15 @@
 
 Optional keyboard-driven terminal user interface for the XCache adaptive
 appliance. It uses Python 3's standard-library curses module, not a web or
-SSH proxy. The green/white status view displays live service and container
-states, CPU load, RAM/swap, enrolled XFS capacity, BBR and fq status. It can
+SSH proxy. The green/white status view displays a numbered, boxed menu,
+aligned service/container status tables, and resource bars for CPU load,
+RAM and enrolled XFS capacity. Running/Healthy is green, Active blue/cyan,
+Stopped/Failed red, and transitions amber; textual labels also convey status.
+CPU is one-minute load normalized by logical CPUs, not utilization; values
+over 100% indicate excess load. Unknown measurements show as unavailable.
+The full overview fits terminals of at least 80 columns by 24 rows; smaller
+windows show a compact overview down to 46 columns by 12 rows. BBR and fq
+status, RAM/swap and sample time reflect the host readings on refresh. It can
 show bounded, credential-redacted cache/Analytics/maintenance/kernel journals.
 
 ## Install on an approved appliance
@@ -79,6 +86,7 @@ python3 -B -m unittest discover -s appliance/console/tests -v
 The tests cover root gating and literal operation allowlist, confirmation
 cancellation, failed/unknown service state, mounted-disk gate, bounded log
 output, redaction, noninteractive shell guard, a real pseudo-terminal curses
-session and an isolated profile-hook fixture returning to shell. Tests never
+session (full, compact and tiny terminal dimensions), real resource labels
+and color escape sequences, and an isolated profile-hook fixture returning to shell. Tests never
 restart a real service or reboot a machine. Pilot login on the approved
 Ubuntu VM remains a separate deployment check.

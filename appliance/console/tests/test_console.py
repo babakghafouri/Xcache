@@ -91,6 +91,15 @@ class ConsoleUnitTests(unittest.TestCase):
         self.assertIn("50%", console.mem_summary("MemTotal: 1048576 kB\nMemAvailable: 524288 kB"))
         self.assertEqual(console.mem_summary("garbage"), "RAM: unavailable")
 
+    def test_real_resource_percentage_and_normalized_load(self):
+        self.assertEqual(console.measure_percent("RAM: 2 / 4 GiB used (50%)"), 50)
+        self.assertIsNone(console.measure_percent("disk unavailable"))
+        self.assertIsNone(console.measure_percent("bad (120%)"))
+        self.assertEqual(console.load_percent(["3.00"], 12), 25)
+        self.assertEqual(console.load_percent(["18.00"], 12), 150)
+        for data, cores in ((["nan"], 12), (["inf"], 12), (["-1"], 12), ([], 12), (["1"], 0), (["1"], None)):
+            self.assertIsNone(console.load_percent(data, cores))
+
     def test_runner_caps_output(self):
         self.assertEqual(console.run((sys.executable, "-c",
                                       "print('x'*70000)"), timeout=2), (125, ""))
@@ -110,11 +119,11 @@ class ConsoleUnitTests(unittest.TestCase):
 
 
 class ConsolePTYTests(unittest.TestCase):
-    def start_pty(self, argv, env, wait_for, keys=None):
+    def start_pty(self, argv, env, wait_for, keys=None, dimensions=(26, 100)):
         import fcntl
         import termios
         master, slave = os.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 26, 100, 0, 0))
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", *dimensions, 0, 0))
         proc = subprocess.Popen(argv, stdin=slave, stdout=slave, stderr=slave,
                                 env=env, start_new_session=True)
         os.close(slave)
@@ -149,6 +158,47 @@ class ConsolePTYTests(unittest.TestCase):
         self.assertIn(b"XCACHE", data)
         self.assertIn(b"Operations overview", data)
         self.assertEqual(code, 0)
+
+    def test_polished_dashboard_displays_real_labels_meters_and_status(self):
+        # Actual curses renderer on a PTY with deliberate deterministic
+        # snapshot values. No host dependency or live operations.
+        env = {**os.environ, "TERM": "xterm-256color"}
+        fixture = {
+            "sample_time": "2026-01-01 10:00:00",
+            "load_pct": 25, "ram_pct": 50, "disk_pct": 80,
+            "units": [("Kernel tuning", "active"), ("XCache cache", "failed"),
+                      ("Analytics", "activating"), ("Maintenance agent", "active")],
+            "containers": [("Cache", "running"), ("Database", "running"),
+                           ("Collector", "unhealthy"), ("API", "starting"), ("Web panel", "unknown")],
+            "cpu": "CPU: 12 logical | Load: 3.00 / 2.00 / 1.00",
+            "ram": "RAM: 8.0 / 16.0 GiB used (50%) | Swap: 0.0 GiB used",
+            "disk": "Object disk: 8G / 10G used (80%) | 2G free",
+            "network": "TCP congestion: bbr | fq queues: 8",
+        }
+        code = (
+            f"import runpy; m=runpy.run_path({str(SCRIPT)!r});"
+            f"m['ui'].__globals__['snapshot']=lambda:{fixture!r};"
+            "m['curses'].wrapper(m['ui'])"
+        )
+        for dimensions in ((26, 100), (24, 80)):
+            rc, data = self.start_pty([sys.executable, "-c", code], env, b"Return to shell", b"q",
+                                      dimensions=dimensions)
+            self.assertEqual(rc, 0)
+            for label in (b"RESOURCE MONITOR", b"SYSTEM SERVICES", b"CONTAINERS", b"25%", b"50%",
+                          b"80%", b"Failed", b"Starting", b"Running", b"Active", b"Unknown", b"Return to shell"):
+                self.assertIn(label, data)
+            self.assertIn(b"[", data)  # curses color/position escape codes
+
+        rc, data = self.start_pty([sys.executable, "-c", code], env, b"Return to shell", b"q",
+                                  dimensions=(12, 46))
+        self.assertEqual(rc, 0)
+        self.assertIn(b"Ready 4/9", data)
+        self.assertIn(b"CPU:", data)
+        self.assertNotIn(b"RESOURCE MONITOR", data)
+        rc, data = self.start_pty([sys.executable, "-c", code], env, b"Q exit", b"q",
+                                  dimensions=(8, 32))
+        self.assertEqual(rc, 0)
+        self.assertIn(b"Resize", data)
 
     def test_login_hook_returns_to_shell_and_bypass(self):
         # Exercise the actual sourced hook with isolated fixture paths instead
