@@ -97,40 +97,64 @@ def add(win, row, col, text, attr=0):
         except curses.error:
             pass
 
-def tone(pair):
-    return curses.A_BOLD | (curses.color_pair(pair) if pair and curses.has_colors() else 0)
+SUCCESS, STATUS, DANGER, LOG, NEUTRAL, ACTION, STORAGE, FRAME = range(1, 9)
+UI_PALETTE = (
+    (SUCCESS, 114, curses.COLOR_GREEN), (STATUS, 73, curses.COLOR_CYAN),
+    (DANGER, 203, curses.COLOR_RED), (LOG, 179, curses.COLOR_YELLOW),
+    (NEUTRAL, 252, curses.COLOR_WHITE), (ACTION, 75, curses.COLOR_BLUE),
+    (STORAGE, 176, curses.COLOR_MAGENTA), (FRAME, 245, curses.COLOR_WHITE),
+)
+
+def init_palette():
+    if not curses.has_colors():
+        return
+    curses.start_color()
+    try:
+        curses.use_default_colors()
+        background = -1
+    except curses.error:
+        background = curses.COLOR_BLACK
+    for pair, rich, fallback in UI_PALETTE:
+        if pair < curses.COLOR_PAIRS:
+            curses.init_pair(pair, rich if curses.COLORS >= 256 else fallback, background)
+
+def tone(pair, bold=True):
+    attr = curses.A_BOLD if bold else 0
+    if curses.has_colors() and pair and pair < curses.COLOR_PAIRS:
+        attr |= curses.color_pair(pair)
+    return attr
 
 def line(win, row):
-    add(win, row, 1, "-" * max(0, win.getmaxyx()[1]-3), tone(1))
+    add(win, row, 1, "-" * max(0, win.getmaxyx()[1]-3), tone(FRAME, False))
 
 def draw(win, data):
     win.erase()
     h, w = win.getmaxyx()
-    add(win, 0, 1, "XCACHE  //  APPLIANCE CONSOLE", tone(1))
+    add(win, 0, 1, "XCACHE  //  APPLIANCE CONSOLE", tone(NEUTRAL))
     add(win, 1, 1, "READ-ONLY | Linux login required for administration", curses.A_BOLD)
     line(win, 2)
     if h < 17 or w < 46:
         add(win, 4, 1, "Resize to at least 46 columns x 17 rows.")
-        add(win, h-1, 1, "R Refresh   7 Linux login", tone(1))
+        add(win, h-1, 1, "R Refresh   7 Linux login", tone(STATUS))
         win.refresh()
         return
-    add(win, 3, 1, "RESOURCE MONITOR", tone(1))
+    add(win, 3, 1, "RESOURCE MONITOR", tone(STATUS))
     for i, (name, value, percent) in enumerate(data["resources"]):
         row = 4+i
         add(win, row, 2, name.ljust(15) + value)
         if percent is not None and w >= 62:
             fill = min(10, max(0, round(percent/10)))
-            color = 3 if percent >= 95 else 4 if percent >= 80 else 1
+            color = DANGER if percent >= 95 else LOG if percent >= 80 else STATUS
             add(win, row, w-20, "["+"#"*fill+"."*(10-fill)+"] "+str(min(percent,999))+"%", tone(color))
     add(win, 7, 2, "Network: " + data["network"])
     line(win, 8)
-    add(win, 9, 1, "SERVICE STATUS", tone(1))
+    add(win, 9, 1, "SERVICE STATUS", tone(STATUS))
     for i, (name, status, color) in enumerate(data["services"]):
         add(win, 10+i, 2, name)
         add(win, 10+i, w-14, status, tone(color))
     line(win, h-3)
-    add(win, h-2, 1, "1 / R  Refresh status", tone(1))
-    add(win, h-1, 1, "7      Linux login (username + password)", tone(1))
+    add(win, h-2, 1, "1 / R  Refresh status", tone(STATUS))
+    add(win, h-1, 1, "7      Linux login (username + password)", tone(ACTION))
     win.refresh()
 
 def ui(win):
@@ -141,16 +165,7 @@ def ui(win):
         curses.curs_set(0)
     except curses.error:
         pass
-    if curses.has_colors():
-        curses.start_color()
-        try:
-            curses.use_default_colors()
-            background = -1
-        except curses.error:
-            background = curses.COLOR_BLACK
-        for pair, foreground in ((1, curses.COLOR_GREEN), (2, curses.COLOR_CYAN),
-                                 (3, curses.COLOR_RED), (4, curses.COLOR_YELLOW)):
-            curses.init_pair(pair, foreground, background)
+    init_palette()
     data = snapshot()
     while True:
         draw(win, data)

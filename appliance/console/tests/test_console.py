@@ -217,8 +217,19 @@ class ConsolePTYTests(unittest.TestCase):
             for label in (b"RESOURCE MONITOR", b"SERVICE & CONTAINER STATUS", b"OPERATIONS MENU", b"25%", b"50%",
                           b"80%", b"Failed", b"Starting", b"Running", b"Active", b"Unknown", b"5 Storage", b"6 Dashboard password", b"7 Return to Linux shell", b"Return to shell"):
                 self.assertIn(label, data)
-            self.assertIn(b"[", data)  # curses color/position escape codes
+            # Real xterm-256color output: distinct category accents, neutral
+            # frames and separate healthy state. Labels are present as well.
+            for codepoint in (73, 179, 75, 176, 203, 252, 245, 114):
+                self.assertIn(f"\x1b[38;5;{codepoint}m".encode(), data)
+            self.assertIn(b"Expand current disk / check another disk", data)
 
+        # Standard 8-color console fallback preserves every named category.
+        rc, data = self.start_pty([sys.executable, "-c", code], {**env, "TERM": "linux"},
+                                  b"Return to shell", b"q", dimensions=(26, 100))
+        self.assertEqual(rc, 0)
+        for label in (b"1 Service & container status", b"2 Read logs", b"3 Service actions",
+                      b"4 Reboot appliance", b"5 Storage", b"6 Dashboard password", b"7 Return to Linux shell"):
+            self.assertIn(label, data)
         rc, data = self.start_pty([sys.executable, "-c", code], env, b"Return to shell", b"q",
                                   dimensions=(12, 46))
         self.assertEqual(rc, 0)

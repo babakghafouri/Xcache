@@ -73,6 +73,10 @@ class KioskTests(unittest.TestCase):
             for label in (b"XCACHE", b"READ-ONLY", b"RESOURCE MONITOR", b"SERVICE STATUS",
                           b"Linux login", b"username + password"):
                 self.assertIn(label, data)
+            # Neutral frame/header, teal status, blue Linux login; no
+            # green branding flood and no privileged menu entries.
+            for codepoint in (252, 245, 73, 75):
+                self.assertIn(f"\x1b[38;5;{codepoint}m".encode(), data)
             self.assertNotIn(b"Restart", data)
             self.assertNotIn(b"password change", data)
         finally:

@@ -80,7 +80,7 @@ STATES = {
     "starting": ("Starting", 4), "restarting": ("Restarting", 4),
     "paused": ("Paused", 4),
 }
-VERSION = "1.2"
+VERSION = "1.3"
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"}
 
 
@@ -268,8 +268,36 @@ def add(win, row: int, col: int, text: str, attr=0):
             pass
 
 
-def tone(pair: int) -> int:
-    return curses.color_pair(pair) | curses.A_BOLD if curses.has_colors() and pair else curses.A_BOLD
+# Semantic colors: reserve green for successful/healthy work and red for
+# reboot/error. Neutral frames and calm muted accents keep text legible.
+SUCCESS, STATUS, DANGER, LOG, NEUTRAL, ACTION, STORAGE, FRAME = range(1, 9)
+UI_PALETTE = (
+    (SUCCESS, 114, curses.COLOR_GREEN), (STATUS, 73, curses.COLOR_CYAN),
+    (DANGER, 203, curses.COLOR_RED), (LOG, 179, curses.COLOR_YELLOW),
+    (NEUTRAL, 252, curses.COLOR_WHITE), (ACTION, 75, curses.COLOR_BLUE),
+    (STORAGE, 176, curses.COLOR_MAGENTA), (FRAME, 245, curses.COLOR_WHITE),
+)
+
+
+def init_palette():
+    if not curses.has_colors():
+        return
+    curses.start_color()
+    try:
+        curses.use_default_colors()
+        background = -1
+    except curses.error:
+        background = curses.COLOR_BLACK
+    for pair, rich, fallback in UI_PALETTE:
+        if pair < curses.COLOR_PAIRS:
+            curses.init_pair(pair, rich if curses.COLORS >= 256 else fallback, background)
+
+
+def tone(pair: int, bold=True) -> int:
+    attr = curses.A_BOLD if bold else 0
+    if curses.has_colors() and pair and pair < curses.COLOR_PAIRS:
+        attr |= curses.color_pair(pair)
+    return attr
 
 
 def rule(win, row: int, left: int = 1, right: int | None = None, attr=0):
@@ -279,27 +307,27 @@ def rule(win, row: int, left: int = 1, right: int | None = None, attr=0):
         add(win, row, left, "-" * (right - left + 1), attr)
 
 
-def box(win, row: int, col: int, width: int, height: int, title: str):
+def box(win, row: int, col: int, width: int, height: int, title: str, accent=STATUS):
     """ASCII framing works in PuTTY and narrow, non-Unicode terminals."""
     if width < 4 or height < 3:
         return
-    add(win, row, col, "+" + "-" * (width - 2) + "+", tone(1))
-    add(win, row, col + 2, " " + title[:width-6] + " ", tone(1))
+    add(win, row, col, "+" + "-" * (width - 2) + "+", tone(FRAME, False))
+    add(win, row, col + 2, " " + title[:width-6] + " ", tone(accent))
     for line in range(row + 1, row + height - 1):
-        add(win, line, col, "|", tone(1))
-        add(win, line, col + width - 1, "|", tone(1))
-    add(win, row + height - 1, col, "+" + "-" * (width - 2) + "+", tone(1))
+        add(win, line, col, "|", tone(FRAME, False))
+        add(win, line, col + width - 1, "|", tone(FRAME, False))
+    add(win, row + height - 1, col, "+" + "-" * (width - 2) + "+", tone(FRAME, False))
 
 
-def header(win, page: str):
+def header(win, page: str, accent=STATUS):
     win.erase()
     _, width = win.getmaxyx()
-    add(win, 0, 1, "XCACHE  //  SSH CONSOLE", tone(1))
+    add(win, 0, 1, "XCACHE  //  SSH CONSOLE", tone(NEUTRAL))
     if width >= 46:
         badge = f"CONSOLE v{VERSION}"
-        add(win, 0, width - len(badge) - 2, badge, curses.A_BOLD)
-    add(win, 1, 1, page, curses.A_BOLD)
-    rule(win, 2, attr=tone(1))
+        add(win, 0, width - len(badge) - 2, badge, tone(FRAME, False))
+    add(win, 1, 1, page, tone(accent))
+    rule(win, 2, attr=tone(FRAME, False))
 
 
 def bar(win, row: int, col: int, width: int, value: int | None):
@@ -310,7 +338,7 @@ def bar(win, row: int, col: int, width: int, value: int | None):
         return
     width -= 7
     filled = round(width * min(100, max(0, value)) / 100)
-    color = 3 if value >= 95 else 4 if value >= 80 else 1
+    color = DANGER if value >= 95 else LOG if value >= 80 else STATUS
     add(win, row, col, "[", tone(0))
     add(win, row, col + 1, "#" * filled, tone(color))
     add(win, row, col + filled + 1, "." * (width - filled), curses.A_DIM)
@@ -330,22 +358,30 @@ def status_table(win, row: int, col: int, width: int, title: str, items):
         add(win, row + 3 + i, state_col, label, tone(color))
 
 
+# One stable, numbered action per row. Accent conveys the category; the
+# label and description remain explicit for monochrome and keyboard users.
+MENU_ITEMS = (
+    ("1 Service & container status", STATUS, "Inspect health and availability"),
+    ("2 Read logs", LOG, "Review bounded diagnostic logs"),
+    ("3 Service actions", ACTION, "Restart selected services safely"),
+    ("4 Reboot appliance", DANGER, "Confirmation required"),
+    ("5 Storage", STORAGE, "Expand current disk / check another disk"),
+    ("6 Dashboard password", NEUTRAL, "Change web sign-in credential"),
+    ("7 Return to Linux shell", NEUTRAL, "Continue authenticated SSH session"),
+)
+
+
 def menu(win, row: int, width: int):
-    options = (
-        "1 Service & container status",
-        "2 Read logs",
-        "3 Service actions",
-        "4 Reboot appliance",
-        "5 Storage",
-        "6 Dashboard password",
-        "7 Return to Linux shell",
-    )
-    box(win, row, 1, width, len(options) + 2, "OPERATIONS MENU")
-    for offset, label in enumerate(options):
-        add(win, row + 1 + offset, 3, label[:width-5], tone(1) if offset != 3 else tone(4))
+    box(win, row, 1, width, len(MENU_ITEMS) + 2, "OPERATIONS MENU", NEUTRAL)
+    for offset, (label, accent, detail) in enumerate(MENU_ITEMS):
+        line = row + 1 + offset
+        add(win, line, 3, label[:width-5], tone(accent))
+        if width >= 76:
+            detail_col = 36
+            add(win, line, detail_col, detail[:width-detail_col-1], tone(NEUTRAL, False))
 
 
-def draw_overview(win, snap, notice: str):
+def draw_overview(win, snap, notice: str, notice_color=NEUTRAL):
     header(win, "Operations overview")
     h, w = win.getmaxyx()
     if h < 12 or w < 46:
@@ -357,7 +393,7 @@ def draw_overview(win, snap, notice: str):
     failed = sum(state_label(state)[1] == 3 for state in states)
     unknown = sum(state_label(state)[1] == 0 for state in states)
     transitioning = len(states) - healthy - failed - unknown
-    color = 3 if failed else 4 if unknown or transitioning else 1
+    color = DANGER if failed else LOG if unknown or transitioning else SUCCESS
     overview = f"{healthy}/{len(states)} ready  |  {failed} stopped/failed  |  {transitioning} changing  |  {unknown} unknown"
     if w < 75:
         overview = f"Ready {healthy}/{len(states)} | Bad {failed} | Busy {transitioning} | Unknown {unknown}"
@@ -377,26 +413,31 @@ def draw_overview(win, snap, notice: str):
             status_table(win, row, 1, w - 3, "SERVICE & CONTAINER STATUS", snap["units"] + snap["containers"])
             row += len(states) + 4
         menu(win, row, w - 3)
-        add(win, h - 3, 1, notice, curses.A_BOLD)
-        rule(win, h - 2, attr=tone(1))
+        add(win, h - 3, 1, notice, tone(notice_color))
+        rule(win, h - 2, attr=tone(FRAME, False))
         add(win, h - 1, 1, "R Refresh   Q/7 Return to shell", curses.A_BOLD)
     else:
         for i, key in enumerate(("cpu", "ram", "disk", "network")):
             add(win, 4 + i, 2, snap[key])
-        add(win, h - 4, 1, notice, curses.A_BOLD)
-        add(win, h - 3, 1, "1 Status | 2 Logs | 3 Actions | 4 Reboot", tone(1))
-        add(win, h - 2, 1, "5 Storage | 6 Password | 7 Shell", tone(1))
+        add(win, h - 4, 1, notice, tone(notice_color))
+        add(win, h - 3, 1, "1 Status", tone(STATUS))
+        add(win, h - 3, 12, "2 Logs", tone(LOG))
+        add(win, h - 3, 21, "3 Actions", tone(ACTION))
+        add(win, h - 3, 33, "4 Reboot", tone(DANGER))
+        add(win, h - 2, 1, "5 Storage", tone(STORAGE))
+        add(win, h - 2, 13, "6 Password", tone(NEUTRAL))
+        add(win, h - 2, 27, "7 Shell", tone(NEUTRAL))
         add(win, h - 1, 1, "R Refresh | Q/7 Return to shell", curses.A_BOLD)
 
 
 def prompt(win, label: str, word: str) -> str:
     value = ""
     while True:
-        header(win, "Confirm host operation")
+        header(win, "Confirm host operation", DANGER if word == "REBOOT" else ACTION)
         h, w = win.getmaxyx()
         add(win, 3 if h < 10 else 4, 2, label, curses.A_BOLD)
         add(win, 4 if h < 10 else 5, 2, f"Type {word}; Enter confirms; Esc cancels.")
-        add(win, 5 if h < 10 else 7, 2, "> " + value, tone(4))
+        add(win, 5 if h < 10 else 7, 2, "> " + value, tone(DANGER if word == "REBOOT" else LOG))
         if h >= 12:
             add(win, 9, 2, "No action before confirmation.", curses.A_DIM)
         win.refresh()
@@ -414,13 +455,13 @@ def prompt(win, label: str, word: str) -> str:
 def view_log(win, index: int):
     rows, offset = read_log(index), 0
     while True:
-        header(win, LOGS[index][0])
+        header(win, LOGS[index][0], LOG)
         height, _ = win.getmaxyx()
         visible = max(1, height - 5)
         offset = min(max(0, offset), max(0, len(rows) - visible))
         for i, line in enumerate(rows[offset:offset + visible]):
             add(win, 3 + i, 1, line)
-        add(win, height - 1, 1, "Up/Down scroll | PgUp/PgDn | R refresh | Q/Esc back", tone(1))
+        add(win, height - 1, 1, "Up/Down scroll | PgUp/PgDn | R refresh | Q/Esc back", tone(LOG))
         win.refresh()
         c = win.getch()
         if c in (ord("q"), ord("Q"), 27):
@@ -437,20 +478,20 @@ def view_log(win, index: int):
             rows, offset = read_log(index), 0
 
 
-def choose(win, title: str, labels: list[str], states: list[str] | None = None):
+def choose(win, title: str, labels: list[str], states: list[str] | None = None, *, accent=STATUS):
     selected = 0
     while True:
-        header(win, title)
+        header(win, title, accent)
         h, w = win.getmaxyx()
         visible = max(1, h - 7)
         first = max(0, selected - visible + 1)
         if h >= 8 and w >= 30:
-            box(win, 3, 1, w - 3, min(visible, len(labels)) + 3, "SELECT")
+            box(win, 3, 1, w - 3, min(visible, len(labels)) + 3, "SELECT", accent)
         for i in range(first, min(first + visible, len(labels))):
             row = 4 + i - first
             prefix = f"{i + 1:>2}. "
             add(win, row, 3, ("> " if i == selected else "  ") + prefix,
-                tone(1) if i == selected else curses.A_DIM)
+                tone(accent) if i == selected else curses.A_DIM)
             end = w - 15 if states and w >= 40 else w - 3
             name = labels[i] if not states or w >= 40 else f"{labels[i]}: {state_label(states[i])[0]}"
             add(win, row, 9, name[:max(0, end-10)],
@@ -458,7 +499,7 @@ def choose(win, title: str, labels: list[str], states: list[str] | None = None):
             if states and w >= 40:
                 label, color = state_label(states[i])
                 add(win, row, w - 15, label, tone(color))
-        add(win, h - 1, 1, "Up/Down or number | Enter select | Q/Esc back", tone(1))
+        add(win, h - 1, 1, "Up/Down or number | Enter select | Q/Esc back", tone(accent))
         win.refresh()
         c = win.getch()
         if c in (ord("q"), ord("Q"), 27):
@@ -481,33 +522,24 @@ def ui(win):
         curses.curs_set(0)
     except curses.error:
         pass
-    if curses.has_colors():
-        curses.start_color()
-        try:
-            curses.use_default_colors()
-            background = -1
-        except curses.error:
-            background = curses.COLOR_BLACK
-        for pair, foreground in ((1, curses.COLOR_GREEN), (2, curses.COLOR_CYAN),
-                                 (3, curses.COLOR_RED), (4, curses.COLOR_YELLOW)):
-            curses.init_pair(pair, foreground, background)
+    init_palette()
     snap = snapshot()
-    notice = ""
+    notice, notice_color = "", NEUTRAL
     while True:
-        draw_overview(win, snap, notice)
+        draw_overview(win, snap, notice, notice_color)
         win.refresh()
         c = win.getch()
         if c in (ord("q"), ord("Q"), ord("7"), 27):
             return
         if c in (ord("r"), ord("R")):
-            snap, notice = snapshot(), "Status refreshed."
+            snap, notice, notice_color = snapshot(), "Status refreshed.", STATUS
         elif c == ord("1"):
             items = snap["units"] + snap["containers"]
             # Read-only chooser; selecting an item simply returns.
             choose(win, "Service and container status", [name for name, _ in items],
                    [state for _, state in items])
         elif c == ord("2"):
-            n = choose(win, "Bounded, redacted log views", [label for label, _ in LOGS])
+            n = choose(win, "Bounded, redacted log views", [label for label, _ in LOGS], accent=LOG)
             if n is not None:
                 view_log(win, n)
         elif c in (ord("5"), ord("6")):
@@ -517,24 +549,30 @@ def ui(win):
             curses.def_prog_mode()
             curses.endwin()
             try:
-                subprocess.run(args, env=ENV, check=False)
+                result = subprocess.run(args, env=ENV, check=False)
+                # The helper reports its own outcome; never claim it succeeded.
+                if result is not None and result.returncode:
+                    notice, notice_color = "Local operation did not complete; review its message.", LOG
+                else:
+                    notice, notice_color = "", NEUTRAL
                 input("Press Enter to return to the console...")
             except (OSError, EOFError, KeyboardInterrupt):
-                notice = "Requested local console unavailable or cancelled."
+                notice, notice_color = "Requested local console unavailable or cancelled.", LOG
             finally:
                 curses.reset_prog_mode()
                 win.refresh()
             snap = snapshot()
         elif c in (ord("3"), ord("4")):
             n = len(ACTIONS)-1 if c == ord("4") else choose(win, "Service actions",
-                                              [item[0] for item in ACTIONS[:-1]])
+                                              [item[0] for item in ACTIONS[:-1]], accent=ACTION)
             if n is not None:
                 answer = prompt(win, ACTIONS[n][0], ACTIONS[n][2])
                 if answer == ACTIONS[n][2]:
-                    header(win, "Executing requested operation")
+                    header(win, "Executing requested operation", DANGER if ACTIONS[n][2] == "REBOOT" else ACTION)
                     add(win, 4, 2, "Please wait for the local command result.")
                     win.refresh()
                 ok, notice = perform(n, answer)
+                notice_color = SUCCESS if ok else LOG if answer != ACTIONS[n][2] else DANGER
                 if ok:
                     snap = snapshot()
 
