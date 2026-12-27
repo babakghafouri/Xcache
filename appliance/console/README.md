@@ -55,6 +55,7 @@ replaces/execs the normal shell. If the terminal is too small, enlarge it.
 - `5`: open Storage Manager (enrolled-volume growth and independent disk preflight; see below).
 - `6`: change the dashboard password using hidden entry and current-password verification.
 - `7`: return to the existing authenticated Linux SSH shell.
+- `8`: Network settings: inspect the primary interface, current IPv4/prefix, gateway and DNS; preview DHCP/static.
 - `R`: refresh live resource/service state. `Q`: return to the shell.
 
 An accepted systemd restart/reboot request is **queued in systemd**, not a completion
@@ -74,8 +75,7 @@ logs, so keep the console private.
 sudo bash appliance/console/install.sh --uninstall
 ```
 
-Only its managed login files are removed. The shared dashboard password
-helper remains installed because web Maintenance can also use it. Existing shell startup configuration,
+Only its managed login files are removed. The shared dashboard password and network helpers remain installed because web Maintenance can also use them. Existing shell startup configuration,
 SSH service, sudo policy, analytics, cache objects and database stay intact.
 If an existing unmanaged target/profile/configuration file conflicts, the
 installer refuses to overwrite it. No reboot is needed for either workflow.
@@ -258,3 +258,68 @@ This test is not a production migration executor and does not establish
 performance or recovery readiness for the real appliance. The menu remains
 read-only for additional disks until a full appliance-specific implementation
 and planned rehearsal are approved.
+
+
+## Network settings (key 8)
+
+The shared root-only helper `/usr/local/sbin/xcache-network --interactive`
+automatically discovers a unique primary IPv4 default-route Ethernet and reads
+the installed Netplan configuration. It supports a simple single installer-owned
+networkd YAML with one IPv4 address, gateway and one to four DNS IP addresses.
+IPv6 settings are not changed. Advanced routes, multiple candidate files,
+cloud-managed configuration, ambiguous routes, multiple IPv4 addresses,
+mixed static/DHCP settings, and unsupported layouts are refused. No raw YAML
+or credential values are displayed.
+
+Choose **Preview DHCP** or **Preview static IPv4**. A static preview requires
+the CIDR prefix, a different same-subnet gateway, and valid unicast DNS addresses.
+The helper changes only the selected Ethernet block in a candidate and verifies
+the unrelated configuration is unchanged. The actual generated Netplan syntax
+is validated with `netplan generate --root-dir` on a disposable directory; the
+real YAML and runtime network remain untouched. Web Maintenance and SSH use
+this read-only preview. There is deliberately **no remote apply endpoint**.
+The unauthenticated physical kiosk remains read-only and has no network settings.
+
+### Future local trial, explicitly gated
+
+There is a local authenticated tty1–tty6 transaction implementation, but it
+is **disabled by default** pending an actual isolated VM runtime rehearsal.
+The install process never creates the approval marker. Staging the reviewed
+boot recovery service using
+
+```bash
+sudo bash appliance/console/install-network-recovery.sh --install
+```
+
+only enables a recovery unit; it does not change networking or authorize a
+trial. After a successful isolated physical-VM rehearsal and separate approval,
+the gated trial permits a same-address DHCP/static mode change only. It
+requires the exact reservation/exclusion confirmation (the current IP must not
+be issued to another client), current gateway and management reachability,
+same settings preview, a root-only original-file rollback marker and a separate
+timer. Netplan asks for confirmation with a 120-second timeout. Post-verification
+checks the exact address/prefix, gateway, DNS and same management listener; any
+mismatch/cancellation restores the former file and verifies runtime recovery.
+An interrupted trial retains a rollback marker and local boot recovery.
+If recovery fails or there is an unexpected external edit, the marker remains
+and the administrator must use the authenticated physical console.
+
+Do not approve the local apply capability until actual runtime Netplan
+activation, timeout/cancellation, kill/interruption, reboot recovery and local
+management/SSH reconnect have been rehearsed on an isolated VM. The current
+release intentionally exposes preview only. Offline Netplan generation and
+mocked runtime tests do NOT establish this runtime gate.
+
+### Arbitrary IP, gateway or DNS changes
+
+The direct TLS dashboard may be bound to the old interface address, with an
+IP-SAN certificate and an exact allowed web origin. Moving the address without
+reconfiguring those dependencies can strand HTTPS management. Switching to
+DHCP may assign a different address. The current release never applies an
+arbitrary address/gateway/DNS change remotely or locally. A next revision must
+preflight address availability and route/DNS, stage a reviewed new proxy binding,
+certificate and exact origin (without weakening TLS or removing the old verified
+recovery path prematurely), verify new-address TLS/authentication/SSH under a
+local physical-console timeout, and rollback both network and management
+configuration together if any check fails. No proxy/certificate/origin is
+changed by the current network preview.

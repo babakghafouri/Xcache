@@ -26,8 +26,9 @@ jobs:
         run: |
           bash -n appliance/console/install.sh
           bash -n appliance/console/login.sh
+          bash -n appliance/console/install-network-recovery.sh
       - name: Install Apache password utility for exact stdin verification
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends apache2-utils
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends apache2-utils python3-yaml
       - name: Test console and isolated interactive login
         run: python3 -B -m unittest discover -s appliance/console/tests -v
 

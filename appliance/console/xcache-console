@@ -80,7 +80,7 @@ STATES = {
     "starting": ("Starting", 4), "restarting": ("Restarting", 4),
     "paused": ("Paused", 4),
 }
-VERSION = "1.3.1"
+VERSION = "1.4"
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"}
 
 
@@ -373,6 +373,7 @@ MENU_ITEMS = (
     ("5 Storage", STORAGE, "Expand current disk / check another disk"),
     ("6 Dashboard password", NEUTRAL, "Change web sign-in credential"),
     ("7 Return to Linux shell", NEUTRAL, "Continue authenticated SSH session"),
+    ("8 Network settings", STATUS, "Inspect IPv4 / preview DHCP or static"),
 )
 
 
@@ -430,8 +431,9 @@ def draw_overview(win, snap, notice: str, notice_color=NEUTRAL):
         add(win, h - 3, 21, "3 Actions", tone(ACTION))
         add(win, h - 3, 33, "4 Reboot", tone(DANGER))
         add(win, h - 2, 1, "5 Storage", tone(STORAGE))
-        add(win, h - 2, 13, "6 Password", tone(NEUTRAL))
-        add(win, h - 2, 27, "7 Shell", tone(NEUTRAL))
+        add(win, h - 2, 12, "6 Password", tone(NEUTRAL))
+        add(win, h - 2, 24, "7 Shell", tone(NEUTRAL))
+        add(win, h - 2, 33, "8 Network", tone(STATUS))
         add(win, h - 1, 1, "R Refresh | Q/7 Return to shell", curses.A_BOLD)
 
 
@@ -547,10 +549,13 @@ def ui(win):
             n = choose(win, "Bounded, redacted log views", [label for label, _ in LOGS], accent=LOG)
             if n is not None:
                 view_log(win, n)
-        elif c in (ord("5"), ord("6")):
+        elif c in (ord("5"), ord("6"), ord("8")):
             # Restore the normal terminal while running a fixed local helper.
-            args = ("/usr/local/sbin/xcache-storage",) if c == ord("5") else (
-                "/usr/local/sbin/xcache-dashboard-password", "--interactive")
+            args = {
+                ord("5"): ("/usr/local/sbin/xcache-storage",),
+                ord("6"): ("/usr/local/sbin/xcache-dashboard-password", "--interactive"),
+                ord("8"): ("/usr/local/sbin/xcache-network", "--interactive"),
+            }[c]
             curses.def_prog_mode()
             curses.endwin()
             try:

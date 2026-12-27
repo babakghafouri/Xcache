@@ -6,6 +6,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 target=/usr/local/sbin/xcache-console
 storage=/usr/local/sbin/xcache-storage
 password=/usr/local/sbin/xcache-dashboard-password
+network=/usr/local/sbin/xcache-network
 profile=/etc/profile.d/90-xcache-console.sh
 config=/etc/xcache-console/login-users
 action="${1:-}"
@@ -26,16 +27,17 @@ if [[ "$action" == --uninstall ]]; then
     [[ $# == 1 ]] || exit 2
     rm -f -- "$profile" "$target" "$storage" "$config"
     rmdir /etc/xcache-console 2>/dev/null || true
-    echo "XCache Console uninstalled; normal SSH login unchanged. Shared password helper retained for web use."
+    echo "XCache Console uninstalled; normal SSH login unchanged. Shared password and network helpers retained for web use."
     exit 0
 fi
 managed "$password" 'XCache managed dashboard password:' || { echo "Refusing unmanaged password helper path."; exit 1; }
+managed "$network" 'XCache managed network:' || { echo "Refusing unmanaged network helper path."; exit 1; }
 [[ $# -le 2 ]] || exit 2
 operator="${2:-root}"
 [[ "$operator" =~ ^[a-z_][a-z0-9_-]*$ ]] && id "$operator" >/dev/null 2>&1 ||
     { echo "Operator must be an existing local account." >&2; exit 2; }
 # Check the actual interpreter and module before activation.
-python3 -c 'import curses'
+python3 -c 'import curses, yaml'
 test ! -L /etc/xcache-console || { echo "Unsafe config directory."; exit 1; }
 if [[ -d /etc/xcache-console ]]; then
     [[ $(stat -c %u /etc/xcache-console) == 0 ]] || { echo "Unsafe config directory owner."; exit 1; }
@@ -44,6 +46,7 @@ install -d -o root -g root -m 755 /etc/xcache-console
 install -o root -g root -m 755 xcache-console "$target"
 install -o root -g root -m 755 xcache-storage "$storage"
 install -o root -g root -m 755 xcache-dashboard-password "$password"
+install -o root -g root -m 755 xcache-network "$network"
 temp=$(mktemp /etc/xcache-console/.login-users.XXXXXX)
 trap 'rm -f -- "$temp"' EXIT
 { printf '%s\n' '# Managed XCache Console login accounts' root; [[ "$operator" == root ]] || printf '%s\n' "$operator"; } > "$temp"
