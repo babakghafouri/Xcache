@@ -84,11 +84,18 @@ def merge_catalog(default_catalog: dict, xcc_domains, custom_domains, cache_targ
     """Union default, active XCC and customer domains without deleting source records."""
     target = str(ipaddress.IPv4Address(cache_target))
     zones = {canonical_domain(item["name"]): item["mode"].lower() for item in default_catalog["zones"]}
-    records = {canonical_domain(name): [] for name in default_catalog["records"]}
+    # The checked-in source snapshot stores record metadata objects, while unit
+    # callers may use the normalized list-of-name form. Accept both explicitly.
+    raw_records = default_catalog["records"]
+    record_names = [
+        item["name"] if isinstance(item, dict) else item
+        for item in raw_records
+    ]
+    records = {canonical_domain(name): [] for name in record_names}
     sources = defaultdict(set)
     duplicates, conflicts = [], []
 
-    for name in default_catalog["records"]:
+    for name in record_names:
         sources[canonical_domain(name)].add("default")
     for source, values in (("xcc", xcc_domains), ("custom", custom_domains)):
         for value in values:
@@ -98,7 +105,7 @@ def merge_catalog(default_catalog: dict, xcc_domains, custom_domains, cache_targ
             sources[domain].add(source)
 
     # Preserve the special source record without inventing a local-zone.
-    orphan_records = set(default_catalog.get("orphan_records", []))
+    orphan_records = set(default_catalog.get("orphan_records", default_catalog.get("orphan_local_data", [])))
     all_domains = set(zones) | set(records) | set(sources)
     for domain in sorted(all_domains):
         if domain not in orphan_records and domain not in zones:
