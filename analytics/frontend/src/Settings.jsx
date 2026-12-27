@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {get,put} from './api';
 import {date,brandAlertText} from './format';
 import {Table} from './ui';
+import {ApplianceOperations} from './ApplianceOperations';
 
 const fields=[
   ['disk_warning_pct','Disk warning (%)'],['disk_critical_pct','Disk critical (%)'],
@@ -83,6 +84,7 @@ export function Settings(){
           <p className="dash-note">History is retained for 180 days. Only state changes and severity changes are recorded; resolved alerts remain available for review.</p>
         </div>
       </section>
+      <ApplianceOperations/>
     </div>
   </section>;
 }

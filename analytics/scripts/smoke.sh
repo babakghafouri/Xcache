@@ -50,6 +50,10 @@ done
 api 'settings/alerts' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="database" and x["thresholds"]["disk_warning_pct"]==70 and x["resource_sustained_seconds"]==15'
 api 'alerts/history?limit=100' | python -c 'import json,sys; assert isinstance(json.load(sys.stdin)["items"],list)'
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/kpi")" = 401 ]
+# Appliance operations are disabled by default and remain behind Basic Auth.
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/appliance/status")" = 401 ]
+[ "$(curl -s -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" -o /dev/null -w '%{http_code}' "$base/api/appliance/status")" = 503 ]
+
 curl -fsS -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" "$base/" | grep -q 'id="root"'
 api 'kpi?period=15m' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["total_bytes"]==1500 and x["hit_bytes"]==1000 and x["miss_bytes"]==500'
 api 'timeseries?period=15m' | python -c 'import json,sys; assert json.load(sys.stdin)["points"]'
