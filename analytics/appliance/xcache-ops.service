@@ -1,6 +1,6 @@
 [Unit]
 Description=XCache fixed-operation local host agent
-After=docker.service
+After=docker.service systemd-tmpfiles-setup.service
 
 [Service]
 Type=notify
@@ -19,13 +19,14 @@ Restart=on-failure
 RestartSec=2
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/opt/lancache /opt/xcache-analytics/analytics
+ReadWritePaths=/opt/lancache /opt/xcache-analytics/analytics -/mnt/lancache /run/xcache-storage
 ProtectHome=yes
 PrivateTmp=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
-RestrictAddressFamilies=AF_UNIX
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+CapabilityBoundingSet=~CAP_NET_ADMIN CAP_NET_RAW
 LockPersonality=yes
 
 [Install]

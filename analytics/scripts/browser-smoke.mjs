@@ -300,7 +300,7 @@ try {
  });
 
  await page.route(/\/api\/appliance\/status(?:\?|$)/,route=>route.fulfill({json:{
-   available:true,restore_supported:true,write_allowed:opsWriteAllowed,password_supported:true,password_recovery_required:false,units:{'xcache-lancache.service':'active','xcache-analytics.service':'activating','xcache-autotune.service':'unknown'},containers:{lancache:'running','lancache-analytics-collector-1':'running','lancache-analytics-backend-1':'failed','lancache-analytics-frontend-1':'exited','lancache-analytics-clickhouse-1':'missing'},
+   available:true,restore_supported:true,write_allowed:opsWriteAllowed,password_supported:true,password_recovery_required:false,storage_supported:true,network_supported:true,units:{'xcache-lancache.service':'active','xcache-analytics.service':'activating','xcache-autotune.service':'unknown'},containers:{lancache:'running','lancache-analytics-collector-1':'running','lancache-analytics-backend-1':'failed','lancache-analytics-frontend-1':'exited','lancache-analytics-clickhouse-1':'missing'},
    jobs:opsJobs,restart_targets:['lancache','collector','backend','frontend','clickhouse','analytics'],
    backup_ids:opsJobs.some(j=>j.action==='backup')?[fakeBackupId]:[],
  }}));
@@ -347,6 +347,32 @@ try {
   const job={id:'d'.repeat(32),action:'password',target:'dashboard',actor:'admin',state:'succeeded',created_at:Date.now()/1000};
   opsJobs.push(job);return route.fulfill({status:202,json:job});
  });
+ const growConfirm='GROW 12345678-1234-1234-1234-123456789abc',growthNonce='e'.repeat(64),adminPosts=[];
+ const storageFixture={volume:{device:'/dev/sdb',filesystem_bytes:1000000000,device_bytes:2000000000,used_bytes:500000000,available_bytes:500000000,can_grow:true,error:null},
+  disks:[{device:'/dev/sda',size_bytes:1000000000,role:'system',label:'System protected'},{device:'/dev/sdb',size_bytes:2000000000,role:'cache',label:'Cache'}],
+  candidates:[{device:'/dev/sdc',size_bytes:3000000000,used_bytes:500000000,reserve_bytes:200000000}],candidate_error:null,
+  operations:Object.fromEntries(['grow','add','remove','shrink'].map(key=>[key,{supported:key==='grow',available:key==='grow',reason:key==='grow'?'Verified new backing capacity':'Unsupported independent action'}]))};
+ const netRecord={mode:'dhcp',address:'192.0.2.10/24',gateway:'192.0.2.1',dns:['192.0.2.53']};
+ const networkFixture={interface:'ens192',current:netRecord,configured:{mode:'dhcp',address:null,gateway:null,dns:[]},desired:null,supported_apply:false,apply_reason:'Local trial gated',ipv6_preserved:true,web_apply:false};
+ await page.route(/\/api\/appliance\/storage\/status(?:\?|$)/,route=>route.fulfill({json:storageFixture}));
+ await page.route(/\/api\/appliance\/network\/status(?:\?|$)/,route=>route.fulfill({json:networkFixture}));
+ await page.route('**/api/appliance/storage/preview',route=>{
+  assert.equal(route.request().headers()['x-xcache-operation'],'1');assert.deepEqual(route.request().postDataJSON(),{});
+  adminPosts.push('growth-preview');return route.fulfill({json:{action:'grow',nonce:growthNonce,confirmation:growConfirm,device:'/dev/sdb',
+   filesystem_bytes:1000000000,device_bytes:2000000000,added_bytes:1000000000,warning:'XFS growth irreversible; service restart',expires_in:120}});
+ });
+ await page.route('**/api/appliance/storage/execute',route=>{
+  assert.deepEqual(route.request().postDataJSON(),{nonce:growthNonce,confirmation:growConfirm});
+  adminPosts.push('growth-execute');const job={id:'e'.repeat(32),action:'grow',target:'storage',actor:'admin',state:'succeeded',created_at:Date.now()/1000,
+   result:{action:'grow',filesystem_bytes:1999000000,device_bytes:2000000000,verified:true}};opsJobs.push(job);
+  storageFixture.volume={...storageFixture.volume,filesystem_bytes:1999000000,can_grow:false};
+  storageFixture.operations.grow.available=false;
+  return route.fulfill({status:202,json:job});
+ });
+ await page.route('**/api/appliance/network/preview',route=>{
+  const request=route.request().postDataJSON();assert.deepEqual(request,{mode:'static',address:'192.0.2.10/24',gateway:'192.0.2.1',dns:['192.0.2.53']});
+  adminPosts.push('network-preview');return route.fulfill({json:{...networkFixture,desired:request}});
+ });
  const maintenance=page.locator('.appliance-operations');
  const restartCollector=page.getByRole('button',{name:'Restart Collector',exact:true});
  await restartCollector.waitFor();
@@ -359,6 +385,35 @@ try {
  opsWriteAllowed=true;
  await page.getByRole('button',{name:'Refresh status',exact:true}).click();
  await page.locator('button[aria-label="Restart Collector"]:enabled').waitFor();
+ await maintenance.getByRole('heading',{name:'Storage',exact:true}).waitFor();
+ await maintenance.getByRole('heading',{name:'Network',exact:true}).waitFor();
+ const inventory=maintenance.getByRole('list',{name:'Detected disks',exact:true});
+ await inventory.getByText('/dev/sda',{exact:true}).waitFor();
+ await inventory.getByText('System · protected',{exact:true}).waitFor();
+ await maintenance.getByRole('list',{name:'Eligible independent disk candidates'}).getByText('/dev/sdc',{exact:true}).waitFor();
+ const growPreview=maintenance.getByRole('button',{name:'Preview cache growth',exact:true});
+ await growPreview.click();
+ const growButton=maintenance.getByRole('button',{name:'Expand cache filesystem',exact:true});
+ await growButton.waitFor();
+ assert.equal(await growButton.isDisabled(),true);
+ await maintenance.getByLabel('Confirm cache growth',{exact:true}).fill('WRONG');
+ assert.equal(await growButton.isDisabled(),true);
+ await maintenance.getByLabel('Confirm cache growth',{exact:true}).fill(growConfirm);
+ page.once('dialog',dialog=>dialog.dismiss());await growButton.click();
+ assert.deepEqual(adminPosts,['growth-preview']);
+ page.once('dialog',dialog=>dialog.accept());await growButton.click();
+ await maintenance.getByText('Last growth operation: succeeded',{exact:false}).waitFor();
+ assert.deepEqual(adminPosts,['growth-preview','growth-execute']);
+ await maintenance.getByRole('radio',{name:'Static IPv4',exact:true}).check();
+ await maintenance.getByLabel('IPv4 address (CIDR)',{exact:true}).fill('192.0.2.10/24');
+ await maintenance.getByLabel('IPv4 gateway',{exact:true}).fill('192.0.2.1');
+ await maintenance.getByLabel('DNS servers (1–4 addresses)',{exact:true}).fill('192.0.2.53');
+ await maintenance.getByRole('button',{name:'Preview network configuration',exact:true}).click();
+ await maintenance.getByText('Validated preview · no changes made',{exact:true}).waitFor();
+ assert.equal(await maintenance.getByRole('button',{name:'Apply network settings',exact:true}).count(),0);
+ assert.deepEqual(adminPosts,['growth-preview','growth-execute','network-preview']);
+ await shot('maintenance-admin-storage-network');
+
  assert.match(await maintenance.locator('[data-component="lancache"]').getAttribute('class'),/ops-tone-running/);
  assert.match(await maintenance.locator('[data-component="xcache-lancache.service"]').getAttribute('class'),/ops-tone-active/);
  assert.match(await maintenance.locator('[data-component="lancache-analytics-backend-1"]').getAttribute('class'),/ops-tone-danger/);

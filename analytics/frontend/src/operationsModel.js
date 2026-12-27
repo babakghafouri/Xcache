@@ -2,7 +2,7 @@
 export const operationLabels={
  lancache:'XCache',analytics:'XCache Analytics',clickhouse:'ClickHouse',
  collector:'Collector',backend:'Backend',frontend:'Frontend',
- configuration:'Configuration',host:'Server',dashboard:'Dashboard password',
+ configuration:'Configuration',host:'Server',dashboard:'Dashboard password',storage:'Cache storage',
 };
 const hostServices={
  'xcache-autotune.service':{label:'XCache Auto Tuning',description:'Adaptive kernel and network settings'},

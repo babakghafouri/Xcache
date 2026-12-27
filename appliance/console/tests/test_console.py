@@ -217,7 +217,7 @@ class ConsolePTYTests(unittest.TestCase):
                                       dimensions=dimensions)
             self.assertEqual(rc, 0)
             for label in (b"RESOURCE MONITOR", b"SERVICE & CONTAINER STATUS", b"OPERATIONS MENU", b"25%", b"50%",
-                          b"80%", b"Failed", b"Starting", b"Running", b"Active", b"Unknown", b"5 Storage", b"6 Dashboard password", b"7 Return to Linux shell", b"Return to shell"):
+                          b"80%", b"Failed", b"Starting", b"Running", b"Active", b"Unknown", b"5 Storage", b"6 Dashboard password", b"7 Return to Linux shell", b"8 Network settings", b"Return to shell"):
                 self.assertIn(label, data)
             # Real xterm-256color output: distinct category accents, neutral
             # frames and separate healthy state. Labels are present as well.
@@ -233,7 +233,7 @@ class ConsolePTYTests(unittest.TestCase):
                                   b"Return to shell", b"q", dimensions=(26, 100))
         self.assertEqual(rc, 0)
         for label in (b"1 Service & container status", b"2 Read logs", b"3 Service actions",
-                      b"4 Reboot appliance", b"5 Storage", b"6 Dashboard password", b"7 Return to Linux shell"):
+                      b"4 Reboot appliance", b"5 Storage", b"6 Dashboard password", b"7 Return to Linux shell", b"8 Network settings"):
             self.assertIn(label, data)
         rc, data = self.start_pty([sys.executable, "-c", code], env, b"Return to shell", b"q",
                                   dimensions=(12, 46))
@@ -274,6 +274,21 @@ class ConsolePTYTests(unittest.TestCase):
                                   b"6 Dashboard password", b"6", next_keys=(b"PASSWORD_HELPER_OK", b"7"))
         self.assertEqual(rc, 0)
         self.assertIn(b"PASSWORD_HELPER_OK", data)
+        self.assertNotIn(b"BAD_HELPER", data)
+
+    def test_network_key_launches_only_fixed_helper_then_shell(self):
+        env = {**os.environ, "TERM": "xterm-256color"}
+        fixture = (
+            f"import runpy; m=runpy.run_path({str(SCRIPT)!r});"
+            "g=m['ui'].__globals__;"
+            "g['subprocess'].run=lambda argv, **kw: print('NETWORK_HELPER_OK' if argv==('/usr/local/sbin/xcache-network','--interactive') else 'BAD_HELPER',flush=True);"
+            "g['input']=lambda *a: None;"
+            "m['curses'].wrapper(m['ui'])"
+        )
+        rc, data = self.start_pty([sys.executable, "-c", fixture], env,
+                                  b"8 Network settings", b"8", next_keys=(b"NETWORK_HELPER_OK", b"7"))
+        self.assertEqual(rc, 0)
+        self.assertIn(b"NETWORK_HELPER_OK", data)
         self.assertNotIn(b"BAD_HELPER", data)
 
     def test_login_hook_returns_to_shell_and_bypass(self):
