@@ -15,7 +15,7 @@ async function post(path, body) {
   return response.json();
 }
 const labels={
-  lancache:'LanCache',analytics:'Analytics stack',clickhouse:'ClickHouse',
+  lancache:'LANCache',analytics:'Analytics stack',clickhouse:'ClickHouse',
   collector:'Collector',backend:'Backend',frontend:'Frontend',
 };
 
