@@ -297,7 +297,7 @@ try {
  assert.equal(opsPosts.length,0);
  opsWriteAllowed=true;
  await page.getByRole('button',{name:'Refresh status',exact:true}).click();
- await page.waitForFunction(()=>!document.querySelector('[aria-label="Restart Collector"]')?.disabled);
+ await page.locator('button[aria-label="Restart Collector"]:enabled').waitFor();
  assert.match(await maintenance.locator('[data-component="lancache"]').getAttribute('class'),/ops-tone-running/);
  assert.match(await maintenance.locator('[data-component="xcache-lancache.service"]').getAttribute('class'),/ops-tone-active/);
  assert.match(await maintenance.locator('[data-component="lancache-analytics-backend-1"]').getAttribute('class'),/ops-tone-danger/);
