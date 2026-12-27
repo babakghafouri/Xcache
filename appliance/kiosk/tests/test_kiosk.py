@@ -45,7 +45,7 @@ class KioskTests(unittest.TestCase):
         # Call renderer only, not privileged entry check. No real service query.
         fixture = ("import runpy; m=runpy.run_path(" + repr(str(SCRIPT)) + ");"
                    "m['ui'].__globals__['snapshot']=lambda:{"
-                   "'resources':[('Memory','1.0 / 2.0 GiB',50)],"
+                   "'resources':[('Memory','1.0 / 2.0 GiB',50),('XCache objects volume','2.0 / 5.0 GiB',40)],"
                    "'services':[('Cache','Active',2)],'network':'BBR enabled'};"
                    "m['curses'].wrapper(m['ui'])")
         proc = subprocess.Popen([sys.executable, "-c", fixture], stdin=slave, stdout=slave,
@@ -71,12 +71,14 @@ class KioskTests(unittest.TestCase):
             proc.wait(timeout=2)
             self.assertEqual(proc.returncode, 0)
             for label in (b"XCACHE", b"READ-ONLY", b"RESOURCE MONITOR", b"SERVICE STATUS",
-                          b"Linux login", b"username + password"):
+                          b"Linux login", b"username + password", b"XCache objects volume"):
                 self.assertIn(label, data)
             # Neutral frame/header, teal status, blue Linux login; no
             # green branding flood and no privileged menu entries.
             for codepoint in (252, 245, 73, 75):
                 self.assertIn(f"\x1b[38;5;{codepoint}m".encode(), data)
+            self.assertNotIn(b"/mnt/lancache", data)
+            self.assertNotIn(b"LanCache", data)
             self.assertNotIn(b"Restart", data)
             self.assertNotIn(b"password change", data)
         finally:

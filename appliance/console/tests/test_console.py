@@ -58,6 +58,8 @@ class ConsoleUnitTests(unittest.TestCase):
         self.assertEqual(console.clean_line("\x1b[31mERROR\x1b[0m /f?abc123"),
                          "ERROR /f?[redacted]")
         self.assertNotIn("\x1b", console.clean_line("\x1b]0;title\x07line"))
+        self.assertEqual(console.clean_line("LanCache /mnt/lancache/logs/error.log"),
+                         "XCache XCache objects volume/logs/error.log")
         self.assertLessEqual(len(console.clean_line("a" * 10000)), 500)
 
     def test_log_mount_gate_and_bounded_selection(self):
@@ -89,7 +91,7 @@ class ConsoleUnitTests(unittest.TestCase):
 
     def test_storage_and_ram(self):
         self.assertEqual(console.storage_summary(lambda *_: (1, "")),
-                         "Object disk: XFS mount unavailable")
+                         "XCache objects volume: unavailable")
         self.assertIn("50%", console.mem_summary("MemTotal: 1048576 kB\nMemAvailable: 524288 kB"))
         self.assertEqual(console.mem_summary("garbage"), "RAM: unavailable")
 
@@ -202,7 +204,7 @@ class ConsolePTYTests(unittest.TestCase):
                            ("Collector", "unhealthy"), ("API", "starting"), ("Web panel", "unknown")],
             "cpu": "CPU: 12 logical | Load: 3.00 / 2.00 / 1.00",
             "ram": "RAM: 8.0 / 16.0 GiB used (50%) | Swap: 0.0 GiB used",
-            "disk": "Object disk: 8G / 10G used (80%) | 2G free",
+            "disk": "XCache objects volume: 8G / 10G used (80%) | 2G free",
             "network": "TCP congestion: bbr | fq queues: 8",
         }
         code = (
@@ -222,6 +224,9 @@ class ConsolePTYTests(unittest.TestCase):
             for codepoint in (73, 179, 75, 176, 203, 252, 245, 114):
                 self.assertIn(f"\x1b[38;5;{codepoint}m".encode(), data)
             self.assertIn(b"Expand current disk / check another disk", data)
+            self.assertIn(b"XCache objects volume", data)
+            self.assertNotIn(b"/mnt/lancache", data)
+            self.assertNotIn(b"LanCache", data)
 
         # Standard 8-color console fallback preserves every named category.
         rc, data = self.start_pty([sys.executable, "-c", code], {**env, "TERM": "linux"},

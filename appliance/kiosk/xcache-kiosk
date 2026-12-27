@@ -84,7 +84,7 @@ def snapshot():
     congestion = read("/proc/sys/net/ipv4/tcp_congestion_control")
     return {
         "resources": [("CPU load (1m)", cpu, cpu_percent), ("Memory", ram, ram_percent),
-                      ("Object disk", storage, storage_percent)],
+                      ("XCache objects volume", storage, storage_percent)],
         "network": "BBR enabled" if congestion == "bbr" else "BBR not active" if congestion else "Unavailable",
         "services": [(name, *service_state(unit)) for name, unit in SERVICES],
     }
@@ -141,7 +141,7 @@ def draw(win, data):
     add(win, 3, 1, "RESOURCE MONITOR", tone(STATUS))
     for i, (name, value, percent) in enumerate(data["resources"]):
         row = 4+i
-        add(win, row, 2, name.ljust(15) + value)
+        add(win, row, 2, name.ljust(23) + value)
         if percent is not None and w >= 62:
             fill = min(10, max(0, round(percent/10)))
             color = DANGER if percent >= 95 else LOG if percent >= 80 else STATUS
