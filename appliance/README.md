@@ -17,7 +17,7 @@ No credentials, host SSH keys, network or machine identities, storage UUIDs, cus
 3. Clone the release candidate on that new host, inspect the approved commit and review the installer. To install the cache and Analytics together:
 
    ```bash
-   sudo git clone --single-branch --branch feature/xcache-product-next https://github.com/babakghafouri/Xcache.git /opt/xcache-analytics
+   sudo git clone --single-branch --branch feature/xcache-product-next-guided https://github.com/babakghafouri/Xcache.git /opt/xcache-analytics
    cd /opt/xcache-analytics
    git rev-parse HEAD
    # Compare with the approved CI-tested candidate SHA before proceeding.
@@ -81,7 +81,7 @@ This defaults to root only. To also select an existing local operator account, a
 sudo bash appliance/console/install.sh --uninstall
 ```
 
-The graphical console also offers **5 Storage**. The helper can preview and apply expansion of the existing enrolled XFS virtual disk, with exact UUID confirmation and a cache-service interruption. Independent additional disks can only be inspected with a read-only migration preflight: they cannot be assigned, formatted, mounted, pooled or added to cache. See the [Storage Manager documentation](console/README.md#storage-manager-key-5) before any growth. No new disk adoption or destructive LVM executor is installed.
+The graphical console uses a neutral, calm semantic palette and **5 Storage** opens numbered choices: view status, expand the existing cache disk, check an additional disk, and removal/shrink guidance. System storage is protected. The helper only proposes growth when actual standalone XFS geometry confirms new usable space; it requires exact UUID confirmation and a cache-service interruption. Independent additional disks can only be inspected with a read-only suitability preflight: they cannot be assigned, formatted, mounted, pooled or added to cache. See the [Storage Manager documentation](console/README.md#storage-manager-key-5) before any growth. No new disk adoption or destructive LVM executor is installed.
 
 The authenticated SSH console also offers **6 Dashboard password**. It verifies the current dashboard password, hides entry, changes only the private dashboard credential and recreates only the frontend with a verified rollback path. It does not change Linux/SSH passwords. **7 Return to Linux shell** returns to the already authenticated SSH shell.
 
@@ -99,7 +99,7 @@ This makes the next physical tty1 boot enter `/usr/local/sbin/xcache-console --k
 
 ## Experimental Live Map / Insights
 
-The Analytics page shows observed cache response flows, ranked services and hostnames, recorded HIT response bytes and average delivery rate, and host resource/latency screening from actual telemetry. It does not infer ISP-wide savings, physical topology, forecasts or negotiated link capability. Unknown/stale counters remain explicit; it is read-only. See [Analytics documentation](../analytics/README.md#live-map--insights-experimental-read-only-dashboard).
+The Analytics page shows observed cache response flows, ranked services and hostnames, recorded HIT response bytes and average delivery rate, and host resource/latency screening from actual telemetry. The Insights view automatically identifies the primary default-route network interface and the logical block device of the enrolled cache filesystem; ambiguous, missing or tunnel paths remain Unknown. Overview retains manual device selection. It does not infer ISP-wide savings, physical topology, forecasts or negotiated link capability. Unknown/stale counters remain explicit; it is read-only. See [Analytics documentation](../analytics/README.md#live-map--insights-experimental-read-only-dashboard).
 
 ## Adaptive behavior
 
@@ -113,7 +113,7 @@ The Analytics page shows observed cache response flows, ranked services and host
 - BBR active; eight fq leaves; XFS mounted using UUID; official image Nginx 1.28.3; `nginx -t` passed. A real HTTP test returned MISS then HIT; after a controlled base-appliance reboot the services became healthy and the test object remained cached.
 - Analytics, Add Card, ASN Usage, DB-IP fallback and XCache Maintenance source were tested separately; the graphical dashboard was deployed to the isolated pilot via a frontend-only update, preserving other service/container IDs. Unit and browser CI are not by themselves a production approval.
 - On the isolated pilot, the reviewed terminal console automatically opened on a real interactive SSH login, returned to the shell with Q, and left noninteractive SSH commands unchanged. The reviewed Maintenance restore implementation was installed and the real configuration backup/download/limited same-host restore flow was verified. The branch brings these tested source histories together; it is not itself a new clean-VM rehearsal or a new deployed version.
-- The next product candidate additionally integrates the separately CI-validated polished TUI, guarded storage helper, and experimental Live Insights source histories. The merged revision is a code-only candidate; these additional changes have not been deployed or verified on a real pilot by this integration.
+- The guided product candidate starts from the reviewed authenticated release and integrates the separately tested semantic console/kiosk palette, automatic appliance-scope Insights selection, and numbered Storage Manager. A separate disposable-loop CI rehearsal exercises actual XFS expansion, data/metadata copy to LVM/XFS, switch/rollback and LVM extension with fixture disks exclusively; this does not install a live migration executor or authorize formatting additional disks. The merged revision is a code-only candidate; these additional changes have not been deployed or verified on a real pilot by this integration.
 - The consolidated fresh installer still requires an end-to-end clean-VM rehearsal, validation on varied CPU/RAM and enrolled disk sizes, representative throughput/latency/load tests, reliable data backup/restore drills, administrator access review and separately approved production cutover. No host reboot is required just to use the graphical UI.
 
 ## Deferred roadmap (not implemented or approved for rollout)

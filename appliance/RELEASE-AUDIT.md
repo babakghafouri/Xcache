@@ -13,6 +13,8 @@ The complete candidate additionally merges `feature/xcache-terminal-console` at 
 
 The next product candidate retains three further exact source histories through merge commits: polished console `0ac73b2b20dbe1318095dce8b964126d7404bb6d`, guarded Storage Manager `9ca8aa0e52a5bdd00df36b126c46781a2e2d4f65`, and experimental Live Insights `79864a090e7061c798b32f69dbbb31ba84ce8845`. The console conflict was resolved by retaining the polished layout while integrating the fixed Storage key, installer and helper unchanged; an integrated PTY fixture verifies the fixed helper path and return. Live Insights files are taken exactly from the tested head. No default branch merge, live deployment, new-device assignment, formatting or destructive storage migration is performed by this consolidation.
 
+The guided candidate retains the reviewed authenticated source base `6864ee1a9818a53cd119f694c9de499f5779a98e` and three separately tested feature histories: semantic console/kiosk colors and display aliases `3a9a4123312d3bacff533f12632a491b8de72eb8`, automatic appliance-scope network/cache device telemetry `7f92623101ef4035e3251afa5b3e9185c8a7f373`, and guided storage management `952fab026c8a80ab2a698ca7264f1042a0578c2d`. The merge uses disjoint source changes, retains graphical login/password/session contracts, and enables exact-head Analytics CI for this branch. A dedicated storage rehearsal runs on disposable CI loop devices only; the management menu does not provide independent-disk assignment, live migration, formatting or reclaim. No production deployment, credential change, default merge or branch deletion is performed by this consolidation.
+
 ## Code layout and deliberately retained files
 
 | Area | Purpose | Disposition |
