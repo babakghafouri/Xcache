@@ -1,4 +1,4 @@
-import {ApplianceAdmin} from './ApplianceAdmin.jsx';
+import {StoragePanel,NetworkPanel} from './ApplianceAdmin.jsx';
 import React,{useEffect,useRef,useState} from 'react';
 import {get,fetchBackupArchive} from './api';
 import {operationLabels,operationComponents,summarizeOperations,jobStatus} from './operationsModel.js';
@@ -36,8 +36,22 @@ function ComponentGroup({title,items,disabled,onRestart}){
   </div>
  </section>;
 }
+// A single open, keyboard-native disclosure keeps operational controls discoverable
+// without rendering all privileged forms at once. Closed bodies are unmounted.
+function MaintenanceSection({id,title,description,icon,indicator,expanded,onToggle,locked,children}){
+ const headerId='maintenance-'+id+'-toggle',panelId='maintenance-'+id+'-panel';
+ return <section className={'ops-disclosure'+(expanded?' is-open':'')}>
+  <h2 className="ops-disclosure-heading"><button type="button" className="ops-disclosure-toggle" id={headerId} aria-expanded={expanded} aria-controls={panelId} disabled={locked} onClick={onToggle}>
+   <span className="ops-disclosure-icon" aria-hidden="true">{icon}</span>
+   <span className="ops-disclosure-copy"><strong>{title}</strong><small>{description}</small></span>
+   {indicator&&<span className={'ops-disclosure-indicator ops-tone-'+indicator.tone}>{indicator.label}</span>}
+   <span className="ops-disclosure-chevron" aria-hidden="true">⌄</span>
+  </button></h2>
+  <div id={panelId} role="region" aria-labelledby={headerId} className="ops-disclosure-body" hidden={!expanded}>{expanded?children:null}</div>
+ </section>;
+}
 export function ApplianceOperations(){
- const [snapshot,setSnapshot]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [snapshot,setSnapshot]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[openSection,setOpenSection]=useState(null);
  const [busy,setBusy]=useState(false),[rebootText,setRebootText]=useState(''),[refreshKey,setRefreshKey]=useState(0),[checked,setChecked]=useState(null);
  const [downloading,setDownloading]=useState(null),[downloadNotice,setDownloadNotice]=useState(''),[downloadError,setDownloadError]=useState('');
  const downloadInFlight=useRef(false);
@@ -70,6 +84,19 @@ export function ApplianceOperations(){
  const latestBackupJob=snapshot?.jobs?.find(job=>job.id===latestBackup);
  const backupPending=snapshot?.jobs?.some(job=>job.action==='backup'&&['queued','running'].includes(job.state));
  const components=operationComponents(snapshot),summary=summarizeOperations(components),total=summary.reduce((n,row)=>n+row.count,0);
+ const growth=(snapshot?.jobs||[]).filter(job=>job.action==='grow').at(-1);
+ const attention=summary.find(row=>row.tone==='danger')?.count||0;
+ const transitioning=summary.find(row=>row.tone==='transition')?.count||0;
+ const unknown=summary.find(row=>row.tone==='neutral')?.count||0;
+ const lastJob=snapshot?.jobs?.at(-1);
+ const sectionLocked=busy||downloading!==null;
+ function selectSection(id){
+  if(sectionLocked)return;
+  clearPasswords();setRebootText('');setRestoreText('');setRestorePlan(null);setRestoreFile(null);
+  setOpenSection(current=>current===id?null:id);
+ }
+ const disclosure=(id,title,description,icon,indicator)=>({id,title,description,icon,indicator,expanded:openSection===id,onToggle:()=>selectSection(id),locked:sectionLocked});
+ const adminProps={secure:writeAllowed,disabled,refreshKey,post,onBusy:setBusy};
  const passwordPattern=/^[A-Za-z0-9._~!@%+=,:/-]{16,72}$/;
  const passwordValid=passwordPattern.test(currentPassword)&&passwordPattern.test(newPassword)&&newPassword!==currentPassword&&repeatPassword===newPassword;
  function clearPasswords(){setCurrentPassword('');setNewPassword('');setRepeatPassword('')}
@@ -156,20 +183,35 @@ export function ApplianceOperations(){
    <p className="dash-note">Host operations are opt-in and limited to the approved service list. Restart never clears cached files. Configuration backups are not data backups.</p>
    {error&&<p role="status" className="au-note">{error}</p>}
    {!error&&!snapshot&&<p role="status" className="au-empty">Checking host status…</p>}
+   {notice&&<p role="status" className="au-note">{notice}</p>}
    {snapshot?.available&&<>
     {!writeAllowed&&<p role="status" className="au-note">Read-only management access. Open the dashboard using an approved HTTPS origin or the secure local tunnel to restart, reboot, back up, download or restore configuration.</p>}
-    <div className="ops-summary-grid">{summary.map(row=><article key={row.tone} className={'ops-summary-card ops-tone-'+row.tone}>
-     <span><span aria-hidden="true">{row.icon}</span> {row.label}</span><strong>{row.count}</strong>
-    </article>)}</div>
-    {total>0&&<div className="ops-summary-meter" role="img" aria-label={summary.map(r=>r.count+' '+r.label).join(', ')}>
-     {summary.filter(r=>r.count>0).map(row=><span className={'ops-tone-'+row.tone} key={row.tone} style={{width:100*row.count/total+'%'}}/>)}
-    </div>}
-    <p className="dash-note">{checked?'Last checked '+checked.toLocaleTimeString()+' · ':''}Observed host service/container states, not synthetic health scores.</p>
+    <div className="ops-overview-strip" aria-label="Maintenance overview">
+     <div><small>Host agent</small><strong className="ops-tone-running">Connected</strong></div>
+     <div><small>Services / containers</small><strong>{total} observed · {attention} stopped or failed</strong></div>
+     <div><small>Last checked</small><strong>{checked?checked.toLocaleTimeString():'—'}</strong></div>
+    </div>
     {active&&<p role="status" className="au-note">A host operation is in progress. Wait for its result before starting another.</p>}
-    <ComponentGroup title="Host services" items={components.units} disabled={disabled} onRestart={target=>perform('restart',target)}/>
-    <ComponentGroup title="Containers" items={components.containers} disabled={disabled} onRestart={target=>perform('restart',target)}/>
-    <ApplianceAdmin snapshot={snapshot} secure={writeAllowed} disabled={disabled} refreshKey={refreshKey} post={post} onBusy={setBusy} onAccepted={(job,message)=>{setNotice(message);setSnapshot(s=>s?{...s,jobs:[...(s.jobs||[]),job]}:s)}}/>
-    <div className="ops-action-grid">
+    <div className="ops-disclosures">
+     <MaintenanceSection {...disclosure('network','Network Settings','Interface, IPv4, gateway and DNS · validated preview','⇄',{tone:snapshot.network_supported?'active':'neutral',label:snapshot.network_supported?'Preview only':'Unavailable'})}>
+      <NetworkPanel {...adminProps} supported={snapshot.network_supported===true}/>
+     </MaintenanceSection>
+     <MaintenanceSection {...disclosure('storage','Disks & Storage','Cache capacity, protected disks and enrolled-volume growth','▤',{tone:snapshot.storage_supported?'running':'neutral',label:snapshot.storage_supported?'Managed':'Unavailable'})}>
+      <StoragePanel {...adminProps} supported={snapshot.storage_supported===true} job={growth} onAccepted={(job,message)=>{setNotice(message);setSnapshot(s=>s?{...s,jobs:[...(s.jobs||[]),job]}:s)}}/>
+     </MaintenanceSection>
+     <MaintenanceSection {...disclosure('services','Services','Observed host services and container restarts','◉',{tone:attention?'danger':transitioning?'transition':unknown||!total?'neutral':'running',label:attention?attention+' need attention':transitioning?transitioning+' transitioning':unknown?unknown+' unknown':total?total+' observed':'No data'})}>
+      <div className="ops-summary-grid">{summary.map(row=><article key={row.tone} className={'ops-summary-card ops-tone-'+row.tone}>
+       <span><span aria-hidden="true">{row.icon}</span> {row.label}</span><strong>{row.count}</strong>
+      </article>)}</div>
+      {total>0&&<div className="ops-summary-meter" role="img" aria-label={summary.map(r=>r.count+' '+r.label).join(', ')}>
+       {summary.filter(r=>r.count>0).map(row=><span className={'ops-tone-'+row.tone} key={row.tone} style={{width:100*row.count/total+'%'}}/>)}
+      </div>}
+      <p className="dash-note">Observed host service/container states, not synthetic health scores.</p>
+      <ComponentGroup title="Host services" items={components.units} disabled={disabled} onRestart={target=>perform('restart',target)}/>
+      <ComponentGroup title="Containers" items={components.containers} disabled={disabled} onRestart={target=>perform('restart',target)}/>
+     </MaintenanceSection>
+     <MaintenanceSection {...disclosure('backup','Backup & Restore','Configuration archive, download and reviewed recovery','⇩',{tone:backups.length?'running':backupPending?'transition':'neutral',label:backupPending?'Creating…':backups.length?backups.length+' retained':'No backups'})}>
+      <div className="ops-action-grid">
      <section className="ops-action-card"><h3>Configuration backup</h3><p>Create a compact archive of approved local configuration files. Cache objects, logs, database data and credentials are excluded. Creating an archive does not download it automatically.</p>
       <button type="button" disabled={disabled} onClick={()=>perform('backup','configuration')}>{backupPending?'Creating backup…':'Create backup'}</button>
       {latestBackup&&<div className="ops-backup-ready ops-tone-running">
@@ -196,6 +238,10 @@ export function ApplianceOperations(){
       {restoreError&&<p role="alert" className="error">{restoreError}</p>}
       {restoreNotice&&<p role="status" className="au-note">{restoreNotice}</p>}
      </section>}
+      </div>
+     </MaintenanceSection>
+     <MaintenanceSection {...disclosure('system','System','Dashboard password and controlled server reboot','⚙',{tone:snapshot.password_recovery_required?'danger':'neutral',label:snapshot.password_recovery_required?'Recovery required':'Admin actions'})}>
+      <div className="ops-action-grid">
      {(snapshot.password_supported||snapshot.password_recovery_required)&&<section className="ops-action-card"><h3>Change dashboard password</h3>
       <p>Changes the web dashboard only, not Linux, SSH, DNS or the cache. The current password is verified by the appliance; changing it briefly recreates the dashboard frontend. You may need to sign in again.</p>
       {snapshot.password_recovery_required?<p role="alert" className="error">A previous rotation requires local console recovery. Do not retry until resolved.</p>:<form className="ops-password-form" onSubmit={changeDashboardPassword}>
@@ -211,8 +257,9 @@ export function ApplianceOperations(){
       <label className="field" htmlFor="ops-reboot"><span>Type REBOOT to confirm server reboot</span><input id="ops-reboot" value={rebootText} onChange={e=>setRebootText(e.target.value)} autoComplete="off"/></label>
       <button className="ops-danger-button" type="button" disabled={disabled||rebootText!=='REBOOT'} onClick={()=>perform('reboot','host',rebootText)}>Reboot server</button>
      </section>
-    </div>
-    <h3 className="dash-subtitle">Recent operations</h3>
+      </div>
+     </MaintenanceSection>
+     <MaintenanceSection {...disclosure('recent','Recent operations','Operation status and rollback history','◷',{tone:lastJob?jobStatus(lastJob.state).tone:'neutral',label:lastJob?jobStatus(lastJob.state).label:'No activity'})}>
     {!snapshot.jobs?.length&&<p className="dash-note">No operations recorded yet.</p>}
     <div className="ops-job-list" role="list" aria-label="Recent operations">
      {(snapshot.jobs||[]).slice().reverse().map(job=><article role="listitem" className="ops-job" key={job.id}>
@@ -220,8 +267,9 @@ export function ApplianceOperations(){
       <StateChip state={jobStatus(job.state)}/>
      </article>)}
     </div>
+     </MaintenanceSection>
+    </div>
    </>}
-   {notice&&<p role="status" className="au-note">{notice}</p>}
   </div>
  </section></div>
 }

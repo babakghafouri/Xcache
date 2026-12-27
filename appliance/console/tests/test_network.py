@@ -32,6 +32,10 @@ STATIC = {"mode": "static", "address": "192.0.2.10/24", "gateway": "192.0.2.1",
 NEW = {"mode": "static", "address": "192.0.2.20/24", "gateway": "192.0.2.1",
        "dns": ["192.0.2.53"]}
 DHCP_REQUEST = {"mode": "dhcp", "address": None, "gateway": None, "dns": []}
+# Synthetic VMware-installer style binding, not any live machine MAC.
+VM_MAC = "02:00:00:00:00:34"
+VM_BINDING = b"      match: {macaddress: '02:00:00:00:00:34'}\n      set-name: ens34\n"
+VM_DHCP = DHCP.replace(b"      dhcp6: true\n", b"      dhcp6: true\n"+VM_BINDING, 1)
 
 
 class FixtureManager(net.Manager):
@@ -65,6 +69,9 @@ class NetworkTests(unittest.TestCase):
         if argv == (net.IP, "-j", "-4", "addr", "show", "dev", "ens34"):
             address = "192.0.2.20" if self.failure == "wrong-address" and self.manager.marker.exists() and b"dhcp4: false" in self.path.read_bytes().split(b"ens35:")[0] else "192.0.2.10"
             return 0, json.dumps([{"ifname":"ens34","addr_info":[{"family":"inet","scope":"global","local":address,"prefixlen":24}]}])
+        if argv == (net.IP, "-j", "link", "show", "dev", "ens34"):
+            return 0, json.dumps([{"ifname": "ens34", "link_type": "ether",
+                                   "address": "02:00:00:00:00:35" if self.failure == "mac-mismatch" else VM_MAC}])
         if argv == (net.RESOLVE, "dns", "ens34"):
             return 0, "Link 2 (ens34): 192.0.2.53\n"
         if argv[:2] == (net.NETPLAN, "generate"):
@@ -119,6 +126,37 @@ class NetworkTests(unittest.TestCase):
         self.assertNotIn("addresses", chosen)
         self.assertNotIn("routes", chosen)
         self.assertEqual(chosen["nameservers"], {"search":["example.net"]})
+
+    def test_vmware_exact_mac_binding_status_preview_and_preservation(self):
+        self.path.write_bytes(VM_DHCP)
+        status = self.manager.plan()["public"]
+        self.assertEqual(status["interface"], "ens34")
+        self.assertEqual(status["current"]["mode"], "dhcp")
+        self.assertIn((net.IP, "-j", "link", "show", "dev", "ens34"), self.calls)
+        preview = self.manager.plan(STATIC)
+        self.assertIn(VM_BINDING, preview["candidate"])
+        self.assertEqual(self.path.read_bytes(), VM_DHCP)
+        restored_candidate = net.render_yaml(preview["candidate"], "ens34", DHCP_REQUEST)
+        self.assertIn(VM_BINDING, restored_candidate)
+        self.assertEqual(net.simple_interface(net.parse_yaml(restored_candidate), "ens34")["mode"], "dhcp")
+        self.failure = "mac-mismatch"
+        with self.assertRaisesRegex(net.NetworkError, "MAC binding does not match"):
+            self.manager.plan()
+
+    def test_reject_broad_missing_and_mismatched_mac_binding(self):
+        for binding in (
+            b"      match: {macaddress: '02:00:00:00:00:34', driver: vmxnet3}\n      set-name: ens34\n",
+            b"      match: {name: 'ens*'}\n      set-name: ens34\n",
+            b"      match: {macaddress: '02:00:00:00:00:34'}\n      set-name: ens35\n",
+            b"      match: {macaddress: 'ff:ff:ff:ff:ff:ff'}\n      set-name: ens34\n",
+            b"      match: {macaddress: '02:00:*'}\n      set-name: ens34\n",
+            b"      match: {macaddress: '02:00:00:00:00:34'}\n",
+            b"      set-name: ens34\n",
+        ):
+            with self.subTest(binding=binding):
+                self.path.write_bytes(VM_DHCP.replace(VM_BINDING, binding))
+                with self.assertRaises(net.NetworkError):
+                    self.manager.plan(STATIC)
 
     def test_invalid_requests_and_complex_yaml_rejected(self):
         for req in ({"op":"apply"}, {"op":"preview","mode":"dhcp","gateway":"192.0.2.1"},

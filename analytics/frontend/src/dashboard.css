@@ -252,7 +252,6 @@
 .insight-device-name strong{font:600 .92rem var(--font-mono);color:var(--accent-tx);overflow-wrap:anywhere}
 
 /* Administrator sections preserve the green/white MikroDash theme. */
-.ops-admin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:.7rem;margin:1rem 0}
 .ops-admin-panel{display:grid;align-content:start;gap:.65rem;min-width:0;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;padding:.8rem;overflow-wrap:anywhere}
 .ops-admin-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.5rem;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:.6rem}
 .ops-admin-head h3{margin:0;color:var(--accent-tx);font:600 1rem var(--font-ui)}
@@ -282,3 +281,21 @@
 .ops-network-form legend,.ops-network-form fieldset label{font:.72rem var(--font-ui);color:var(--text-muted)}
 .ops-network-form fieldset input{min-height:0;accent-color:var(--accent-tx);vertical-align:middle}
 .ops-network-form .field input,.ops-admin-panel .field input{width:100%;min-width:0}
+
+/* Maintenance: compact single-open disclosures, not a wall of control cards. */
+.ops-overview-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:.45rem;margin:.75rem 0 1rem}
+.ops-overview-strip>div{display:grid;gap:.22rem;padding:.58rem .7rem;border:1px solid var(--border);border-radius:7px;min-width:0;background:var(--bg-card)}
+.ops-overview-strip small{color:var(--text-muted);font-size:.68rem}.ops-overview-strip strong{color:var(--text-main);font-size:.8rem;overflow-wrap:anywhere}.ops-overview-strip strong.ops-tone-running{color:var(--ops-tone)}
+.ops-disclosures{display:grid;gap:.5rem;min-width:0}
+.ops-disclosure{border:1px solid var(--border);border-radius:9px;min-width:0;background:var(--bg-card);overflow:hidden}
+.ops-disclosure.is-open{border-color:color-mix(in srgb,var(--accent-tx) 50%,var(--border));box-shadow:0 2px 8px color-mix(in srgb,var(--accent-tx) 7%,transparent)}
+.ops-disclosure-heading{margin:0;font:inherit}
+.md-shell .ops-disclosure-toggle{display:grid;grid-template-columns:34px minmax(0,1fr) auto 16px;align-items:center;gap:.75rem;text-align:start;padding:.68rem .8rem;width:100%;border:0;border-radius:0;background:transparent;color:var(--text-main);white-space:normal;min-height:61px}
+.md-shell .ops-disclosure-toggle:hover:not(:disabled),.ops-disclosure.is-open .ops-disclosure-toggle{background:color-mix(in srgb,var(--accent-tx) 6%,var(--bg-card))}
+.md-shell .ops-disclosure-toggle:focus-visible{outline:2px solid var(--accent-tx);outline-offset:-3px}
+.ops-disclosure-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;color:var(--accent-tx);background:color-mix(in srgb,var(--accent-tx) 11%,var(--bg-card));font:700 1rem var(--font-ui)}
+.ops-disclosure-copy{display:grid;gap:.2rem;min-width:0;overflow-wrap:anywhere}.ops-disclosure-copy strong{font:600 .94rem var(--font-ui)}.ops-disclosure-copy small{font:.72rem var(--font-ui);color:var(--text-muted)}
+.ops-disclosure-indicator{font:600 .7rem var(--font-ui);color:var(--ops-tone);border:1px solid color-mix(in srgb,var(--ops-tone) 22%,var(--border));background:color-mix(in srgb,var(--ops-tone) 7%,var(--bg-card));border-radius:5px;padding:.2rem .4rem;max-width:100%;overflow-wrap:anywhere}
+.ops-disclosure-chevron{font-size:1.15rem;line-height:1;color:var(--text-muted);transform:rotate(0deg)}.ops-disclosure.is-open .ops-disclosure-chevron{transform:rotate(180deg);color:var(--accent-tx)}
+.ops-disclosure-body{padding:.75rem;border-top:1px solid var(--border);min-width:0}.ops-disclosure-body[hidden]{display:none!important}.ops-disclosure-body .ops-action-grid{margin:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}.ops-disclosure-body .ops-admin-panel{border:0;padding:0}.ops-disclosure-body .ops-summary-grid{margin:0 0 .45rem}.ops-disclosure-body .ops-summary-card{gap:.15rem;padding:.45rem .6rem}.ops-disclosure-body .ops-summary-card strong{font-size:1.1rem}
+@media(max-width:540px){.md-shell .ops-disclosure-toggle{grid-template-columns:32px minmax(0,1fr) 13px;gap:.45rem;padding:.55rem .6rem}.ops-disclosure-indicator{grid-column:2;grid-row:2;justify-self:start}.ops-disclosure-chevron{grid-column:3;grid-row:1/3}.ops-disclosure-body{padding:.55rem}}

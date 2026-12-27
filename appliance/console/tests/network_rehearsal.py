@@ -189,6 +189,25 @@ class NetplanOfflineRehearsal(unittest.TestCase):
         self.assertNotIn(DNS, network)
         self.assertIn("Domains=example.test", network)
 
+    @unittest.skipUnless(HELPER.is_file(), "network helper is not present on standalone rehearsal branch")
+    def test_vmware_installer_mac_binding_preserved_in_real_generator(self):
+        helper = load_helper()
+        binding = b"      match: {macaddress: '02:00:00:00:00:34'}\n      set-name: ens192\n"
+        original = DHCP.encode().replace(b"      dhcp6: false\n", b"      dhcp6: true\n"+binding)
+        self.write(original)
+        self.assertRegex(self.generate(), r"(?m)^DHCP=(?:yes|both)$")
+        candidate = helper.render_yaml(original, INTERFACE,
+                                    {"mode":"static", "address":ADDRESS, "gateway":GATEWAY, "dns":[DNS]})
+        self.assertIn(binding, candidate)
+        self.write(candidate)
+        self.assert_static(self.generate())
+        links = list((self.root / "run/systemd/network").glob("*.link"))
+        self.assertTrue(any("Name=ens192" in p.read_text() and "02:00:00:00:00:34" in p.read_text() for p in links))
+        back = helper.render_yaml(candidate, INTERFACE, {"mode":"dhcp","address":None,"gateway":None,"dns":[]})
+        self.assertIn(binding, back)
+        self.write(back)
+        self.assertRegex(self.generate(), r"(?m)^DHCP=(?:yes|both)$")
+
     def test_invalid_static_rejected_by_real_generator(self):
         self.write(STATIC.replace(ADDRESS, "192.0.2.999/24"))
         result = subprocess.run((NETPLAN, "generate", "--root-dir", str(self.root)),

@@ -92,7 +92,7 @@ For existing enabled deployments, explicitly install the reviewed helper and upd
 ## Administrator Storage and Network
 
 When the shared, reviewed console helpers are installed, Maintenance displays
-administrator Storage and Network panels over an authenticated approved HTTPS
+administrator Storage and Network panels in the compact, single-open Maintenance accordion over an authenticated approved HTTPS
 origin or secure local tunnel. Storage shows measured capacity, system/cache/
 additional roles, and independently eligible new-disk readiness (not assigned
 capacity). The only web mutation is growth of the **existing enrolled XFS
