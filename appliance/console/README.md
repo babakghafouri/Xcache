@@ -99,28 +99,42 @@ Ubuntu VM remains a separate deployment check.
 
 ## Storage Manager (key 5)
 
-This supports the current XCache appliance layout: an explicitly enrolled
-whole-disk XFS filesystem mounted at /mnt/lancache. It is also available
-as `sudo /usr/local/sbin/xcache-storage` in an interactive terminal.
+The Storage menu now distinguishes the two different hypervisor operations:
 
-- Inventory lists block device capacity, detectable filesystem, and mount
-  information; unmounted does **not** mean blank or disposable.
-- For more capacity, enlarge the **existing cache virtual disk** in the
-  hypervisor, ensure the operating system sees the larger device, and enter
-  Storage. The preview verifies the mounted UUID against the enrollment
-  configuration and on-disk metadata, rejects duplicate UUIDs, root or
-  read-only/multiply mounted devices, unsupported layouts, and original-size
-  filesystems. It requires root and the exact typed UUID.
-- It re-verifies the preview, restarts the fixed cache and analytics services
-  (brief cache interruption), and checks filesystem growth and service health.
-  The existing cache profile runs XFS online growth and recalculates the
-  cache limit and index from actual capacity and RAM. It does not erase
-  cache data or promise that all new bytes will fit within RAM policy.
-  Growth cannot be reversed by shrinking XFS. If any step fails or times
-  out, inspect state before retrying; the filesystem may already have grown.
-- Additional independent disks are detected but **not enrolled**, formatted,
-  mounted, or treated as additional space automatically. There is no
-  arbitrary-device execution or web control of disks in this initial stage.
+1. **Storage status**: lists whole disks only, labels the system/EFI disk
+   **PROTECTED**, and identifies the existing XCache objects volume. An
+   additional disk is explicitly marked **NOT assigned**.
+2. **Expand current cache disk** (**supported**): in ESXi Edit Settings,
+   increase the capacity of the existing cache VMDK (not the boot disk or a
+   new virtual disk). After Linux sees the increased device size, select this
+   number. The menu compares the real XFS data geometry (block count and
+   block size), not statvfs usable bytes, with the backing device, so XFS
+   metadata overhead alone cannot trigger a false growth prompt. A typed
+   UUID is requested only when meaningful new backing capacity is detected.
+   The preview verifies the mounted UUID against enrollment and on-disk
+   metadata, rejects duplicate UUIDs, root or read-only/multiply mounted
+   devices and unsupported layouts, and re-verifies identity before acting.
+   Pressing Enter cancels normally. Growth briefly restarts cache and
+   analytics, preserves cached files, and recalculates the cache limit/index
+   from actual capacity and RAM. It cannot be reversed by shrinking XFS.
+   If a command fails or times out, inspect state before retrying.
+3. **Check new disk for adding** (**read-only**): in ESXi Add New Device,
+   add a separate virtual Hard Disk with intended size, then refresh this
+   option. It shows a numbered list of eligible unused candidates only,
+   with exact stable identifier, device size, existing data size and
+   capacity reserve. System/EFI and the current cache disk are never listed
+   as candidates. Other blocked devices are counted but hidden. No manual
+   device path entry is accepted. A candidate is NOT enrolled, formatted or
+   mounted by this release: a separate disk requires the migration below.
+4. **Remove/shrink guidance** (**read-only**): XFS cannot shrink; never
+   detach the current objects disk or remove a disk currently holding
+   cache data. Future removal needs validated evacuation, capacity checks,
+   rollback and specific approval. There is deliberately no removal executor.
+
+The supported current layout is one explicitly enrolled whole-disk XFS
+filesystem. Internal mount paths remain unchanged; operator text shows
+XCache objects volume, including sanitized errors. The menu is also available
+as `sudo /usr/local/sbin/xcache-storage` in an interactive terminal.
 
 ### Independent-disk roadmap
 
@@ -212,3 +226,35 @@ verify frontend health/authentication, and remove that marker only after
 recovery. Never overwrite an unrelated changed environment file automatically.
 The helper will refuse an unrecognized deployment or unsupported old format
 instead of attempting to guess.
+
+### Migration design and isolated rehearsal
+
+For a single expandable cache namespace, the recommended future product
+layout is an LVM logical volume with XFS. For an existing standalone XFS
+appliance, migrate only onto a specifically approved new disk with enough
+capacity for existing objects, logs and metadata plus reserve. Keep the
+original disk intact during the copy, verify hashes and metadata with
+writers stopped, switch persistent UUID mount, test service boot and cache
+HITs, and keep the original as rollback until independent explicit
+authorization to reclaim it. Then add it to the LVM volume group and expand
+the LV and XFS; future blank approved disks can be staged similarly.
+A failed copy, verification, mount, boot or HIT test must restore the
+original UUID/mount and services, never initialize the original drive.
+Linear LVM increases capacity but does not guarantee aggregate disk
+throughput at 10Gbps; measure storage latency, IO queueing and cache HITs
+under realistic concurrent traffic. Separate Nginx cache zones can spread
+traffic but need durable placement and per-zone budgets to avoid avoidable
+HIT loss and full disks.
+
+The dedicated XCache storage rehearsal CI job uses only disposable sparse
+loop-backed images on an ephemeral GitHub Actions runner. It checks actual
+standalone XFS growth with the production geometry parser, verifies
+synthetic contents/hash, permissions, hardlink, symlink and xattr after
+staging a new LVM/XFS volume, simulates rollback by remounting the original
+source read-only, and only then reclaims that exact verified loop image and
+extends the LV/XFS. If loop devices or device mapper are unavailable, CI
+explicitly reports the rehearsal as unavailable; it never tries real disks.
+This test is not a production migration executor and does not establish
+performance or recovery readiness for the real appliance. The menu remains
+read-only for additional disks until a full appliance-specific implementation
+and planned rehearsal are approved.

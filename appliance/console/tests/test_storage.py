@@ -1,6 +1,8 @@
 import importlib.machinery
 import importlib.util
 import json
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -19,9 +21,13 @@ class StorageTests(unittest.TestCase):
                      "ro":False,"rm":False,"maj:min":"8:16"}
         self.root = {"source":"/dev/sda1","fstype":"ext4","maj:min":"8:1","options":"rw"}
         self.mount = {"source":"/dev/sdb","fstype":"xfs","maj:min":"8:16","options":"rw"}
-        self.rows = [self.item]
+        self.system_disk = {"name":"sda","path":"/dev/sda","type":"disk","size":300*s.GIB,
+                            "maj:min":"8:0","mountpoints":[None],
+                            "children":[{"name":"sda1","type":"part","maj:min":"8:1","mountpoints":["/"]}]}
+        self.rows = [self.system_disk,self.item]
         self.calls = []
         self.bytes = 2*s.GIB
+        self.geometry = 2*s.GIB
         self.conf = {"mount":s.MOUNT, "uuid":UUID}
 
     def fake_run(self, argv, timeout=15):
@@ -34,8 +40,11 @@ class StorageTests(unittest.TestCase):
             return UUID
         if argv[0].endswith("blockdev"):
             return str(self.item["size"])
+        if argv[0].endswith("xfs_info"):
+            return f"data     =                       bsize=4096   blocks={self.geometry//4096}, imaxpct=25"
         if argv == s.RESTART:
             self.bytes = 4*s.GIB
+            self.geometry = 4*s.GIB
             return ""
         if argv[1] == "is-active":
             return "active"
@@ -139,12 +148,113 @@ class StorageTests(unittest.TestCase):
             rows=s.migration_previews(source,runner=runner,number=number,identity=identity,
                                        has_holders=lambda dev:False,probe=lambda path:True,
                                        used=lambda:40*s.GIB)
-            self.assertEqual(rows[0]["status"],"blocked")
+            if options == {"mountpoints":["/"]}:
+                self.assertEqual(rows,[])  # system-mounted disk is excluded, never a candidate
+            else:
+                self.assertEqual(rows[0]["status"],"blocked")
             target.clear()
             target.update(original)
 
+    def test_xfs_overhead_does_not_trigger_false_growth(self):
+        # Pilot-like 2 TiB backing: statvfs excludes bookkeeping/free reserves.
+        self.item["size"] = 2048*s.GIB
+        self.geometry = self.item["size"]
+        self.bytes = self.geometry - 2*s.GIB
+        preview = self.preview()
+        self.assertFalse(preview["can_grow"])
+        prompt=[]
+        out=StringIO()
+        with redirect_stdout(out):
+            s.show_expand(preview, ask=lambda label:prompt.append(label))
+        self.assertEqual(prompt,[])
+        self.assertIn("No added capacity detected",out.getvalue())
+        self.assertNotIn(UUID,out.getvalue())
+        self.assertNotIn(s.RESTART,self.calls)
+
+    def test_xfs_geometry_missing_or_bad_refuses_action(self):
+        for output in ("", "data = bsize=4096 blocks=0", "data = bsize=513 blocks=100"):
+            with self.assertRaises(ValueError):
+                s.xfs_data_bytes(lambda args:output)
+
+    def test_system_disk_is_protected_and_excluded_from_candidates(self):
+        out=StringIO()
+        with redirect_stdout(out):
+            s.disk_overview(self.fake_run)
+        value=out.getvalue()
+        self.assertIn("/dev/sda",value)
+        self.assertIn("System disk - PROTECTED",value)
+        self.assertIn("Cache disk - assigned to objects",value)
+        self.assertEqual(s.migration_previews(self.preview(),runner=self.fake_run,used=lambda:0),[])
+        self.assertFalse(any(c[0].endswith("wipefs") for c in self.calls))
+
+    def test_unknown_root_ancestry_blocks_candidate_preview(self):
+        self.rows.remove(self.system_disk)
+        with self.assertRaisesRegex(ValueError,"ancestry"):
+            s.migration_previews(self.preview(),runner=self.fake_run,used=lambda:0)
+
+    def test_menu_selects_only_requested_path_refresh_and_returns(self):
+        choices=iter(["3","r","2","q"])
+        events=[]
+        preview={"filesystem":2*s.GIB}
+        def overview():
+            events.append("inventory")
+        def planner():
+            events.append("plan")
+            return preview
+        with redirect_stdout(StringIO()):
+            self.assertEqual(s.storage_menu(ask=lambda prompt:next(choices),overview=overview,
+                planner=planner,grow=lambda value:events.append(("grow",value)),
+                migration=lambda value:events.append(("migration",value)),euid=0),0)
+        self.assertEqual(events,["inventory","plan",("migration",preview),"inventory","plan",("grow",preview)])
+
+    def test_menu_no_root_no_preview(self):
+        choices=iter(["2","3","q"])
+        with redirect_stdout(StringIO()):
+            self.assertEqual(s.storage_menu(ask=lambda _:next(choices),overview=lambda:None,
+                planner=lambda:self.fail("must not preview"),euid=1000),0)
+
+    def test_normal_cancellation_does_not_claim_failure(self):
+        preview=self.preview()
+        out=StringIO()
+        with redirect_stdout(out):
+            s.show_expand(preview,ask=lambda _: "",apply_fn=lambda *a:self.fail("must not apply"))
+        self.assertIn("Cancelled. Nothing changed.",out.getvalue())
+        self.assertNotIn("not completed/verified",out.getvalue())
+
+    def test_remove_guidance_is_inert_and_cannot_detach(self):
+        events=[]
+        choices=iter(["4","q"])
+        out=StringIO()
+        with redirect_stdout(out):
+            s.storage_menu(ask=lambda prompt:next(choices),overview=lambda:None,
+                           planner=lambda:self.fail("must not plan"),
+                           remove=s.removal_guidance,euid=0)
+        self.assertIn("XFS cannot shrink",out.getvalue())
+        self.assertIn("no disk detach",out.getvalue())
+
+    def test_operator_display_redacts_internal_mount_brand(self):
+        output=s.display("mount query failed: /mnt/lancache and LanCache")
+        self.assertNotIn("/mnt/lancache",output)
+        self.assertNotIn("LanCache",output)
+        self.assertIn("XCache objects volume",output)
+
+    def test_independent_disk_display_never_claims_assigned(self):
+        preview=self.preview()
+        out=StringIO()
+        with redirect_stdout(out):
+            s.show_migration(preview,previews=lambda source:[
+                {"device":"/dev/sdc","status":"preview only","identity":"/dev/disk/by-id/scsi-fixture",
+                 "size":2048*s.GIB,"used":40*s.GIB,"reserve":200*s.GIB},
+                {"device":"/dev/sdx","status":"blocked","reason":"already mounted"}])
+        self.assertIn("1. /dev/sdc",out.getvalue())
+        self.assertIn("NOT assigned",out.getvalue())
+        self.assertNotIn("/dev/sdx",out.getvalue())
+        self.assertIn("does not assign, format or migrate",out.getvalue())
+        self.assertNotIn("System disk",out.getvalue())
+
     def test_no_growth_no_restart(self):
         self.bytes = self.item["size"] - 16*1024**2
+        self.geometry = self.item["size"]
         preview = self.preview()
         self.assertFalse(preview["can_grow"])
         with self.assertRaises(ValueError):
