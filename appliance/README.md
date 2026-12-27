@@ -62,7 +62,7 @@ sudo systemctl restart xcache-analytics.service
 sudo systemctl is-active xcache-ops.service xcache-analytics.service
 ```
 
-For direct private HTTPS access, replace the example origin with the exact administrator browser origin. Non-loopback HTTP is rejected. Open **XCache Maintenance** in the dashboard navigation. Real status cards, named restart controls, configuration backup/download, limited same-host restore and persisted recent operation results are available only when the agent/relay are correctly configured. There is no arbitrary command endpoint, Docker socket in the web container, automatic disk format, factory reset, arbitrary archive extraction or DNS cutover. Reboot requires typing REBOOT and a separate confirmation; test an actual host reboot only in an explicitly scheduled isolated maintenance window. The configuration backup contains no cache objects, raw logs, database data or password files. The limited restore accepts the fingerprint of a selected downloaded ZIP only if its exact trusted local backup is retained; follow the linked procedure for the compatible mount and signed archive checks. It is not portable server-loss recovery.
+For direct private HTTPS access, keep the existing secure primary origin and add the exact administrator HTTPS origin with the root-only configuration procedure in the linked maintenance guide. Optional explicitly listed private-IP HTTP is read-only; prefer HTTPS and do not expose plain HTTP publicly. Open **XCache Maintenance** in the dashboard navigation. Real status cards, named restart controls, configuration backup/download, limited same-host restore and persisted recent operation results are available only when the agent/relay are correctly configured. There is no arbitrary command endpoint, Docker socket in the web container, automatic disk format, factory reset, arbitrary archive extraction or DNS cutover. Reboot requires typing REBOOT and a separate confirmation; test an actual host reboot only in an explicitly scheduled isolated maintenance window. The configuration backup contains no cache objects, raw logs, database data or password files. The limited restore accepts the fingerprint of a selected downloaded ZIP only if its exact trusted local backup is retained; follow the linked procedure for the compatible mount and signed archive checks. It is not portable server-loss recovery.
 
 See [analytics/appliance/README.md](../analytics/appliance/README.md) for the trust boundary, exact Compose override, configuration backup and rollback. The preparation script verifies the original adaptive systemd unit and local `.env`; if preparation fails it restores the prior local configuration without intentionally restarting Analytics.
 
@@ -83,7 +83,19 @@ sudo bash appliance/console/install.sh --uninstall
 
 The graphical console also offers **5 Storage**. The helper can preview and apply expansion of the existing enrolled XFS virtual disk, with exact UUID confirmation and a cache-service interruption. Independent additional disks can only be inspected with a read-only migration preflight: they cannot be assigned, formatted, mounted, pooled or added to cache. See the [Storage Manager documentation](console/README.md#storage-manager-key-5) before any growth. No new disk adoption or destructive LVM executor is installed.
 
+The authenticated SSH console also offers **6 Dashboard password**. It verifies the current dashboard password, hides entry, changes only the private dashboard credential and recreates only the frontend with a verified rollback path. It does not change Linux/SSH passwords. **7 Return to Linux shell** returns to the already authenticated SSH shell.
+
 No reboot is required to install or uninstall this login feature.
+
+### Optional physical VMware/tty1 kiosk
+
+After the reviewed console installer, stage the separate read-only physical console:
+
+```bash
+sudo bash appliance/kiosk/install.sh --install
+```
+
+This makes the next physical tty1 boot enter `/usr/local/sbin/xcache-console --kiosk` as a locked nonroot account. It does not restart getty or reboot. Key 7 exits the read-only screen to ordinary `/bin/login` via agetty/PAM, then logout returns to the kiosk. No root autologin, logs, credential views, mutation, Docker access or privilege escalation are available without Linux authentication. Separate tty/SSH recovery is preserved. The next actual VM boot, PAM authentication and logout/fallback are isolated deployment gates, not proven by code CI. See [kiosk/README.md](kiosk/README.md) for rollback.
 
 ## Experimental Live Map / Insights
 
@@ -111,3 +123,11 @@ The Analytics page shows observed cache response flows, ranked services and host
 - **Portable ISO/OVA:** build only after fresh-install and recovery validation. Strip first-run tuning state, logs, machine IDs, cloud-init data, host/user SSH keys, storage UUIDs, local credentials, licensed database files and customer data; create fresh identities/secrets and enroll storage on first boot. Do not export the working VM with its private data.
 
 See [RELEASE-AUDIT.md](RELEASE-AUDIT.md) for the consolidation scope and what was deliberately preserved.
+
+## Optional private management HTTPS
+
+For administrator access without an SSH tunnel, see
+[Private management HTTPS](management-proxy/README.md). This optional
+installer requires an explicit local private IPv4:8443 bind and a validated
+IP-SAN certificate, leaves the existing dashboard on loopback, and does not
+change any cache, DNS, or external reverse-proxy settings.

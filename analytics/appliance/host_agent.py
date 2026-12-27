@@ -9,6 +9,7 @@ import logging
 import os
 import re
 import secrets
+import signal
 import socket
 import socketserver
 import stat
@@ -32,6 +33,9 @@ COMPOSE = "/opt/lancache/compose.yaml"
 # Only this reviewed template can be restored by the privileged web agent.
 COMPOSE_SHA = "359f0463793d6e2c78007ffaed5458c0dc023d56629c3387c74e7d6401e8f857"
 RESTORE_PATHS = (COMPOSE, STORAGE)
+PASSWORD_HELPER = "/usr/local/sbin/xcache-dashboard-password"
+PASSWORD_ROLLBACK = "/opt/xcache-analytics/analytics/.env.password-rollback"
+PASSWORD_FORMAT = re.compile(r"[A-Za-z0-9._~!@%+=,:/-]{16,72}\Z")
 TERMINAL = {"succeeded", "failed", "interrupted"}
 ACTOR = re.compile(r"[A-Za-z0-9_.-]{1,72}\Z")
 IDENT = re.compile(r"[a-f0-9]{32}\Z")
@@ -97,7 +101,7 @@ def command(argv, timeout=90):
 def scope(action, target):
     if action == "restart" and target in RESTART:
         return
-    if (action, target) in (("backup", "configuration"), ("reboot", "host")):
+    if (action, target) in (("backup", "configuration"), ("reboot", "host"), ("password", "dashboard")):
         return
     raise Rejected(400, "Operation or target not allowed")
 
@@ -121,6 +125,48 @@ def safe_read(path):
         return data
     finally:
         os.close(fd)
+
+
+def password_recovery_pending():
+    return os.path.lexists(PASSWORD_ROLLBACK)
+
+
+def password_helper_ready():
+    try:
+        path = Path(PASSWORD_HELPER)
+        content = safe_read(path)
+        st = path.lstat()
+        return (st.st_nlink == 1 and bool(st.st_mode & stat.S_IXUSR)
+                and b"XCache managed dashboard password:" in content)
+    except OSError:
+        return False
+
+
+def password_command(current, new):
+    # Fixed root-owned helper, only bounded stdin, never argv/env or logs.
+    # Descendant cleanup on timeout leaves the helper's durable recovery marker.
+    if not password_helper_ready() or password_recovery_pending():
+        raise RuntimeError("Password helper unavailable or recovery pending")
+    data = json.dumps({"current_password": current, "new_password": new},
+                      separators=(",", ":")).encode()
+    with subprocess.Popen((PASSWORD_HELPER, "--stdin"), stdin=subprocess.PIPE,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                          cwd="/", start_new_session=True,
+                          env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root",
+                               "LANG": "C", "DOCKER_HOST": "unix:///var/run/docker.sock"}) as proc:
+        try:
+            proc.communicate(input=data, timeout=300)
+        except subprocess.TimeoutExpired:
+            try: os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError: pass
+            try: proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                try: os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError: pass
+                proc.wait()
+            raise RuntimeError("Password helper timed out")
+        if proc.returncode:
+            raise RuntimeError("Password helper failed")
 
 
 def digest(data):
@@ -247,13 +293,16 @@ def validate_archive(raw, job_id, key, paths=BACKUP_PATHS):
 
 class Agent:
     def __init__(self, state_dir, runner=command, boot=boot_id, now=time.time,
-                 delay=time.sleep, backup_paths=BACKUP_PATHS, reader=safe_read, writer=trusted_restore_write):
+                 delay=time.sleep, backup_paths=BACKUP_PATHS, reader=safe_read, writer=trusted_restore_write,
+                 password_runner=password_command, password_ready=password_helper_ready,
+                 password_recovery=password_recovery_pending):
         self.state = Path(state_dir)
         self.state.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.backups = self.state / "backups"
         self.backups.mkdir(mode=0o700, exist_ok=True)
         self.runner, self.boot, self.now, self.delay = runner, boot, now, delay
         self.backup_paths, self.reader, self.writer = backup_paths, reader, writer
+        self.password_runner, self.password_ready, self.password_recovery = password_runner, password_ready, password_recovery
         self.restore_plans = {}
         self.rollbacks = self.state / "restore-rollbacks"
         self.rollbacks.mkdir(mode=0o700, exist_ok=True)
@@ -303,6 +352,8 @@ class Agent:
 
     def challenge(self, actor, action, target):
         scope(action, target)
+        if action == "password" and (not self.password_ready() or self.password_recovery()):
+            raise Rejected(409, "Password helper unavailable or recovery pending")
         with self.lock:
             self.expire()
             if len(self.pending) >= 128:
@@ -313,6 +364,8 @@ class Agent:
 
     def submit(self, actor, action, target, nonce, confirmation):
         scope(action, target)
+        if action == "password":
+            raise Rejected(400, "Use the dedicated password operation")
         if not isinstance(nonce, str) or not re.fullmatch(r"[a-f0-9]{64}", nonce):
             raise Rejected(400, "Invalid confirmation")
         if action == "reboot" and confirmation != "REBOOT":
@@ -337,7 +390,40 @@ class Agent:
             threading.Thread(target=self.worker, args=(job,), daemon=True).start()
             return dict(job)
 
-    def worker(self, job, plan=None):
+    def password_submit(self, actor, nonce, confirmation, current, new):
+        # The same bounded ASCII contract as the console helper; only in
+        # ephemeral request/worker memory, never pending tokens or job state.
+        if (confirmation != "CHANGE" or not isinstance(nonce, str) or not HEX64.fullmatch(nonce)
+                or not isinstance(current, str) or not isinstance(new, str)
+                or not PASSWORD_FORMAT.fullmatch(current) or not PASSWORD_FORMAT.fullmatch(new)
+                or hmac.compare_digest(current, new)):
+            raise Rejected(400, "Invalid password request")
+        with self.lock:
+            self.expire()
+            key = digest(nonce.encode())
+            item = self.pending.get(key)
+            if item is None or item[1:] != (actor, "password", "dashboard"):
+                raise Rejected(409, "Expired, used or mismatched confirmation")
+            if not self.password_ready() or self.password_recovery():
+                raise Rejected(409, "Password helper unavailable or recovery pending")
+            if any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409, "Another host operation is active")
+            # Limit authenticated current-password guessing even if a session is stolen.
+            if sum(j["actor"] == actor and j["action"] == "password" and self.now()-j["created_at"] < 300
+                   for j in self.jobs) >= 3:
+                raise Rejected(429, "Password change attempt limit reached")
+            del self.pending[key]
+            job = {"id": secrets.token_hex(16), "actor": actor, "action": "password",
+                   "target": "dashboard", "state": "queued", "created_at": self.now(),
+                   "boot_id": self.boot()}
+            self.jobs.append(job)
+            self.jobs = self.jobs[-30:]
+            self.persist()
+            LOG.info("accepted password operation id=%s actor=%s", job["id"], actor)
+            threading.Thread(target=self.worker, args=(job, None, (current, new)), daemon=True).start()
+            return dict(job)
+
+    def worker(self, job, plan=None, password=None):
         self.delay(2)  # Return to the browser before potentially restarting it.
         with self.lock:
             job["state"] = "reboot_requested" if job["action"] == "reboot" else "running"
@@ -347,6 +433,8 @@ class Agent:
                 self.backup(job["id"])
             elif job["action"] == "restore":
                 self.restore_apply(job, plan)
+            elif job["action"] == "password":
+                self.password_runner(*password)
             elif job["action"] == "reboot":
                 result = self.runner(("/usr/bin/systemctl", "--no-block", "reboot"), timeout=15)
                 if result.returncode:
@@ -595,7 +683,8 @@ class Agent:
                     containers[name] = state if state in ("running", "exited", "created", "paused", "restarting", "dead", "removing") else "unknown"
         except Exception:
             containers = {name: "unknown" for name in CONTAINERS}
-        return {"available": True, "restore_supported": True, "units": units, "containers": containers, "jobs": jobs,
+        return {"available": True, "restore_supported": True,
+                "password_supported": self.password_ready(), "password_recovery_required": self.password_recovery(), "units": units, "containers": containers, "jobs": jobs,
                 "restart_targets": list(RESTART), "backup_ids": [
                     j["id"] for j in jobs if j["action"] == "backup" and j["state"] == "succeeded" and
                     (self.backups / (j["id"] + ".zip")).is_file()]}
@@ -611,7 +700,9 @@ class Agent:
                  "submit": {"op", "actor", "action", "target", "nonce", "confirmation"},
                  "download": {"op", "actor", "id"},
                  "restore_preview": {"op", "actor", "sha256", "size"},
-                 "restore_execute": {"op", "actor", "nonce", "confirmation"}}
+                 "restore_execute": {"op", "actor", "nonce", "confirmation"},
+                 "password_challenge": {"op", "actor"},
+                 "password_execute": {"op", "actor", "nonce", "confirmation", "current_password", "new_password"}}
         if not isinstance(op, str) or op not in valid or set(data) != valid[op]:
             raise Rejected(400, "Invalid operation")
         if op == "status":
@@ -622,6 +713,11 @@ class Agent:
             return self.restore_preview(actor, data["sha256"], data["size"])
         if op == "restore_execute":
             return self.restore_submit(actor, data["nonce"], data["confirmation"])
+        if op == "password_challenge":
+            return self.challenge(actor, "password", "dashboard")
+        if op == "password_execute":
+            return self.password_submit(actor, data["nonce"], data["confirmation"],
+                                        data["current_password"], data["new_password"])
         action, target = data["action"], data["target"]
         if not isinstance(action, str) or not isinstance(target, str):
             raise Rejected(400, "Invalid action or target")

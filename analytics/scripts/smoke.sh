@@ -23,11 +23,25 @@ wait_count(){ for _ in $(seq 1 60); do if api 'kpi?period=15m' 2>/dev/null | pyt
 append HIT 1000; append MISS 500
 compose up -d --build --wait --wait-timeout 240
 wait_count 2
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/")" = 302 ]
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/login")" = 200 ]
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/login.css")" = 200 ]
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/login.js")" = 200 ]
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/_xcache_auth")" = 404 ]
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/index.html" -H 'X-XCache-Operator: admin')" = 302 ]
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/kpi" -H 'X-XCache-Operator: admin' -H 'X-XCache-Relay: forged')" = 401 ]
+! curl -s -D - -o /dev/null "$base/api/kpi" | grep -qi '^www-authenticate:'
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H 'Origin: https://untrusted.invalid' -d '{}' "$base/auth/login")" = 403 ]
 compose exec -T collector python - < scripts/replay_status.py | grep -q "History replay: not_initialized"
 api 'collector' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["available"] and x["state_db_available"] and x["queue_rows"] >= 0 and x["status"] in ("healthy","warning")'
 api 'alerts' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["status"] in ("ok","warning","critical") and x["active_count"] == len(x["alerts"]) and x["critical_count"]+x["warning_count"]==x["active_count"]; assert x["thresholds"]["cpu_warning_pct"]==70 and x["thresholds"]["cpu_critical_pct"]==90 and x["resource_sustained_seconds"]==13'
 api 'settings/alerts' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="environment" and x["thresholds"]["cpu_warning_pct"]==70'
-curl -fsS --max-time 30 -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" -H 'Content-Type: application/json' -X PUT --data '{"thresholds":{"disk_warning_pct":70,"disk_critical_pct":90},"resource_sustained_seconds":15}' "$base/api/settings/alerts" | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="database" and x["thresholds"]["disk_warning_pct"]==70 and x["resource_sustained_seconds"]==15'
+# Even valid dashboard authentication cannot authorize a remote plain-HTTP
+# settings mutation or a mismatched Origin/Host.
+[ "$(curl -s -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" -o /dev/null -w '%{http_code}' -H 'Host: 192.168.50.10:8088' -H 'Origin: http://192.168.50.10:8088' -H 'Content-Type: application/json' -H 'X-XCache-Operation: 1' -X PUT --data '{}' "$base/api/settings/alerts")" = 403 ]
+[ "$(curl -s -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" -o /dev/null -w '%{http_code}' -H 'Origin: https://unlisted.example' -H 'Content-Type: application/json' -H 'X-XCache-Operation: 1' -X PUT --data '{}' "$base/api/settings/alerts")" = 401 ]
+
+curl -fsS --max-time 30 -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" -H 'Content-Type: application/json' -H "Origin: $base" -H 'X-XCache-Operation: 1' -X PUT --data '{"thresholds":{"disk_warning_pct":70,"disk_critical_pct":90},"resource_sustained_seconds":15}' "$base/api/settings/alerts" | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="database" and x["thresholds"]["disk_warning_pct"]==70 and x["resource_sustained_seconds"]==15'
 compose restart backend
 settings_ready=false
 for _ in $(seq 1 60); do
@@ -50,7 +64,7 @@ done
 api 'settings/alerts' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="database" and x["thresholds"]["disk_warning_pct"]==70 and x["resource_sustained_seconds"]==15'
 api 'alerts/history?limit=100' | python -c 'import json,sys; assert isinstance(json.load(sys.stdin)["items"],list)'
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/kpi")" = 401 ]
-# Appliance operations are disabled by default and remain behind Basic Auth.
+# Appliance operations are disabled by default and remain behind authenticated gateway.
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/appliance/status")" = 401 ]
 [ "$(curl -s -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" -o /dev/null -w '%{http_code}' "$base/api/appliance/status")" = 503 ]
 

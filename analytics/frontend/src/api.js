@@ -17,7 +17,7 @@ export function telemetryURL(params = {}) {
 export async function put(path, body) {
     const r = await fetch('/api/' + path, {
         method: 'PUT',
-        headers: {'Content-Type': 'application/json'},
+        headers: {'Content-Type': 'application/json', 'X-XCache-Operation': '1'},
         body: JSON.stringify(body),
         cache: 'no-store',
         credentials: 'same-origin',

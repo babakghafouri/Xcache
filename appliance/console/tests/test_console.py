@@ -9,6 +9,8 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "xcache-console"
@@ -106,6 +108,30 @@ class ConsoleUnitTests(unittest.TestCase):
         self.assertEqual(console.run((sys.executable, "-c",
                                       "import time;time.sleep(5)"), timeout=.05), (125, ""))
 
+    def test_kiosk_dispatch_is_fixed_nonroot_tty1_only(self):
+        with patch.object(console.sys, "argv", ["xcache-console", "--kiosk"]), \
+                patch.object(console.os, "geteuid", return_value=0), \
+                patch.object(console.os, "execv") as launch:
+            self.assertEqual(console.main(), 2)
+            launch.assert_not_called()
+        with patch.object(console.sys, "argv", ["xcache-console", "--kiosk"]), \
+                patch.object(console.os, "geteuid", return_value=12345), \
+                patch.object(console.pwd, "getpwnam", return_value=SimpleNamespace(pw_uid=12345)), \
+                patch.object(console.sys, "stdin", SimpleNamespace(fileno=lambda: 0)), \
+                patch.object(console.os, "ttyname", return_value="/dev/pts/2"), \
+                patch.object(console.os, "execv") as launch:
+            self.assertEqual(console.main(), 2)
+            launch.assert_not_called()
+        with patch.object(console.sys, "argv", ["xcache-console", "--kiosk"]), \
+                patch.object(console.os, "geteuid", return_value=12345), \
+                patch.object(console.pwd, "getpwnam", return_value=SimpleNamespace(pw_uid=12345)), \
+                patch.object(console.sys, "stdin", SimpleNamespace(fileno=lambda: 0)), \
+                patch.object(console.os, "ttyname", return_value="/dev/tty1"), \
+                patch.object(console.os, "execv") as launch:
+            self.assertEqual(console.main(), 2)
+            launch.assert_called_once_with("/usr/local/lib/xcache-kiosk/xcache-kiosk",
+                                           ("/usr/local/lib/xcache-kiosk/xcache-kiosk",))
+
     def test_noninteractive_console_and_login(self):
         result = subprocess.run([sys.executable, str(SCRIPT)], input="", text=True,
                                 capture_output=True, env={**os.environ, "TERM": "xterm"})
@@ -184,12 +210,12 @@ class ConsolePTYTests(unittest.TestCase):
             f"m['ui'].__globals__['snapshot']=lambda:{fixture!r};"
             "m['curses'].wrapper(m['ui'])"
         )
-        for dimensions in ((26, 100), (24, 80)):
+        for dimensions in ((40, 100), (38, 80)):
             rc, data = self.start_pty([sys.executable, "-c", code], env, b"Return to shell", b"q",
                                       dimensions=dimensions)
             self.assertEqual(rc, 0)
-            for label in (b"RESOURCE MONITOR", b"SYSTEM SERVICES", b"CONTAINERS", b"25%", b"50%",
-                          b"80%", b"Failed", b"Starting", b"Running", b"Active", b"Unknown", b"5 Storage", b"Return to shell"):
+            for label in (b"RESOURCE MONITOR", b"SERVICE & CONTAINER STATUS", b"OPERATIONS MENU", b"25%", b"50%",
+                          b"80%", b"Failed", b"Starting", b"Running", b"Active", b"Unknown", b"5 Storage", b"6 Dashboard password", b"7 Return to Linux shell", b"Return to shell"):
                 self.assertIn(label, data)
             self.assertIn(b"[", data)  # curses color/position escape codes
 
@@ -199,7 +225,7 @@ class ConsolePTYTests(unittest.TestCase):
         self.assertIn(b"Ready 4/9", data)
         self.assertIn(b"CPU:", data)
         self.assertNotIn(b"RESOURCE MONITOR", data)
-        rc, data = self.start_pty([sys.executable, "-c", code], env, b"Q exit", b"q",
+        rc, data = self.start_pty([sys.executable, "-c", code], env, b"Q/7 exit", b"q",
                                   dimensions=(8, 32))
         self.assertEqual(rc, 0)
         self.assertIn(b"Resize", data)
@@ -217,6 +243,21 @@ class ConsolePTYTests(unittest.TestCase):
                                   b"5 Storage", b"5", next_keys=(b"STORAGE_HELPER_OK", b"q"))
         self.assertEqual(rc, 0)
         self.assertIn(b"STORAGE_HELPER_OK", data)
+        self.assertNotIn(b"BAD_HELPER", data)
+
+    def test_password_key_launches_only_fixed_helper_then_shell(self):
+        env = {**os.environ, "TERM": "xterm-256color"}
+        fixture = (
+            f"import runpy; m=runpy.run_path({str(SCRIPT)!r});"
+            "g=m['ui'].__globals__;"
+            "g['subprocess'].run=lambda argv, **kw: print('PASSWORD_HELPER_OK' if argv==('/usr/local/sbin/xcache-dashboard-password','--interactive') else 'BAD_HELPER',flush=True);"
+            "g['input']=lambda *a: None;"
+            "m['curses'].wrapper(m['ui'])"
+        )
+        rc, data = self.start_pty([sys.executable, "-c", fixture], env,
+                                  b"6 Dashboard password", b"6", next_keys=(b"PASSWORD_HELPER_OK", b"7"))
+        self.assertEqual(rc, 0)
+        self.assertIn(b"PASSWORD_HELPER_OK", data)
         self.assertNotIn(b"BAD_HELPER", data)
 
     def test_login_hook_returns_to_shell_and_bypass(self):
