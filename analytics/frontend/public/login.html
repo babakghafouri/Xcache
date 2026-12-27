@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#e9f4ed">
+  <title>XCache | Secure sign in</title>
+  <link rel="stylesheet" href="/login.css">
+  <script src="/login.js" defer></script>
+</head>
+<body>
+  <main class="login-layout">
+    <section class="visual-panel" aria-label="XCache network operations">
+      <div class="visual-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="35" height="35" viewBox="0 0 40 40" fill="none"><path d="M7 10L20 3l13 7v7l-13 7-13-7v-7Z" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M7 23l13 7 13-7M7 30l13 7 13-7M20 24v-7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <span>XCache<span class="brand-accent">.</span></span>
+      </div>
+      <div class="graphic" aria-hidden="true">
+        <div class="halo halo-outer"></div><div class="halo halo-inner"></div>
+        <svg class="network-art" viewBox="0 0 420 340" fill="none">
+          <defs>
+            <linearGradient id="line" x1="0" x2="1"><stop stop-color="#98b9aa"/><stop offset="1" stop-color="#59de93"/></linearGradient>
+          </defs>
+          <g class="connections" stroke="url(#line)" stroke-width="1.5" stroke-dasharray="5 6" opacity=".8">
+            <path d="M210 166L90 85M210 166L336 85M210 166L74 245M210 166L345 250M210 166L215 31M210 166L210 310"/>
+          </g>
+          <g class="satellite" transform="translate(90 85)"><circle r="24" fill="#204b3c" stroke="#7ab69a"/><path d="M-10 -2h20m-20 7h20M-7-10h14" stroke="#bce8cb" stroke-width="2" stroke-linecap="round"/></g>
+          <g class="satellite" transform="translate(336 85)"><circle r="25" fill="#204b3c" stroke="#7ab69a"/><circle r="11" stroke="#bce8cb" stroke-width="2"/><path d="M-11 0h22M0-11c-8 8-8 14 0 22m0-22c8 8 8 14 0 22" stroke="#bce8cb" stroke-width="1.2"/></g>
+          <g class="satellite" transform="translate(74 245)"><circle r="25" fill="#204b3c" stroke="#7ab69a"/><rect x="-11" y="-9" width="22" height="15" rx="3" stroke="#bce8cb" stroke-width="2"/><path d="M-7 11h14" stroke="#bce8cb" stroke-width="2" stroke-linecap="round"/></g>
+          <g class="satellite" transform="translate(345 250)"><circle r="25" fill="#204b3c" stroke="#7ab69a"/><path d="M-10 5 0-5 5 0 12-9M5-9h7v7" stroke="#bce8cb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
+          <circle cx="215" cy="31" r="6" fill="#83ecae"/><circle cx="210" cy="310" r="6" fill="#83ecae"/>
+          <circle class="hub-glow" cx="210" cy="166" r="72" stroke="#66e5a0" stroke-width="2" opacity=".3"/>
+          <rect x="163" y="119" width="94" height="94" rx="24" fill="#e1fae9" stroke="#89efb0" stroke-width="2"/>
+          <path d="M185 151l25-13 25 13v13l-25 13-25-13v-13Z" stroke="#167549" stroke-width="3" stroke-linejoin="round"/>
+          <path d="M185 177l25 13 25-13M185 189l25 13 25-13M210 177v-13" stroke="#167549" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          <g fill="#a2ffd0"><circle class="packet packet-a" cx="140" cy="119" r="4"/><circle class="packet packet-b" cx="282" cy="120" r="4"/><circle class="packet packet-c" cx="133" cy="211" r="4"/><circle class="packet packet-d" cx="290" cy="215" r="4"/></g>
+        </svg>
+        <div class="graphic-tag"><i></i> Network operations</div>
+      </div>
+      <div class="visual-copy">
+        <p class="eyebrow">XCACHE CONTROL CENTER</p>
+        <h2>Every byte.<br><span>Better delivered.</span></h2>
+        <p>Traffic intelligence, cache performance and appliance management, in one place.</p>
+      </div>
+      <div class="visual-footer">Designed for the edge <span aria-hidden="true">·</span> Built for your network</div>
+    </section>
+    <section class="form-panel">
+      <div class="mobile-brand"><span class="mobile-symbol" aria-hidden="true">◇</span> XCache<span>.</span></div>
+      <div class="form-inner">
+        <p class="form-kicker"><span class="lock-dot" aria-hidden="true">◈</span> ADMINISTRATOR ACCESS</p>
+        <h1>Welcome back</h1>
+        <p class="subheading">Sign in to your XCache dashboard.</p>
+        <form id="loginForm" autocomplete="on">
+          <label for="username">Username</label>
+          <div class="field"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 19v-2a7 7 0 0 1 14 0v2"/></svg><input id="username" name="username" autocomplete="username" placeholder="Enter your username" maxlength="128" required spellcheck="false" autocapitalize="none"></div>
+          <label for="password">Password</label>
+          <div class="field"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3"/></svg><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" maxlength="128" required><button type="button" class="reveal" id="reveal" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+          <p id="loginError" class="login-error" role="alert" hidden></p>
+          <button type="submit" class="submit-button" id="submitBtn"><span id="buttonText">Sign in</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </form>
+        <p class="session-note"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 4 6v5c0 5 3 8 8 10 5-2 8-5 8-10V6l-8-3Z"/><path d="m8 12 3 3 5-6"/></svg> Protected session · Authorized access only</p>
+      </div>
+      <footer class="form-footer"><span>XCache</span> <span>Network management platform</span></footer>
+    </section>
+  </main>
+  <noscript>JavaScript is required to sign in securely.</noscript>
+</body>
+</html>

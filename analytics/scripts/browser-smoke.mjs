@@ -7,7 +7,7 @@ const browser=await chromium.launch({headless:true});
 const base='http://127.0.0.1:'+process.env.DASHBOARD_PORT;
 const dir=process.env.XCACHE_SCREENSHOT_DIR;
 try {
- const ctx=await browser.newContext({viewport:{width:2048,height:900},acceptDownloads:true,httpCredentials:{username:process.env.DASHBOARD_USER,password:process.env.DASHBOARD_PASSWORD}});
+ const ctx=await browser.newContext({viewport:{width:2048,height:900},acceptDownloads:true});
  const page=await ctx.newPage(),errors=[];
  await page.addInitScript(()=>{
   let count=0;const native=window.requestAnimationFrame.bind(window);
@@ -31,7 +31,26 @@ try {
  await page.route(/\/api\/alerts(?:\?|$)/,route=>route.fulfill({json:{generated_at:'2026-12-13T04:00:00Z',status:'warning',active_count:1,critical_count:0,warning_count:1,thresholds:{disk_warning_pct:85,disk_critical_pct:95,queue_warning_pct:80,queue_critical_pct:95,cpu_warning_pct:85,cpu_critical_pct:95,ram_warning_pct:85,ram_critical_pct:95,swap_warning_pct:85,swap_critical_pct:95},resource_sustained_seconds:13,alerts:[{id:'cpu_utilization',severity:'warning',title:'Host CPU utilization is high',message:'Host CPU utilization is 87.0% and remained at or above 85% for at least 13s.',metric:'percent',value:87,threshold:85,observed_for_seconds:14,required_seconds:13}]}}));
  await page.route(/\/api\/alerts\/history(?:\?|$)/,route=>route.fulfill({json:{items:[{observed_at:'2026-12-13T04:00:00Z',alert_id:'cache_disk_usage',transition:'opened',severity:'warning',title:'LANCache filesystem is running low on free space',message:'LANCache filesystem usage is 90.0% (warning 85%, critical 95%).'}]}}));
  await page.goto(base);
+ await page.getByRole('heading',{name:'Welcome back',exact:true}).waitFor();
+ assert.equal(new URL(page.url()).pathname,'/login');
+ await shot('login-desktop');
+ await page.setViewportSize({width:390,height:844});await fits();await shot('login-mobile');
+ await page.setViewportSize({width:2048,height:900});
+ await page.getByLabel('Username',{exact:true}).fill(process.env.DASHBOARD_USER);
+ await page.getByLabel('Password',{exact:true}).fill('not-the-password');
+ await page.getByRole('button',{name:'Show password'}).click();
+ assert.equal(await page.getByLabel('Password',{exact:true}).getAttribute('type'),'text');
+ await page.getByRole('button',{name:'Hide password'}).click();
+ await page.getByRole('button',{name:'Sign in',exact:true}).click();
+ await page.getByRole('alert').waitFor();
+ assert.equal(await page.getByRole('alert').textContent(),'Incorrect username or password.');
+ await page.getByLabel('Password',{exact:true}).fill(process.env.DASHBOARD_PASSWORD);
+ await page.getByRole('button',{name:'Sign in',exact:true}).click();
  await page.locator('.dash-network canvas').waitFor();
+ const session=(await ctx.cookies()).find(c=>c.name==='xcache_session');
+ assert.ok(session?.httpOnly&&session.sameSite==='Strict','valid login must set a private strict session cookie');
+ assert.equal(new URL(page.url()).pathname,'/');
+
  await page.getByRole('heading',{name:'Collector pipeline',exact:true}).waitFor();
  await page.getByText('LAST REQUEST IN SELECTED RANGE',{exact:true}).waitFor();
  assert.notEqual(await page.locator('.xcc-summary-last strong').textContent(),'No recorded requests');
@@ -446,6 +465,10 @@ try {
  assert.deepEqual(fallbackErrors,[]);
  await fallbackPage.close();
 
+ await page.getByRole('button',{name:'Sign out',exact:true}).click();
+ await page.getByRole('heading',{name:'Welcome back',exact:true}).waitFor();
+ assert.equal((await ctx.request.get(base+'/api/kpi')).status(),401);
+ assert.equal((await ctx.cookies()).some(c=>c.name==='xcache_session'),false);
  assert.deepEqual(errors,[]);
  console.log('PASS: Chromium dashboard, Apps Usage, 30-day PDF-ready report, clients, geography, live WebSocket, REST telemetry fallback, search, categories, sessions, theme, mobile and navigation.');
 }finally{await browser.close()}

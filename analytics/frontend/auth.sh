@@ -16,3 +16,14 @@ if [ -n "$relay" ]; then
 fi
 printf 'proxy_set_header X-XCache-Relay "%s";\n' "$relay" > /etc/nginx/xcache-ops-relay.conf
 chmod 600 /etc/nginx/xcache-ops-relay.conf
+
+# Bind session auth only to container loopback. Run without root or inherited secrets.
+su-exec nginx:nginx env -i PATH=/usr/bin:/bin python3 -I -B /opt/xcache/session_auth.py &
+auth_pid=$!
+for _ in $(seq 1 30); do
+    kill -0 "$auth_pid" 2>/dev/null || { echo "Dashboard session service exited" >&2; exit 1; }
+    if wget -q -O /dev/null http://127.0.0.1:8090/health; then exit 0; fi
+    sleep 1
+done
+echo "Dashboard session service not ready" >&2
+exit 1
