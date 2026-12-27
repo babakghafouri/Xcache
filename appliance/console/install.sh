@@ -5,6 +5,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 [[ $(id -u) == 0 ]] || { echo "Run as root." >&2; exit 1; }
 target=/usr/local/sbin/xcache-console
 storage=/usr/local/sbin/xcache-storage
+password=/usr/local/sbin/xcache-dashboard-password
 profile=/etc/profile.d/90-xcache-console.sh
 config=/etc/xcache-console/login-users
 action="${1:-}"
@@ -25,9 +26,10 @@ if [[ "$action" == --uninstall ]]; then
     [[ $# == 1 ]] || exit 2
     rm -f -- "$profile" "$target" "$storage" "$config"
     rmdir /etc/xcache-console 2>/dev/null || true
-    echo "XCache Console uninstalled; normal SSH login unchanged."
+    echo "XCache Console uninstalled; normal SSH login unchanged. Shared password helper retained for web use."
     exit 0
 fi
+managed "$password" 'XCache managed dashboard password:' || { echo "Refusing unmanaged password helper path."; exit 1; }
 [[ $# -le 2 ]] || exit 2
 operator="${2:-root}"
 [[ "$operator" =~ ^[a-z_][a-z0-9_-]*$ ]] && id "$operator" >/dev/null 2>&1 ||
@@ -41,6 +43,7 @@ fi
 install -d -o root -g root -m 755 /etc/xcache-console
 install -o root -g root -m 755 xcache-console "$target"
 install -o root -g root -m 755 xcache-storage "$storage"
+install -o root -g root -m 755 xcache-dashboard-password "$password"
 temp=$(mktemp /etc/xcache-console/.login-users.XXXXXX)
 trap 'rm -f -- "$temp"' EXIT
 { printf '%s\n' '# Managed XCache Console login accounts' root; [[ "$operator" == root ]] || printf '%s\n' "$operator"; } > "$temp"

@@ -1,5 +1,6 @@
 .env
 .env.ops-*
+.env.password*
 *.mmdb
 __pycache__/
 .pytest_cache/

@@ -8,8 +8,9 @@ RAM and enrolled XFS capacity. Running/Healthy is green, Active blue/cyan,
 Stopped/Failed red, and transitions amber; textual labels also convey status.
 CPU is one-minute load normalized by logical CPUs, not utilization; values
 over 100% indicate excess load. Unknown measurements show as unavailable.
-The full overview fits terminals of at least 80 columns by 24 rows; smaller
-windows show a compact overview down to 46 columns by 12 rows. BBR and fq
+The single-column dashboard shows resource and numbered menu panels at 60
+columns by 24 rows; taller terminals (38 rows) also show the full status table.
+Smaller windows show a compact menu down to 46 columns by 12 rows. BBR and fq
 status, RAM/swap and sample time reflect the host readings on refresh. It can
 show bounded, credential-redacted cache/Analytics/maintenance/kernel journals.
 
@@ -52,6 +53,8 @@ replaces/execs the normal shell. If the terminal is too small, enlarge it.
 - `4`: reboot the appliance. Type **REBOOT** to confirm. Only perform this in
   an approved maintenance window. The SSH session normally disconnects.
 - `5`: open Storage Manager (enrolled-volume growth and independent disk preflight; see below).
+- `6`: change the dashboard password using hidden entry and current-password verification.
+- `7`: return to the existing authenticated Linux SSH shell.
 - `R`: refresh live resource/service state. `Q`: return to the shell.
 
 An accepted systemd restart/reboot request is **queued in systemd**, not a completion
@@ -71,7 +74,8 @@ logs, so keep the console private.
 sudo bash appliance/console/install.sh --uninstall
 ```
 
-Only its managed files are removed. Existing shell startup configuration,
+Only its managed login files are removed. The shared dashboard password
+helper remains installed because web Maintenance can also use it. Existing shell startup configuration,
 SSH service, sudo policy, analytics, cache objects and database stay intact.
 If an existing unmanaged target/profile/configuration file conflicts, the
 installer refuses to overwrite it. No reboot is needed for either workflow.
@@ -170,3 +174,41 @@ must verify the full stopped-writer tree, metadata and checksums, stable
 persistent mount/UUID, cache HIT, reboot, and rollback with the old disk
 intact; source PV initialization remains a separate irreversible operation
 requiring separate exact authorization after successful migration.
+
+
+## Dashboard password (key 6)
+
+The root-only shared helper `/usr/local/sbin/xcache-dashboard-password --interactive`
+prompts for the **current dashboard password**, the new password twice (input
+hidden), then typed CHANGE confirmation. This is not a Linux/SSH credential.
+Use 16–72 ASCII letters/digits or the safe punctuation `._~!@%+=,:/-` to avoid
+ambiguity in the Compose dotenv file. An already logged-in nonroot operator
+can use the existing sudo policy, not a new passwordless privilege.
+
+The helper validates the root-owned private environment file, exact running
+Compose project and layers, health and current active password hash. It uses
+a shared filesystem lock, updates the password line atomically, and recreates
+**only the frontend** without building/pulling or restarting cache/collector/
+backend/database. It verifies the new active bcrypt hash and rejection of the
+old credential. On failure it restores the prior protected configuration and
+recreates/validates the frontend with the old password. The dashboard connection
+can briefly disappear; reconnect using the new password only after success.
+No password is put in command-line arguments, logs, or returned messages.
+
+A web host agent can use fixed argv
+`/usr/local/sbin/xcache-dashboard-password --stdin` with bounded JSON
+`{"current_password":"...","new_password":"..."}` via stdin, handled as a
+privileged local task. The result is a fixed message and an exit status, not
+credential data. Web requests must be separately authenticated and protected
+against cross-origin mutation, and must not store password bodies in job
+state or logs. Allow time for frontend recreation and possible rollback.
+
+In an interrupted or failed recovery, the root-only local rollback marker
+`/opt/xcache-analytics/analytics/.env.password-rollback` prevents further
+rotation. It contains private configuration: do not display, copy into an
+archive, commit, or send it. A root administrator must verify which credential
+and configuration are active, restore from the retained marker if appropriate,
+verify frontend health/authentication, and remove that marker only after
+recovery. Never overwrite an unrelated changed environment file automatically.
+The helper will refuse an unrecognized deployment or unsupported old format
+instead of attempting to guess.
