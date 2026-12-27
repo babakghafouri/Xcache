@@ -169,7 +169,8 @@ def ops_env(monkeypatch):
     monkeypatch.setenv("XCACHE_OPS_RELAY","a"*64)
     monkeypatch.setenv("XCACHE_OPS_OPERATOR","admin")
     monkeypatch.setenv("XCACHE_OPS_ORIGIN","https://xcache.example")
-    return {"X-XCache-Relay":"a"*64,"X-XCache-Operator":"admin","Origin":"https://xcache.example",
+    monkeypatch.delenv("XCACHE_OPS_ORIGINS",raising=False)
+    return {"X-XCache-Relay":"a"*64,"X-XCache-Operator":"admin","Origin":"https://xcache.example","Host":"xcache.example",
             "X-XCache-Operation":"1","Content-Type":"application/json","Sec-Fetch-Site":"same-origin"}
 
 
