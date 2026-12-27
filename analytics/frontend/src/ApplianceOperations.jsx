@@ -1,3 +1,4 @@
+import {ApplianceAdmin} from './ApplianceAdmin.jsx';
 import React,{useEffect,useRef,useState} from 'react';
 import {get,fetchBackupArchive} from './api';
 import {operationLabels,operationComponents,summarizeOperations,jobStatus} from './operationsModel.js';
@@ -167,6 +168,7 @@ export function ApplianceOperations(){
     {active&&<p role="status" className="au-note">A host operation is in progress. Wait for its result before starting another.</p>}
     <ComponentGroup title="Host services" items={components.units} disabled={disabled} onRestart={target=>perform('restart',target)}/>
     <ComponentGroup title="Containers" items={components.containers} disabled={disabled} onRestart={target=>perform('restart',target)}/>
+    <ApplianceAdmin snapshot={snapshot} secure={writeAllowed} disabled={disabled} refreshKey={refreshKey} post={post} onBusy={setBusy} onAccepted={(job,message)=>{setNotice(message);setSnapshot(s=>s?{...s,jobs:[...(s.jobs||[]),job]}:s)}}/>
     <div className="ops-action-grid">
      <section className="ops-action-card"><h3>Configuration backup</h3><p>Create a compact archive of approved local configuration files. Cache objects, logs, database data and credentials are excluded. Creating an archive does not download it automatically.</p>
       <button type="button" disabled={disabled} onClick={()=>perform('backup','configuration')}>{backupPending?'Creating backup…':'Create backup'}</button>

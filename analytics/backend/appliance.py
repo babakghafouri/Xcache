@@ -47,6 +47,24 @@ class RestoreExecution(BaseModel):
     confirmation: Literal["RESTORE"]
 
 
+class EmptyAdminRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class StorageExecution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: str = Field(pattern=r"^GROW [a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$")
+
+
+class NetworkPreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["dhcp","static"]
+    address: str | None = Field(default=None,max_length=64)
+    gateway: str | None = Field(default=None,max_length=64)
+    dns: list[str] | None = Field(default=None,max_length=4)
+
+
 def authorize(request, *, mutate=False, sensitive=False):
     relay = os.environ.get("XCACHE_OPS_RELAY", "")
     operator = os.environ.get("XCACHE_OPS_OPERATOR", "")
@@ -97,6 +115,10 @@ def relay(data):
                 404: "Selected file does not match a retained local backup",
                 409: "Restore unavailable: mount/Compose incompatible, changed preview, expired confirmation or operation busy",
             }
+            if data.get("op") in ("storage_status","storage_preview","storage_execute","network_status","network_preview"):
+                raise HTTPException(status, {400:"Invalid administration request",
+                    409:"Administration status, validation or confirmation unavailable; refresh before retrying",
+                    429:"Too many pending confirmations"}.get(status,errors[status]))
             if data.get("op") in ("password_challenge", "password_execute"):
                 raise HTTPException(status, {400: "Invalid password request", 409: "Password operation busy, unavailable or confirmation expired",
                                                429: "Password operation rate limited; try later"}.get(status, errors[status]))
@@ -180,6 +202,34 @@ async def password_execute(request: Request):
     return await run_in_threadpool(relay, {"op": "password_execute", "actor": username,
                                           "nonce": nonce, "confirmation": "CHANGE",
                                           "current_password": current, "new_password": new})
+
+
+@router.get("/storage/status")
+def storage_status(request: Request):
+    return relay({"op":"storage_status","actor":actor(request,sensitive=True)})
+
+
+@router.post("/storage/preview")
+def storage_preview(request: Request, body: EmptyAdminRequest):
+    return relay({"op":"storage_preview","actor":actor(request,mutate=True)})
+
+
+@router.post("/storage/execute",status_code=202)
+def storage_execute(request: Request, body: StorageExecution):
+    return relay({"op":"storage_execute","actor":actor(request,mutate=True),**body.model_dump()})
+
+
+@router.get("/network/status")
+def network_status(request: Request):
+    return relay({"op":"network_status","actor":actor(request,sensitive=True)})
+
+
+@router.post("/network/preview")
+def network_preview(request: Request, body: NetworkPreview):
+    # No network execution route: remote reconfiguration cannot be guaranteed
+    # to preserve the dashboard's bind, TLS identity and management origins.
+    return relay({"op":"network_preview","actor":actor(request,mutate=True),
+                  "fields":body.model_dump(exclude_none=True)})
 
 
 @router.get("/backups/{job_id}")

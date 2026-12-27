@@ -1,0 +1,619 @@
+#!/usr/bin/env python3
+"""XCache managed network: strict Netplan preview and guarded local trial."""
+from __future__ import annotations
+
+import base64
+import fcntl
+import hashlib
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+
+try:
+    import yaml
+except ImportError:
+    yaml = None
+
+NETPLAN = "/usr/sbin/netplan"
+IP = "/usr/sbin/ip"
+RESOLVE = "/usr/bin/resolvectl"
+SYSTEMCTL = "/usr/bin/systemctl"
+SYSTEMD_RUN = "/usr/bin/systemd-run"
+HELPER = "/usr/local/sbin/xcache-network"
+ROOT = Path("/etc/netplan")
+MARKER = ".xcache-network-rollback.json"
+LOCK = ".xcache-network-lock"
+ENABLE = Path("/etc/xcache/network-local-apply-approved")
+APPROVAL = "XCache local network trial reviewed on isolated VM\n"
+LIMIT = 65536
+BODY_LIMIT = 8192
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "LANG": "C", "HOME": "/root"}
+NIC = re.compile(r"[A-Za-z0-9._-]{1,15}\Z")
+FILENAME = re.compile(r"[A-Za-z0-9._-]+\.yaml\Z")
+EDIT_KEYS = {"dhcp4", "addresses", "routes", "gateway4", "nameservers"}
+
+
+class NetworkError(Exception):
+    """Fixed safe message, never raw Netplan content or subprocess output."""
+
+
+def fail(message):
+    raise NetworkError(message)
+
+
+def command(argv, *, timeout=10, interactive=False):
+    """Fixed commands, no shell; raw config/output is never returned to UI."""
+    try:
+        if interactive:
+            return subprocess.run(argv, env=ENV, check=False, timeout=timeout).returncode, ""
+        result = subprocess.run(argv, env=ENV, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                timeout=timeout, check=False)
+        if len(result.stdout) > LIMIT:
+            return 125, ""
+        return result.returncode, result.stdout.decode("utf-8", errors="strict")
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
+        return 125, ""
+
+
+def require_yaml():
+    if yaml is None:
+        fail("Netplan YAML support unavailable; install the reviewed dependency.")
+
+
+def parse_yaml(raw):
+    require_yaml()
+    try:
+        text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+        if not isinstance(text, str) or len(text) > LIMIT or "\t" in text:
+            fail("Unsupported Netplan file format.")
+        for token in yaml.scan(text):
+            if isinstance(token, (yaml.tokens.AnchorToken, yaml.tokens.AliasToken, yaml.tokens.TagToken)):
+                fail("Netplan anchors, aliases and custom tags are not supported.")
+        class StrictLoader(yaml.SafeLoader):
+            pass
+        def mapping(loader, node):
+            out = {}
+            for key, value in node.value:
+                k = loader.construct_object(key)
+                if not isinstance(k, str) or k in out:
+                    fail("Netplan mapping is ambiguous.")
+                out[k] = loader.construct_object(value)
+            return out
+        StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
+        obj = yaml.load(text, Loader=StrictLoader)
+        if not isinstance(obj, dict) or set(obj) != {"network"} or not isinstance(obj["network"], dict):
+            fail("Unsupported Netplan network layout.")
+        return obj
+    except (UnicodeError, yaml.YAMLError, TypeError, RecursionError):
+        fail("Netplan file could not be safely parsed.")
+
+
+def canonical_dns(values, *, required=False):
+    if not isinstance(values, list) or len(values) > 4 or (required and not values):
+        fail("Enter one to four DNS IP addresses.")
+    output = []
+    for value in values:
+        try:
+            if not isinstance(value, str) or "%" in value or len(value) > 45:
+                raise ValueError()
+            addr = ipaddress.ip_address(value)
+            if addr.is_unspecified or addr.is_multicast or addr.is_loopback or addr.is_link_local:
+                raise ValueError()
+            canonical = str(addr)
+            if canonical in output:
+                fail("DNS addresses must be distinct.")
+            output.append(canonical)
+        except ValueError:
+            fail("DNS addresses must be valid unicast IP addresses.")
+    return output
+
+
+def static_values(address, gateway, dns):
+    try:
+        if not isinstance(address, str) or not re.fullmatch(r"[0-9.]+/[0-9]{1,2}", address):
+            raise ValueError()
+        interface = ipaddress.IPv4Interface(address)
+        if not 1 <= interface.network.prefixlen <= 30 or interface.ip.is_unspecified or interface.ip.is_loopback or interface.ip.is_multicast or interface.ip.is_link_local:
+            raise ValueError()
+        if interface.ip in (interface.network.network_address, interface.network.broadcast_address):
+            raise ValueError()
+        if not isinstance(gateway, str):
+            raise ValueError()
+        gw = ipaddress.IPv4Address(gateway)
+        if gw not in interface.network or gw in (interface.ip, interface.network.network_address, interface.network.broadcast_address):
+            raise ValueError()
+    except ValueError:
+        fail("Use a valid IPv4 address/prefix and a different gateway on the same subnet.")
+    return {"mode": "static", "address": str(interface), "gateway": str(gw),
+            "dns": canonical_dns(dns, required=True)}
+
+
+def desired_request(data):
+    if not isinstance(data, dict) or data.get("op") not in ("status", "preview"):
+        fail("Unknown network request; remote apply is not supported.")
+    if data["op"] == "status":
+        if set(data) != {"op"}:
+            fail("Invalid status request.")
+        return None
+    if data.get("mode") == "dhcp":
+        if set(data) != {"op", "mode"}:
+            fail("DHCP preview does not accept a static address or DNS.")
+        return {"mode": "dhcp", "address": None, "gateway": None, "dns": []}
+    if data.get("mode") != "static" or set(data) != {"op", "mode", "address", "gateway", "dns"}:
+        fail("Invalid static network preview.")
+    return static_values(data["address"], data["gateway"], data["dns"])
+
+
+def simple_interface(config, iface):
+    net = config["network"]
+    if net.get("version") != 2 or net.get("renderer", "networkd") != "networkd":
+        fail("Only simple Ubuntu networkd Netplan layouts are supported.")
+    if set(net)-{"version", "renderer", "ethernets"}:
+        fail("Complex Netplan topology requires manual configuration.")
+    ethernets = net.get("ethernets")
+    if not isinstance(ethernets, dict) or iface not in ethernets or not NIC.fullmatch(iface):
+        fail("The primary interface is not an explicitly named Netplan Ethernet.")
+    selected = ethernets[iface]
+    if not isinstance(selected, dict) or set(selected)-{
+            "dhcp4", "dhcp6", "addresses", "gateway4", "routes", "nameservers",
+            "optional", "renderer", "mtu", "accept-ra", "link-local"}:
+        fail("The primary Ethernet has unsupported or advanced settings.")
+    if selected.get("renderer", "networkd") != "networkd" or selected.get("dhcp4", False) not in (True, False):
+        fail("Unsupported primary Ethernet renderer or DHCP mode.")
+    ns = selected.get("nameservers", {})
+    if not isinstance(ns, dict) or set(ns)-{"addresses", "search"}:
+        fail("Advanced DNS configuration requires manual review.")
+    dhcp = selected.get("dhcp4", False) is True
+    if dhcp:
+        if selected.get("addresses") or selected.get("gateway4") or selected.get("routes") or ns.get("addresses"):
+            fail("Mixed DHCP/static IPv4 settings require manual review.")
+        return {"mode": "dhcp", "address": None, "gateway": None, "dns": []}
+    addrs = selected.get("addresses")
+    routes = selected.get("routes", [])
+    gw = selected.get("gateway4")
+    if not isinstance(addrs, list) or len(addrs) != 1 or not isinstance(addrs[0], str):
+        fail("Only one configured static IPv4 address is supported.")
+    if gw and routes:
+        fail("Multiple gateway definitions require manual review.")
+    if not gw:
+        if (not isinstance(routes, list) or len(routes) != 1 or not isinstance(routes[0], dict)
+                or set(routes[0])-{"to", "via", "metric"} or routes[0].get("to") not in ("default", "0.0.0.0/0")):
+            fail("Only a simple default IPv4 route is supported.")
+        gw = routes[0].get("via")
+    return static_values(addrs[0], gw, ns.get("addresses", []))
+
+
+def find_node(mapping, name):
+    if not isinstance(mapping, yaml.nodes.MappingNode):
+        fail("Unsupported Netplan mapping.")
+    for key, value in mapping.value:
+        if key.value == name:
+            return value
+    fail("Netplan interface mapping unavailable.")
+
+
+def render_yaml(raw: bytes, iface: str, desired: dict, metric: int=100)->bytes:
+    """Replace only the selected Ethernet's block; preserve unrelated bytes."""
+    before = parse_yaml(raw)
+    simple_interface(before, iface)
+    if not isinstance(metric, int) or isinstance(metric, bool) or not 0 <= metric <= 4294967295:
+        fail("Unsupported default-route metric.")
+    if desired.get("mode") == "static":
+        desired = static_values(desired["address"], desired["gateway"], desired["dns"])
+    elif desired != {"mode": "dhcp", "address": None, "gateway": None, "dns": []}:
+        fail("Invalid DHCP candidate.")
+    text = raw.decode("utf-8")
+    if not text.endswith("\n") or "\r" in text:
+        fail("Only newline-terminated block Netplan files are supported.")
+    tree = yaml.compose(text)
+    target = find_node(find_node(find_node(tree, "network"), "ethernets"), iface)
+    if not isinstance(target, yaml.nodes.MappingNode) or target.flow_style:
+        fail("Only a block-style primary Ethernet definition is supported.")
+    lines = text.splitlines(keepends=True)
+    start, indent = target.start_mark.line, target.start_mark.column
+    if indent < 2 or not lines[start].startswith(" "*indent):
+        fail("Unsupported primary Ethernet indentation.")
+    end = target.end_mark.line
+    # Retain trailing whitespace/comments as-is; do not rewrite sibling blocks.
+    while end > start and (not lines[end-1].strip() or lines[end-1].lstrip().startswith("#")):
+        end -= 1
+    selected = before["network"]["ethernets"][iface]
+    updated = {key: value for key, value in selected.items() if key not in EDIT_KEYS}
+    updated["dhcp4"] = desired["mode"] == "dhcp"
+    ns = dict(selected.get("nameservers", {}))
+    ns.pop("addresses", None)
+    if desired["mode"] == "static":
+        updated["addresses"] = [desired["address"]]
+        updated["routes"] = [{"to": "default", "via": desired["gateway"], "metric": metric}]
+        ns["addresses"] = desired["dns"]
+    if ns:
+        updated["nameservers"] = ns
+    candidate_block = yaml.safe_dump(updated, sort_keys=False, default_flow_style=False)
+    replacement = "".join(" "*indent + line for line in candidate_block.splitlines(keepends=True))
+    candidate = ("".join(lines[:start])+replacement+"".join(lines[end:])).encode()
+    before["network"]["ethernets"][iface] = updated
+    if parse_yaml(candidate) != before:
+        fail("Candidate would change unrelated Netplan configuration.")
+    return candidate
+
+
+def private_read(path, *, owner=0, limit=LIMIT):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        st = os.fstat(fd)
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid != owner or
+                stat.S_IMODE(st.st_mode) != 0o600 or st.st_nlink != 1 or st.st_size > limit):
+            fail("Network configuration is not a trusted private file.")
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            data = handle.read(limit+1)
+        if len(data) > limit:
+            fail("Network configuration is too large.")
+        return data
+    finally:
+        os.close(fd)
+
+
+def sync_dir(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def write_private(path, data, *, exclusive=False):
+    if exclusive:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data); handle.flush(); os.fsync(handle.fileno())
+        sync_dir(path.parent)
+        return
+    fd, temp = tempfile.mkstemp(prefix=".xcache-network.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            os.fchmod(handle.fileno(), 0o600)
+            handle.write(data); handle.flush(); os.fsync(handle.fileno())
+        os.replace(temp, path)
+        sync_dir(path.parent)
+    finally:
+        if os.path.lexists(temp):
+            os.unlink(temp)
+
+
+def run_json(runner, args):
+    code, raw = runner(tuple(args))
+    if code:
+        fail("Live network metadata unavailable.")
+    try:
+        obj = json.loads(raw)
+        if not isinstance(obj, list):
+            raise ValueError()
+        return obj
+    except (ValueError, TypeError):
+        fail("Live network metadata is invalid.")
+
+
+def runtime(runner=command):
+    routes = run_json(runner, (IP, "-j", "-4", "route", "show", "default"))
+    if len(routes) != 1 or not isinstance(routes[0], dict):
+        fail("No unique primary IPv4 default route; review locally.")
+    route = routes[0]
+    iface = route.get("dev", "")
+    if (not isinstance(iface, str) or not NIC.fullmatch(iface) or iface == "lo"
+            or route.get("multipath") or route.get("nexthops") or route.get("type", "unicast") != "unicast"):
+        fail("Unsupported primary network interface.")
+    address_data = run_json(runner, (IP, "-j", "-4", "addr", "show", "dev", iface))
+    if len(address_data) != 1 or not isinstance(address_data[0], dict):
+        fail("Primary interface address unavailable.")
+    addresses = [a for a in address_data[0].get("addr_info", []) if a.get("family") == "inet" and a.get("scope") == "global" and not a.get("secondary") and not a.get("tentative")]
+    if len(addresses) != 1 or len([a for a in address_data[0].get("addr_info", []) if a.get("family") == "inet" and a.get("scope") == "global"]) != 1:
+        fail("Primary interface does not have exactly one IPv4 address.")
+    a = addresses[0]
+    code, dns_output = runner((RESOLVE, "dns", iface))
+    if code or ":" not in dns_output:
+        fail("Runtime DNS addresses unavailable.")
+    # resolvectl gives one link header followed by DNS addresses.
+    line = dns_output.strip().splitlines()
+    if len(line) != 1 or not re.fullmatch(r"Link \d+ \("+re.escape(iface)+r"\):(?: .*|)", line[0]):
+        fail("Runtime DNS metadata is ambiguous.")
+    dns = line[0].partition(":")[2].strip().split()
+    config = static_values(f"{a.get('local')}/{a.get('prefixlen')}", route.get("gateway"), dns)
+    metric = route.get("metric", 0)
+    if not isinstance(metric, int) or not 0 <= metric <= 4294967295:
+        fail("Unsupported default route metric.")
+    return iface, config, metric
+
+
+def same_link(a, b):
+    return all(a.get(key) == b.get(key) for key in ("address", "gateway")) and set(a.get("dns") or []) == set(b.get("dns") or [])
+
+
+class Manager:
+    def __init__(self, root=ROOT, *, runner=command, owner=0, enable=ENABLE, connectivity=None):
+        self.root, self.runner, self.owner, self.enable = root, runner, owner, enable
+        self.marker, self.lock = root / MARKER, root / LOCK
+        self.connectivity = connectivity or self.probe_connectivity
+
+    def trusted_directory(self):
+        for path in (self.root, *self.root.parents):
+            st = path.lstat()
+            if not stat.S_ISDIR(st.st_mode) or st.st_uid != self.owner or st.st_mode & 0o022:
+                fail("Netplan directory is not trusted.")
+
+    def file(self):
+        paths = sorted(self.root.glob("*.yaml"))
+        if len(paths) != 1 or not FILENAME.fullmatch(paths[0].name) or "cloud-init" in paths[0].name:
+            fail("Only a single installer-owned Netplan YAML is supported.")
+        path = paths[0]
+        raw = private_read(path, owner=self.owner)
+        if b"generated by cloud-init" in raw.lower():
+            fail("Cloud-managed Netplan requires manual configuration.")
+        return path, raw
+
+    def inspect(self):
+        self.trusted_directory()
+        path, raw = self.file()
+        config = parse_yaml(raw)
+        code, merged = self.runner((NETPLAN, "get"))
+        if code or parse_yaml(merged) != config:
+            fail("Merged Netplan configuration differs; review locally.")
+        iface, live, metric = runtime(self.runner)
+        configured = simple_interface(config, iface)
+        if configured["mode"] == "static" and not same_link(configured, live):
+            fail("Configured and active static settings differ; review locally.")
+        live["mode"] = configured["mode"]
+        return path, raw, iface, configured, live, metric
+
+    def gate(self):
+        try:
+            return private_read(self.enable, owner=self.owner) == APPROVAL.encode()
+        except (OSError, NetworkError):
+            return False
+
+    def validate_candidate(self, path, candidate):
+        # Netplan generation against a disposable root only writes there.
+        with tempfile.TemporaryDirectory(prefix="xcache-netplan-") as directory:
+            dest = Path(directory) / "etc/netplan"
+            dest.mkdir(parents=True, mode=0o700)
+            target = dest / path.name
+            target.write_bytes(candidate); target.chmod(0o600)
+            code, _ = self.runner((NETPLAN, "generate", "--root-dir", directory), timeout=20)
+            if code:
+                fail("Netplan rejected the candidate configuration.")
+
+    def plan(self, desired=None, *, validate=True):
+        path, raw, iface, configured, live, metric = self.inspect()
+        candidate = None
+        eligible, reason = False, "Read-only status. Network edits require an authenticated physical console."
+        if desired is not None:
+            candidate = render_yaml(raw, iface, desired, metric)
+            if validate:
+                self.validate_candidate(path, candidate)
+            if desired["mode"] == configured["mode"] and (desired["mode"] == "dhcp" or same_link(desired, live)):
+                reason = "The requested settings already match the active network."
+            elif desired["mode"] == "static" and not same_link(desired, live):
+                reason = "Changing the IP, gateway or DNS requires a reviewed management-proxy and recovery plan."
+            elif os.path.lexists(self.marker):
+                reason = "An earlier network trial requires local recovery."
+            elif not self.gate():
+                reason = "Local application remains gated until an isolated runtime rehearsal is approved."
+            else:
+                eligible = True
+                reason = "Eligible for a same-address local trial with DHCP reservation and rollback."
+        return {"path": path, "raw": raw, "iface": iface, "candidate": candidate,
+                "live": live, "desired": desired, "public": {
+                    "interface": iface, "current": live, "configured": configured,
+                    "desired": desired, "supported_apply": eligible, "apply_reason": reason,
+                    "ipv6_preserved": True,
+                }}
+
+    def probe_connectivity(self, iface, settings):
+        code, _ = self.runner(("/usr/bin/ping", "-4", "-c", "1", "-W", "2",
+                               "-I", iface, settings["gateway"]), timeout=5)
+        if code:
+            return False
+        address = str(ipaddress.IPv4Interface(settings["address"]).ip)
+        # Existing local management listener only; no external endpoint, no
+        # certificate bypass, no arbitrary route. Same IP retains proxy SAN.
+        for port in (8443, 22):
+            try:
+                with socket.create_connection((address, port), timeout=2):
+                    return True
+            except OSError:
+                continue
+        return False
+
+    def lock_handle(self):
+        fd = os.open(self.lock, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != self.owner or stat.S_IMODE(st.st_mode) != 0o600 or st.st_nlink != 1:
+                fail("Untrusted network transaction lock.")
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except (OSError, NetworkError):
+            os.close(fd)
+            fail("Network transaction busy or lock unavailable.")
+
+    def restore_locked(self, *, boot=False):
+        if not os.path.lexists(self.marker):
+            return
+        try:
+            saved = json.loads(private_read(self.marker, owner=self.owner, limit=2*LIMIT))
+            if set(saved) != {"file", "before", "after_sha", "iface", "live"} or not FILENAME.fullmatch(saved["file"]):
+                raise ValueError()
+            path = self.root / saved["file"]
+            original = base64.b64decode(saved["before"], validate=True)
+            actual = private_read(path, owner=self.owner)
+            if actual != original and hashlib.sha256(actual).hexdigest() != saved["after_sha"]:
+                fail("Network configuration changed externally; local recovery required.")
+            if actual != original:
+                write_private(path, original)
+            action = "generate" if boot else "apply"
+            code, _ = self.runner((NETPLAN, action), timeout=90)
+            if code:
+                fail("Previous configuration restored on disk but runtime recovery is unverified.")
+            if not boot:
+                iface, live, _ = runtime(self.runner)
+                if iface != saved["iface"] or not same_link(live, saved["live"]) or not self.connectivity(iface, live):
+                    fail("Previous configuration restored on disk but management recovery is unverified.")
+            self.marker.unlink(); sync_dir(self.root)
+        except (ValueError, TypeError, KeyError, OSError):
+            fail("Network recovery requires a local administrator; rollback marker retained.")
+
+    def recover(self, *, boot=False):
+        self.trusted_directory()
+        lock = self.lock_handle()
+        try:
+            self.restore_locked(boot=boot)
+        finally:
+            os.close(lock)
+
+    def apply_local(self, previous, answer, *, physical=False):
+        if not physical or not self.gate():
+            fail("Local network application is not enabled; preview only.")
+        if answer != "RESERVED "+previous["live"]["address"]:
+            fail("Network change cancelled; no action.")
+        self.trusted_directory()
+        lock = self.lock_handle()
+        try:
+            current = self.plan(previous["desired"])
+            if not current["public"]["supported_apply"] or current["raw"] != previous["raw"] or current["live"] != previous["live"] or current["iface"] != previous["iface"]:
+                fail("Network state changed; refresh preview.")
+            if not self.connectivity(current["iface"], current["live"]):
+                fail("Current gateway or management listener could not be verified.")
+            if self.runner((SYSTEMCTL, "is-enabled", "xcache-network-recovery.service"))[0]:
+                fail("Boot recovery service is not enabled.")
+            backup = {"file": current["path"].name, "before": base64.b64encode(current["raw"]).decode(),
+                      "after_sha": hashlib.sha256(current["candidate"]).hexdigest(),
+                      "iface": current["iface"], "live": current["live"]}
+            write_private(self.marker, json.dumps(backup).encode(), exclusive=True)
+            code, _ = self.runner((SYSTEMD_RUN, "--unit=xcache-network-rollback", "--on-active=180s",
+                                   HELPER, "--recover"), timeout=15)
+            if code:
+                self.marker.unlink(); sync_dir(self.root)
+                fail("Could not arm independent rollback timer; no configuration changed.")
+            try:
+                if private_read(current["path"], owner=self.owner) != current["raw"]:
+                    fail("Network configuration changed; local review required.")
+                write_private(current["path"], current["candidate"])
+                # Netplan provides its own interactive timeout; durable marker
+                # and independent timer also cover interruption and reboot.
+                code, _ = self.runner((NETPLAN, "try", "--timeout", "120"), timeout=135, interactive=True)
+                if code:
+                    fail("Netplan trial cancelled or expired.")
+                iface, active, _ = runtime(self.runner)
+                target = current["live"] if current["desired"]["mode"] == "dhcp" else current["desired"]
+                if iface != current["iface"] or not same_link(active, target) or not self.connectivity(iface, active):
+                    fail("New settings did not retain the same management connectivity.")
+                if private_read(current["path"], owner=self.owner) != current["candidate"]:
+                    fail("Candidate configuration was not retained.")
+                self.marker.unlink(); sync_dir(self.root)
+            except (NetworkError, OSError, KeyboardInterrupt):
+                self.restore_locked()
+                fail("Network trial unsuccessful; previous settings restored and verified.")
+            finally:
+                # A pending timer is harmless after marker removal; if restore
+                # failed, leave it armed to retry and retain boot recovery.
+                if not os.path.lexists(self.marker):
+                    self.runner((SYSTEMCTL, "stop", "xcache-network-rollback.timer"), timeout=10)
+        finally:
+            os.close(lock)
+
+
+def physical_tty():
+    try:
+        return (os.geteuid() == 0 and sys.stdin.isatty() and sys.stdout.isatty()
+                and re.fullmatch(r"/dev/tty[1-6]", os.ttyname(sys.stdin.fileno())) is not None)
+    except OSError:
+        return False
+
+
+def interactive(manager):
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        fail("Interactive terminal required.")
+    print("\nXCACHE // NETWORK SETTINGS")
+    while True:
+        status = manager.plan()
+        data = status["public"]
+        active = data["current"]
+        print("\nPrimary interface:", data["interface"])
+        print("IPv4 mode:", active["mode"].upper(), "| Address:", active["address"])
+        print("Gateway:", active["gateway"], "| DNS:", ", ".join(active["dns"]))
+        print("IPv6 configuration remains unchanged.")
+        print("\n1 Refresh status\n2 Preview DHCP\n3 Preview static IPv4\nQ Return")
+        choice = input("Choice: ").strip().lower()
+        if choice == "q":
+            return
+        if choice == "1":
+            continue
+        if choice == "2":
+            desired = desired_request({"op": "preview", "mode": "dhcp"})
+        elif choice == "3":
+            address = input("IPv4 address/prefix: ").strip() or active["address"]
+            gateway = input("Gateway: ").strip() or active["gateway"]
+            dns = input("DNS addresses (space separated): ").strip().split() or active["dns"]
+            desired = desired_request({"op":"preview","mode":"static","address":address,"gateway":gateway,"dns":dns})
+        else:
+            print("Unknown choice."); continue
+        preview = manager.plan(desired)
+        print("Proposed mode:", desired["mode"].upper(), "Address:", desired["address"] or "DHCP lease")
+        print("Gateway:", desired["gateway"] or "DHCP lease", "DNS:", ", ".join(desired["dns"]) or "DHCP lease")
+        print(preview["public"]["apply_reason"])
+        if not physical_tty() or not preview["public"]["supported_apply"]:
+            print("No changes made. Remote network apply is not available.")
+            continue
+        print("Confirm this IP is reserved/excluded from DHCP; the local trial may interrupt traffic.")
+        answer = input("Type RESERVED "+active["address"]+" to begin (Enter cancels): ")
+        if not answer:
+            print("Cancelled; no changes made."); continue
+        manager.apply_local(preview, answer, physical=True)
+        print("Network trial accepted; same management connectivity verified.")
+
+
+def main():
+    data = {}
+    try:
+        if os.geteuid() != 0:
+            fail("Root authorization required.")
+        manager = Manager()
+        if sys.argv[1:] == ["--stdin"]:
+            raw = sys.stdin.buffer.read(BODY_LIMIT+1)
+            if len(raw) > BODY_LIMIT:
+                fail("Network request too large.")
+            def unique(pairs):
+                result = {}
+                for key, value in pairs:
+                    if key in result:
+                        raise ValueError()
+                    result[key] = value
+                return result
+            request = json.loads(raw, object_pairs_hook=unique)
+            desired = desired_request(request)
+            data = manager.plan(desired)["public"]
+            message = "Network status loaded." if desired is None else "Network preview ready."
+        elif sys.argv[1:] == ["--interactive"]:
+            interactive(manager); message = "Network settings closed."
+        elif sys.argv[1:] in (["--recover"], ["--recover-boot"]):
+            manager.recover(boot=sys.argv[1:] == ["--recover-boot"]); message = "Network recovery checked."
+        else:
+            fail("Invalid network invocation.")
+        result = {"ok": True, "message": message, "data": data}
+    except NetworkError as error:
+        result = {"ok": False, "message": str(error), "data": {}}
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError, OSError, EOFError, KeyboardInterrupt):
+        result = {"ok": False, "message": "Network operation unavailable; review locally.", "data": {}}
+    print(json.dumps(result) if sys.argv[1:] == ["--stdin"] else result["message"])
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

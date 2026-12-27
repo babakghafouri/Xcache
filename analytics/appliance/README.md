@@ -88,3 +88,44 @@ The authenticated same-origin operation issues an actor-bound, expiring 60-secon
 The browser may temporarily disconnect and require a new sign-in. Accepted does not mean succeeded: inspect recent operation state after reconnecting. If failure or interruption leaves a recovery marker, further rotations are blocked until reviewed local console recovery; do not retry blindly. Existing operations state never stores credential values. The host agent's unit grants filesystem write access to the exact analytics configuration directory for the helper's atomic .env update, while the web containers remain unprivileged and have no Docker socket or root filesystem access.
 
 For existing enabled deployments, explicitly install the reviewed helper and updated root agent/unit together, reload/restart only that agent, and build/recreate the reviewed backend and frontend during an appropriate maintenance window. The helper is shared with the TUI and is not removed by disabling either UI. No password change is performed by installing this feature. Test only with approved credentials on an isolated appliance.
+
+## Administrator Storage and Network
+
+When the shared, reviewed console helpers are installed, Maintenance displays
+administrator Storage and Network panels over an authenticated approved HTTPS
+origin or secure local tunnel. Storage shows measured capacity, system/cache/
+additional roles, and independently eligible new-disk readiness (not assigned
+capacity). The only web mutation is growth of the **existing enrolled XFS
+cache disk** after its backing VMDK has been enlarged. The root helper produces
+a verified growth preview with exact device, geometry, irreversible-growth
+warning and typed UUID confirmation. The browser receives a separate
+actor-bound 120-second one-use nonce; the privileged helper token is retained
+only in agent memory. The helper consumes its root-only token, serializes with
+the terminal console and rechecks geometry immediately before growth. It
+runs the existing managed restart/profile path and verifies new capacity;
+a disconnect is possible while cache/analytics restart. Check the persisted
+operation result and refreshed capacity before any retry. XFS cannot shrink.
+Independent add, remove, format, migration and shrink remain unavailable here.
+
+Network shows the actual detected interface, runtime/configured IPv4 mode,
+address, gateway and DNS, and a validated DHCP/static preview. There is
+**no remote network apply endpoint**. The shared helper only validates a
+disposable Netplan candidate for the web. A local same-address timed trial
+remains gated by the reviewed physical-console process; an arbitrary IP
+change could strand the bound TLS proxy, certificate and exact origins.
+Do not enable a local network trial without the separate recovery setup and
+approval documented in the console guide.
+
+Both panels use the same fixed root-only helper entry points as the terminal
+console. The agent installer verifies managed markers, installs the exact
+reviewed helpers and storage tmpfiles definition, creates/checks
+`/run/xcache-storage` root:root mode 0700, and preserves it on boot via
+systemd-tmpfiles before the agent starts. The revised unit only adds the
+necessary enrolled-mount/runtime write scope and AF_NETLINK for read-only
+network discovery, explicitly dropping CAP_NET_ADMIN and CAP_NET_RAW. It
+does not give the web container a Docker socket, shell, Netplan write path
+or device mutation capability. For existing opt-in installations, stage
+the reviewed helper/unit/agent update, daemon-reload and explicitly restart
+the host agent in a maintenance window, then recreate the reviewed backend
+and frontend. Installing these features does not grow any disk or change
+any IP address.

@@ -4,11 +4,13 @@ import base64
 import hashlib
 import hmac
 import io
+import ipaddress
 import json
 import logging
 import os
 import re
 import secrets
+import selectors
 import signal
 import socket
 import socketserver
@@ -34,6 +36,13 @@ COMPOSE = "/opt/lancache/compose.yaml"
 COMPOSE_SHA = "359f0463793d6e2c78007ffaed5458c0dc023d56629c3387c74e7d6401e8f857"
 RESTORE_PATHS = (COMPOSE, STORAGE)
 PASSWORD_HELPER = "/usr/local/sbin/xcache-dashboard-password"
+ADMIN_HELPERS = {
+    "storage": ("/usr/local/sbin/xcache-storage", b"XCache storage JSON protocol: 1"),
+    "network": ("/usr/local/sbin/xcache-network", b"XCache managed network:"),
+}
+ADMIN_OUTPUT_LIMIT = 65536
+MAX_BYTES = (1 << 53) - 1
+GROW_CONFIRMATION = re.compile(r"GROW [a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z")
 PASSWORD_ROLLBACK = "/opt/xcache-analytics/analytics/.env.password-rollback"
 PASSWORD_FORMAT = re.compile(r"[A-Za-z0-9._~!@%+=,:/-]{16,72}\Z")
 TERMINAL = {"succeeded", "failed", "interrupted"}
@@ -169,6 +178,212 @@ def password_command(current, new):
             raise RuntimeError("Password helper failed")
 
 
+def admin_helper_ready(kind):
+    if kind not in ADMIN_HELPERS:
+        return False
+    path, marker = ADMIN_HELPERS[kind]
+    try:
+        p = Path(path)
+        content = safe_read(p)
+        st = p.lstat()
+        return st.st_nlink == 1 and bool(st.st_mode & stat.S_IXUSR) and marker in content
+    except OSError:
+        return False
+
+
+def admin_helper(kind, payload, timeout=16):
+    # Fixed executable and argument, bounded stdin/stdout, no arbitrary paths
+    # or unfiltered diagnostics from a privileged subprocess.
+    if not admin_helper_ready(kind):
+        raise Rejected(409, "Reviewed administration helper unavailable")
+    raw = json.dumps(payload, separators=(",", ":")).encode()
+    if len(raw) > 2048:
+        raise Rejected(400, "Invalid administration request")
+    data = bytearray()
+    deadline = time.monotonic() + timeout
+    path = ADMIN_HELPERS[kind][0]
+    with subprocess.Popen((path, "--stdin"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, cwd="/", start_new_session=True,
+                          env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root",
+                               "LANG": "C", "DOCKER_HOST": "unix:///var/run/docker.sock"}) as proc:
+        try:
+            proc.stdin.write(raw)
+            proc.stdin.close()
+            with selectors.DefaultSelector() as selector:
+                selector.register(proc.stdout, selectors.EVENT_READ)
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not selector.select(remaining):
+                        raise TimeoutError()
+                    chunk = os.read(proc.stdout.fileno(), min(4096, ADMIN_OUTPUT_LIMIT+1-len(data)))
+                    if not chunk:
+                        break
+                    data.extend(chunk)
+                    if len(data) > ADMIN_OUTPUT_LIMIT:
+                        raise ValueError()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or proc.wait(timeout=remaining):
+                raise ValueError()
+            result = json.loads(data)
+            if not isinstance(result, dict) or result.get("ok") is not True:
+                raise ValueError()
+            return result
+        except (ValueError, OSError, UnicodeError, TimeoutError, subprocess.TimeoutExpired):
+            if proc.poll() is None:
+                try: os.killpg(proc.pid, signal.SIGTERM)
+                except ProcessLookupError: pass
+                try: proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    try: os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError: pass
+                    proc.wait()
+            raise Rejected(409, "Administration helper did not verify the operation") from None
+
+
+def admin_text(value, limit=240, nullable=False):
+    if value is None and nullable:
+        return None
+    if not isinstance(value, str) or not 1 <= len(value) <= limit or not value.isprintable():
+        raise ValueError("Invalid helper text")
+    return value
+
+
+def admin_bytes(value, nullable=False):
+    if value is None and nullable:
+        return None
+    if type(value) is not int or not 0 <= value <= MAX_BYTES:
+        raise ValueError("Invalid helper metric")
+    return value
+
+
+def admin_bool(value):
+    if type(value) is not bool:
+        raise ValueError("Invalid helper flag")
+    return value
+
+
+def admin_rows(value, limit=128):
+    if not isinstance(value, list) or len(value) > limit or any(not isinstance(row, dict) for row in value):
+        raise ValueError("Invalid helper inventory")
+    return value
+
+
+def storage_status_data(reply):
+    if reply.get("schema") != 1 or reply.get("ok") is not True:
+        raise ValueError("Unsupported storage contract")
+    s = reply["status"]
+    if not isinstance(s, dict):
+        raise ValueError("Invalid storage status")
+    v = s.get("volume")
+    volume = None
+    if v is not None:
+        volume = {"device":admin_text(v.get("device"),128,True),
+                  **{k:admin_bytes(v.get(k), True) for k in ("filesystem_bytes","device_bytes","used_bytes","available_bytes")},
+                  "can_grow":admin_bool(v["can_grow"]),"error":admin_text(v.get("error"),240,True)}
+    disks = [{"device":admin_text(row["device"],128),"size_bytes":admin_bytes(row["size_bytes"],True),
+              "role":row["role"] if row["role"] in ("system","cache","additional") else "unknown",
+              "label":admin_text(row.get("label") or "Unknown",240)}
+             for row in admin_rows(s["disks"])]
+    # Stable device identifiers stay inside the root helper; the browser never
+    # supplies a device path, identifier, or arbitrary executor operation.
+    candidates = [{"device":admin_text(row["device"],128),
+                   **{k:admin_bytes(row.get(k),True) for k in ("size_bytes","used_bytes","reserve_bytes")}}
+                  for row in admin_rows(s["candidates"])]
+    operations={}
+    for key in ("grow","add","remove","shrink"):
+        item=s["operations"][key]
+        operations[key]={"supported":admin_bool(item["supported"]) if key=="grow" else False,
+                         "available":admin_bool(item["available"]) if key=="grow" and item["supported"] is True else False,
+                         "reason":admin_text(item["reason"])}
+    if not volume or not volume["can_grow"]:
+        operations["grow"]["available"]=False
+    return {"volume":volume,"disks":disks,"candidates":candidates,"candidate_error":admin_text(s.get("candidate_error"),240,True),"operations":operations}
+
+
+def storage_preview_data(reply):
+    if reply.get("schema") != 1 or reply.get("ok") is not True:
+        raise ValueError("Unsupported storage contract")
+    p=reply["preview"]
+    if p["action"]!="grow" or not isinstance(p["token"],str) or not HEX64.fullmatch(p["token"]):
+        raise ValueError("Invalid growth preview")
+    if not isinstance(p["confirmation"],str) or not GROW_CONFIRMATION.fullmatch(p["confirmation"]):
+        raise ValueError("Invalid growth confirmation")
+    result={"action":"grow","token":p["token"],"confirmation":p["confirmation"],
+            "device":admin_text(p["device"],128),"filesystem_bytes":admin_bytes(p["filesystem_bytes"]),
+            "device_bytes":admin_bytes(p["device_bytes"]),"added_bytes":admin_bytes(p["added_bytes"]),
+            "warning":admin_text(p["warning"],600)}
+    expires=p["expires_in"]
+    if type(expires) is not int or not 1<=expires<=300:
+        raise ValueError("Invalid preview expiry")
+    if result["added_bytes"]<=0 or result["device_bytes"]<=result["filesystem_bytes"]:
+        raise ValueError("Growth not available")
+    result["expires_in"]=min(120,expires)
+    return result
+
+
+def storage_result_data(reply, plan):
+    if reply.get("schema") != 1 or reply.get("ok") is not True:
+        raise ValueError("Unsupported storage contract")
+    r=reply["result"]
+    result={"action":"grow","filesystem_bytes":admin_bytes(r["filesystem_bytes"]),
+            "device_bytes":admin_bytes(r["device_bytes"]),"verified":admin_bool(r["verified"])}
+    if (r["action"]!="grow" or not result["verified"] or
+            not plan["filesystem_bytes"]<result["filesystem_bytes"]<=result["device_bytes"] or
+            result["device_bytes"]!=plan["device_bytes"]):
+        raise ValueError("Growth result not verified")
+    return result
+
+
+def network_details(row):
+    if not isinstance(row,dict):
+        raise ValueError("Invalid network status")
+    dns=row.get("dns") or []
+    if not isinstance(dns,list) or len(dns)>8:
+        raise ValueError("Invalid DNS status")
+    return {"mode":row["mode"] if row.get("mode") in ("dhcp","static","unknown") else "unknown",
+            "address":admin_text(row.get("address") or None,100,True),
+            "gateway":admin_text(row.get("gateway") or None,100,True),
+            "dns":[admin_text(value,100) for value in dns]}
+
+
+def network_status_data(reply):
+    if reply.get("ok") is not True:
+        raise ValueError("Unsupported network contract")
+    d=reply["data"]
+    if not isinstance(d,dict):
+        raise ValueError("Invalid network status")
+    return {"interface":admin_text(d.get("interface") or None,128,True),
+            "current":network_details(d["current"]),"configured":network_details(d["configured"]),
+            "desired":network_details(d["desired"]) if d.get("desired") is not None else None,
+            "supported_apply":admin_bool(d["supported_apply"]),
+            "apply_reason":admin_text(d["apply_reason"],600),
+            "ipv6_preserved":admin_bool(d["ipv6_preserved"]),"web_apply":False}
+
+
+def network_preview_request(fields):
+    mode=fields.get("mode")
+    if mode=="dhcp" and set(fields)=={"mode"}:
+        return {"op":"preview","mode":"dhcp"}
+    if mode!="static" or set(fields)!={"mode","address","gateway","dns"}:
+        raise Rejected(400,"Invalid network preview")
+    if not isinstance(fields["address"],str) or not isinstance(fields["gateway"],str):
+        raise Rejected(400,"Invalid network preview")
+    dns=fields["dns"]
+    if not isinstance(dns,list) or not 1<=len(dns)<=4 or any(not isinstance(v,str) or len(v)>64 for v in dns):
+        raise Rejected(400,"Invalid DNS addresses")
+    try:
+        if len(fields["address"])>64 or "/" not in fields["address"] or len(fields["gateway"])>64:
+            raise ValueError()
+        address=ipaddress.IPv4Interface(fields["address"])
+        gateway=ipaddress.IPv4Address(fields["gateway"])
+        if gateway not in address.network or gateway==address.ip:
+            raise ValueError()
+        servers=[str(ipaddress.ip_address(v)) for v in dns]
+    except ValueError:
+        raise Rejected(400,"Invalid network preview") from None
+    return {"op":"preview","mode":"static","address":str(address),"gateway":str(gateway),"dns":servers}
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -295,7 +510,7 @@ class Agent:
     def __init__(self, state_dir, runner=command, boot=boot_id, now=time.time,
                  delay=time.sleep, backup_paths=BACKUP_PATHS, reader=safe_read, writer=trusted_restore_write,
                  password_runner=password_command, password_ready=password_helper_ready,
-                 password_recovery=password_recovery_pending):
+                 password_recovery=password_recovery_pending, admin_runner=admin_helper, admin_ready=admin_helper_ready):
         self.state = Path(state_dir)
         self.state.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.backups = self.state / "backups"
@@ -304,6 +519,8 @@ class Agent:
         self.backup_paths, self.reader, self.writer = backup_paths, reader, writer
         self.password_runner, self.password_ready, self.password_recovery = password_runner, password_ready, password_recovery
         self.restore_plans = {}
+        self.grow_plans = {}
+        self.admin_runner,self.admin_ready=admin_runner,admin_ready
         self.rollbacks = self.state / "restore-rollbacks"
         self.rollbacks.mkdir(mode=0o700, exist_ok=True)
         for directory in (self.state, self.backups, self.rollbacks):
@@ -345,6 +562,7 @@ class Agent:
         now = self.now()
         self.pending = {k: v for k, v in self.pending.items() if v[0] > now}
         self.restore_plans = {k: v for k, v in self.restore_plans.items() if v["expires"] > now}
+        self.grow_plans = {k: v for k, v in self.grow_plans.items() if v["expires"] > now}
         for job in self.jobs:
             if job["state"] == "reboot_requested" and now - job["created_at"] > 180:
                 job.update(state="failed", finished_at=now)
@@ -423,6 +641,68 @@ class Agent:
             threading.Thread(target=self.worker, args=(job, None, (current, new)), daemon=True).start()
             return dict(job)
 
+    def read_admin(self,kind,payload,decoder,timeout=16):
+        if not self.admin_ready(kind):
+            raise Rejected(409,"Reviewed administration helper unavailable")
+        try:
+            return decoder(self.admin_runner(kind,payload,timeout=timeout))
+        except Rejected:
+            raise
+        except (ValueError,TypeError,KeyError,AttributeError,OSError):
+            raise Rejected(409,"Administration helper response unavailable") from None
+
+    def storage_status(self):
+        return self.read_admin("storage",{"op":"status"},storage_status_data)
+
+    def network_status(self):
+        return self.read_admin("network",{"op":"status"},network_status_data)
+
+    def network_preview(self,fields):
+        # Deliberately no remote network apply operation at all.
+        return self.read_admin("network",network_preview_request(fields),network_status_data)
+
+    def storage_preview(self,actor):
+        with self.lock:
+            self.expire()
+            if any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409,"Another host operation is active")
+            self.grow_plans={k:v for k,v in self.grow_plans.items() if v["actor"]!=actor}
+            if len(self.grow_plans)>=16:
+                raise Rejected(429,"Too many pending confirmations")
+            plan=self.read_admin("storage",{"op":"preview","action":"grow"},storage_preview_data)
+            nonce=secrets.token_hex(32)
+            self.grow_plans[digest(nonce.encode())]={"actor":actor,"expires":self.now()+plan["expires_in"],"plan":plan}
+            # Never expose the helper's one-use token. The web nonce is actor-bound.
+            return {k:v for k,v in plan.items() if k!="token"}|{"nonce":nonce}
+
+    def storage_submit(self,actor,nonce,confirmation):
+        if not isinstance(nonce,str) or not HEX64.fullmatch(nonce) or not isinstance(confirmation,str) or not GROW_CONFIRMATION.fullmatch(confirmation):
+            raise Rejected(400,"Invalid storage confirmation")
+        with self.lock:
+            self.expire()
+            key=digest(nonce.encode())
+            item=self.grow_plans.get(key)
+            if not item or item["actor"]!=actor or not hmac.compare_digest(item["plan"]["confirmation"],confirmation):
+                raise Rejected(409,"Expired, used or mismatched storage confirmation")
+            if not self.admin_ready("storage") or any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409,"Storage helper unavailable or another operation active")
+            del self.grow_plans[key]
+            job={"id":secrets.token_hex(16),"actor":actor,"action":"grow","target":"storage",
+                 "state":"queued","created_at":self.now(),"boot_id":self.boot()}
+            self.jobs.append(job)
+            self.jobs=self.jobs[-30:]
+            self.persist()
+            LOG.info("accepted storage growth id=%s actor=%s",job["id"],actor)
+            threading.Thread(target=self.worker,args=(job,item["plan"]),daemon=True).start()
+            return dict(job)
+
+    def storage_apply(self,plan):
+        # The shared helper independently consumes its one-use token and
+        # revalidates mount identity and geometry while holding the TUI lock.
+        reply=self.admin_runner("storage",{"op":"apply","action":"grow","token":plan["token"],
+                                          "confirmation":plan["confirmation"]},timeout=520)
+        return storage_result_data(reply,plan)
+
     def worker(self, job, plan=None, password=None):
         self.delay(2)  # Return to the browser before potentially restarting it.
         with self.lock:
@@ -435,6 +715,8 @@ class Agent:
                 self.restore_apply(job, plan)
             elif job["action"] == "password":
                 self.password_runner(*password)
+            elif job["action"] == "grow":
+                job["result"]=self.storage_apply(plan)
             elif job["action"] == "reboot":
                 result = self.runner(("/usr/bin/systemctl", "--no-block", "reboot"), timeout=15)
                 if result.returncode:
@@ -684,7 +966,8 @@ class Agent:
         except Exception:
             containers = {name: "unknown" for name in CONTAINERS}
         return {"available": True, "restore_supported": True,
-                "password_supported": self.password_ready(), "password_recovery_required": self.password_recovery(), "units": units, "containers": containers, "jobs": jobs,
+                "password_supported": self.password_ready(), "password_recovery_required": self.password_recovery(),
+                "storage_supported": self.admin_ready("storage"), "network_supported": self.admin_ready("network"), "units": units, "containers": containers, "jobs": jobs,
                 "restart_targets": list(RESTART), "backup_ids": [
                     j["id"] for j in jobs if j["action"] == "backup" and j["state"] == "succeeded" and
                     (self.backups / (j["id"] + ".zip")).is_file()]}
@@ -702,7 +985,10 @@ class Agent:
                  "restore_preview": {"op", "actor", "sha256", "size"},
                  "restore_execute": {"op", "actor", "nonce", "confirmation"},
                  "password_challenge": {"op", "actor"},
-                 "password_execute": {"op", "actor", "nonce", "confirmation", "current_password", "new_password"}}
+                 "password_execute": {"op", "actor", "nonce", "confirmation", "current_password", "new_password"},
+                 "storage_status":{"op","actor"}, "storage_preview":{"op","actor"},
+                 "storage_execute":{"op","actor","nonce","confirmation"},
+                 "network_status":{"op","actor"}, "network_preview":{"op","actor","fields"}}
         if not isinstance(op, str) or op not in valid or set(data) != valid[op]:
             raise Rejected(400, "Invalid operation")
         if op == "status":
@@ -718,6 +1004,18 @@ class Agent:
         if op == "password_execute":
             return self.password_submit(actor, data["nonce"], data["confirmation"],
                                         data["current_password"], data["new_password"])
+        if op == "storage_status":
+            return self.storage_status()
+        if op == "storage_preview":
+            return self.storage_preview(actor)
+        if op == "storage_execute":
+            return self.storage_submit(actor,data["nonce"],data["confirmation"])
+        if op == "network_status":
+            return self.network_status()
+        if op == "network_preview":
+            if not isinstance(data["fields"],dict):
+                raise Rejected(400,"Invalid network preview")
+            return self.network_preview(data["fields"])
         action, target = data["action"], data["target"]
         if not isinstance(action, str) or not isinstance(target, str):
             raise Rejected(400, "Invalid action or target")

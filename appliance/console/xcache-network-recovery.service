@@ -1,0 +1,15 @@
+# XCache managed network boot recovery; only an interrupted local trial.
+[Unit]
+Description=XCache network rollback before network startup
+DefaultDependencies=no
+After=local-fs.target
+Before=network-pre.target systemd-networkd.service
+ConditionPathExists=/etc/netplan/.xcache-network-rollback.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/xcache-network --recover-boot
+TimeoutStartSec=120
+
+[Install]
+WantedBy=sysinit.target

@@ -250,3 +250,35 @@
 
 .insight-device-name{display:grid;gap:.2rem;min-width:0}
 .insight-device-name strong{font:600 .92rem var(--font-mono);color:var(--accent-tx);overflow-wrap:anywhere}
+
+/* Administrator sections preserve the green/white MikroDash theme. */
+.ops-admin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:.7rem;margin:1rem 0}
+.ops-admin-panel{display:grid;align-content:start;gap:.65rem;min-width:0;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;padding:.8rem;overflow-wrap:anywhere}
+.ops-admin-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.5rem;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:.6rem}
+.ops-admin-head h3{margin:0;color:var(--accent-tx);font:600 1rem var(--font-ui)}
+.ops-admin-head span,.ops-admin-panel h4,.ops-admin-panel small,.ops-admin-panel p{font:.72rem var(--font-ui);color:var(--text-muted);margin:0}
+.ops-admin-panel h4{font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.ops-admin-stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:.4rem;min-width:0}
+.ops-admin-stat{display:grid;gap:.2rem;border:1px solid var(--border);border-radius:5px;padding:.45rem;min-width:0;background:color-mix(in srgb,var(--accent-tx) 5%,var(--bg-card))}
+.ops-admin-stat strong{font:600 .85rem var(--font-mono);color:var(--accent-tx);overflow-wrap:anywhere}
+.ops-admin-meter{height:6px;border-radius:4px;overflow:hidden;background:var(--border)}
+.ops-admin-meter span{display:block;height:100%;background:var(--accent-tx)}
+.ops-admin-disks{display:grid;gap:.35rem}
+.ops-admin-disks article{display:flex;align-items:center;justify-content:space-between;gap:.4rem;flex-wrap:wrap;border:1px solid var(--border);border-radius:5px;padding:.4rem;min-width:0}
+.ops-admin-disks article>div{display:grid;gap:.15rem;min-width:0}
+.ops-admin-disks article strong,.ops-admin-disks article>span:not(.ops-state){font:.73rem var(--font-mono)}
+.ops-admin-deferred{display:grid;gap:.35rem}
+.ops-admin-deferred>div{display:grid;gap:.28rem;border:1px solid var(--border);border-radius:5px;padding:.45rem;min-width:0}
+.ops-admin-deferred strong,.ops-network-values>strong{font:600 .76rem var(--font-ui)}
+.ops-admin-deferred .ops-state{justify-self:start}
+.ops-network-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:.45rem}
+.ops-network-values{border:1px solid var(--border);border-radius:5px;padding:.55rem;min-width:0}
+.ops-network-values dl{display:grid;gap:.35rem;margin:.5rem 0 0}
+.ops-network-values dl>div{display:grid;gap:.15rem;min-width:0}
+.ops-network-values dt{font:.66rem var(--font-ui);color:var(--text-muted)}
+.ops-network-values dd{font:.73rem var(--font-mono);margin:0;overflow-wrap:anywhere}
+.ops-network-form{display:grid;gap:.45rem}
+.ops-network-form fieldset{display:flex;flex-wrap:wrap;gap:.65rem;min-width:0;padding:.4rem;border:1px solid var(--border);border-radius:5px}
+.ops-network-form legend,.ops-network-form fieldset label{font:.72rem var(--font-ui);color:var(--text-muted)}
+.ops-network-form fieldset input{min-height:0;accent-color:var(--accent-tx);vertical-align:middle}
+.ops-network-form .field input,.ops-admin-panel .field input{width:100%;min-width:0}
