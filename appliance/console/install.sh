@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 [[ $(id -u) == 0 ]] || { echo "Run as root." >&2; exit 1; }
 target=/usr/local/sbin/xcache-console
+storage=/usr/local/sbin/xcache-storage
 profile=/etc/profile.d/90-xcache-console.sh
 config=/etc/xcache-console/login-users
 action="${1:-}"
@@ -17,11 +18,12 @@ managed() {
         { [[ ! -e "$1" ]] || grep -Fq "$2" "$1"; }
 }
 managed "$target" 'XCache managed SSH console:' || { echo "Refusing unmanaged console path."; exit 1; }
+managed "$storage" 'XCache managed storage:' || { echo "Refusing unmanaged storage path."; exit 1; }
 managed "$profile" 'Managed XCache Console login hook.' || { echo "Refusing unmanaged profile path."; exit 1; }
 managed "$config" '# Managed XCache Console login accounts' || { echo "Refusing unmanaged login config."; exit 1; }
 if [[ "$action" == --uninstall ]]; then
     [[ $# == 1 ]] || exit 2
-    rm -f -- "$profile" "$target" "$config"
+    rm -f -- "$profile" "$target" "$storage" "$config"
     rmdir /etc/xcache-console 2>/dev/null || true
     echo "XCache Console uninstalled; normal SSH login unchanged."
     exit 0
@@ -38,6 +40,7 @@ if [[ -d /etc/xcache-console ]]; then
 fi
 install -d -o root -g root -m 755 /etc/xcache-console
 install -o root -g root -m 755 xcache-console "$target"
+install -o root -g root -m 755 xcache-storage "$storage"
 temp=$(mktemp /etc/xcache-console/.login-users.XXXXXX)
 trap 'rm -f -- "$temp"' EXIT
 { printf '%s\n' '# Managed XCache Console login accounts' root; [[ "$operator" == root ]] || printf '%s\n' "$operator"; } > "$temp"
