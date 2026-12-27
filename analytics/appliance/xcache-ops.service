@@ -19,6 +19,7 @@ Restart=on-failure
 RestartSec=2
 NoNewPrivileges=yes
 ProtectSystem=strict
+ReadWritePaths=/opt/lancache
 ProtectHome=yes
 PrivateTmp=yes
 ProtectKernelTunables=yes

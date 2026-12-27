@@ -40,6 +40,8 @@ export function ApplianceOperations(){
  const [busy,setBusy]=useState(false),[rebootText,setRebootText]=useState(''),[refreshKey,setRefreshKey]=useState(0),[checked,setChecked]=useState(null);
  const [downloading,setDownloading]=useState(null),[downloadNotice,setDownloadNotice]=useState(''),[downloadError,setDownloadError]=useState('');
  const downloadInFlight=useRef(false);
+ const [restoreFile,setRestoreFile]=useState(null),[restorePlan,setRestorePlan]=useState(null),[restoreText,setRestoreText]=useState(''),[restoreError,setRestoreError]=useState(''),[restoreNotice,setRestoreNotice]=useState('');
+
  useEffect(()=>{
   let stopped=false,request=null;
   async function refresh(){
@@ -80,6 +82,30 @@ export function ApplianceOperations(){
    setDownloadNotice('Download started: '+filename+' ('+(blob.size/1024).toFixed(1)+' KB). Check browser Downloads.');
   }catch(e){setDownloadError(e.message||'Download failed: browser did not complete the request')}
   finally{downloadInFlight.current=false;setDownloading(null)}
+ }
+ async function previewRestore(){
+  if(disabled||!restoreFile)return;
+  setBusy(true);setRestorePlan(null);setRestoreError('');setRestoreText('');setRestoreNotice('');
+  try{
+   if(restoreFile.size<4||restoreFile.size>2*1024*1024)throw new Error('Choose a configuration ZIP between 4 bytes and 2 MiB.');
+   if(!window.crypto?.subtle)throw new Error('Restore preview requires HTTPS or a trusted localhost connection.');
+   const bytes=await restoreFile.arrayBuffer();
+   const hash=Array.from(new Uint8Array(await window.crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+   const plan=await post('restore/preview',{sha256:hash,size:restoreFile.size});
+   setRestorePlan(plan);
+  }catch(e){setRestoreError(e.message||'Restore preview failed')}
+  finally{setBusy(false)}
+ }
+ async function executeRestore(){
+  if(disabled||restoreText!=='RESTORE'||!restorePlan?.nonce||!restorePlan.has_changes)return;
+  if(!window.confirm('Restore the reviewed configuration files? No service will restart automatically.'))return;
+  setBusy(true);setRestoreError('');setRestoreNotice('');
+  try{
+   const job=await post('restore/execute',{nonce:restorePlan.nonce,confirmation:'RESTORE'});
+   setRestoreNotice('Restore accepted · '+job.id.slice(0,8)+'. Check recent operations for the result.');
+   setSnapshot(s=>s?{...s,jobs:[...(s.jobs||[]),job]}:s);
+  }catch(e){setRestoreError('Restore not confirmed: '+e.message+'. Check recent operations before trying again.')}
+  finally{setBusy(false);setRestoreText('');setRestorePlan(null)}
  }
  async function perform(action,target,confirmation=''){
   if(disabled)return;
@@ -131,6 +157,21 @@ export function ApplianceOperations(){
       {downloadNotice&&<p role="status" className="au-note">{downloadNotice}</p>}
       {downloadError&&<p role="alert" className="error">{downloadError}</p>}
      </section>
+     {snapshot.restore_supported&&<section className="ops-action-card"><h3>Configuration restore</h3>
+      <p>Select a downloaded configuration ZIP. Only the fingerprint is sent; it must match a retained backup from this host and operator. This is not portable recovery after server loss. Scripts, credentials and cache data are never restored here.</p>
+      <label className="field"><span>Select backup ZIP</span><input type="file" accept=".zip,application/zip" disabled={disabled} onChange={event=>{setRestoreFile(event.target.files?.[0]||null);setRestorePlan(null);setRestoreText('');setRestoreError('');setRestoreNotice('')}}/></label>
+      <button type="button" disabled={disabled||!restoreFile} onClick={previewRestore}>Preview restore</button>
+      {restorePlan&&<div className="ops-backup-ready"><strong>Verified local backup · {restorePlan.backup_id.slice(0,8)}</strong>
+       <small>{restorePlan.signed?'Signed local archive':'Legacy archive matched exact retained local copy'} · XFS mount compatible</small>
+       <ul>{restorePlan.files.map(f=><li key={f.path}>{f.path}: <strong>{f.change}</strong></li>)}</ul>
+       {restorePlan.skipped.length>0&&<details><summary>Manual recovery only ({restorePlan.skipped.length})</summary><ul>{restorePlan.skipped.map(p=><li key={p}>{p}</li>)}</ul></details>}
+       {restorePlan.has_changes?<><p>Only these reviewed files will be restored; rollback is saved locally. Confirmation expires after 2 minutes. No immediate restart.</p>
+       <label className="field"><span>Type RESTORE to confirm configuration restore</span><input value={restoreText} onChange={event=>setRestoreText(event.target.value)} autoComplete="off"/></label>
+       <button type="button" disabled={disabled||restoreText!=='RESTORE'} onClick={executeRestore}>Restore configuration</button></>:<p>No configuration changes needed.</p>}
+      </div>}
+      {restoreError&&<p role="alert" className="error">{restoreError}</p>}
+      {restoreNotice&&<p role="status" className="au-note">{restoreNotice}</p>}
+     </section>}
      <section className="ops-action-card ops-tone-danger"><h3>Server reboot</h3><p>Temporarily interrupts the cache and dashboard. Confirm only in a maintenance window.</p>
       <label className="field" htmlFor="ops-reboot"><span>Type REBOOT to confirm server reboot</span><input id="ops-reboot" value={rebootText} onChange={e=>setRebootText(e.target.value)} autoComplete="off"/></label>
       <button className="ops-danger-button" type="button" disabled={disabled||rebootText!=='REBOOT'} onClick={()=>perform('reboot','host',rebootText)}>Reboot server</button>
@@ -140,7 +181,7 @@ export function ApplianceOperations(){
     {!snapshot.jobs?.length&&<p className="dash-note">No operations recorded yet.</p>}
     <div className="ops-job-list" role="list" aria-label="Recent operations">
      {(snapshot.jobs||[]).slice().reverse().map(job=><article role="listitem" className="ops-job" key={job.id}>
-      <div><strong>{job.action} / {nameFor(job.target)}</strong><small>{new Date(job.created_at*1000).toLocaleString()} · {job.id.slice(0,8)}</small></div>
+      <div><strong>{job.action} / {nameFor(job.target)}</strong><small>{new Date(job.created_at*1000).toLocaleString()} · {job.id.slice(0,8)}</small>{job.rollback_id&&<small>Rollback {job.rollback_id.slice(0,8)}{job.rollback_state?' · '+job.rollback_state.replaceAll('_',' '): ''}</small>}</div>
       <StateChip state={jobStatus(job.state)}/>
      </article>)}
     </div>

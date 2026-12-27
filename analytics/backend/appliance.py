@@ -30,6 +30,18 @@ class Submission(Action):
     confirmation: str = Field(default="", max_length=6)
 
 
+class RestorePreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    size: int = Field(strict=True, ge=4, le=2*1024*1024)
+
+
+class RestoreExecution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: Literal["RESTORE"]
+
+
 def actor(request, *, mutate=False):
     relay = os.environ.get("XCACHE_OPS_RELAY", "")
     operator = os.environ.get("XCACHE_OPS_OPERATOR", "")
@@ -69,7 +81,13 @@ def relay(data):
                   404: "Backup unavailable or expired", 409: "Operation busy, expired or already used",
                   429: "Too many pending confirmations"}
         if status in errors:
-            raise HTTPException(status, errors[status])
+            restore_errors = {
+                400: "Retained archive failed validation or confirmation invalid",
+                404: "Selected file does not match a retained local backup",
+                409: "Restore unavailable: mount/Compose incompatible, changed preview, expired confirmation or operation busy",
+            }
+            raise HTTPException(status, restore_errors.get(status, errors[status])
+                                if data.get("op") in ("restore_preview", "restore_execute") else errors[status])
         raise ValueError("Agent error")
     except (OSError, ValueError, TypeError, AttributeError):
         raise HTTPException(503, "Host agent unavailable; check status before retrying") from None
@@ -88,6 +106,16 @@ def challenge(request: Request, body: Action):
 @router.post("/execute", status_code=202)
 def execute(request: Request, body: Submission):
     return relay({"op": "submit", "actor": actor(request, mutate=True), **body.model_dump()})
+
+
+@router.post("/restore/preview")
+def restore_preview(request: Request, body: RestorePreview):
+    return relay({"op": "restore_preview", "actor": actor(request, mutate=True), **body.model_dump()})
+
+
+@router.post("/restore/execute", status_code=202)
+def restore_execute(request: Request, body: RestoreExecution):
+    return relay({"op": "restore_execute", "actor": actor(request, mutate=True), **body.model_dump()})
 
 
 @router.get("/backups/{job_id}")
