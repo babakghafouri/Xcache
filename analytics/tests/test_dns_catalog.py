@@ -64,3 +64,17 @@ def test_duplicate_domains_are_reported_without_removing_sources():
     merged = merge_catalog(default, ["same.example"], ["same.example"], "192.0.2.9")
     assert merged["sources"]["same.example"] == ["custom", "default", "xcc"]
     assert {item["source"] for item in merged["duplicates"]} == {"custom", "xcc"}
+
+def test_checked_in_reference_snapshot_merges_without_losing_any_names_or_orphan():
+    path = Path(__file__).parents[1] / "dns" / "default_catalog.json"
+    snapshot = json.loads(path.read_text(encoding="utf-8"))
+    merged = merge_catalog(snapshot, [], [], "192.0.2.44")
+
+    assert len(merged["zones"]) == 346
+    assert len(merged["records"]) == 347
+    assert merged["orphan_records"] == ["pdn.sharezilla.ir"]
+    rendered = render_unbound(merged)
+    assert 'local-data: "pdn.sharezilla.ir. A 192.0.2.44"' in rendered
+    assert 'local-zone: "pdn.sharezilla.ir." redirect' not in rendered
+    assert "185.255.208.35" not in rendered
+
