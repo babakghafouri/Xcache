@@ -40,3 +40,18 @@ jobs:
           export XCACHE_OPS_RELAY="$(openssl rand -hex 32)"
           export XCACHE_OPS_ORIGIN=http://127.0.0.1:18088
           docker compose -f analytics/docker-compose.yml -f "$fixture" -f analytics/docker-compose.operations.yml config --quiet
+
+  guarded-bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure nft tool without enabling generic firewall service
+        run: |
+          if ! command -v nft >/dev/null 2>&1; then
+            sudo systemctl mask nftables.service
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends nftables
+          fi
+      - name: Pinned cache image, real default bridge and self-loop protection
+        run: sudo --preserve-env=GITHUB_ACTIONS python3 -B appliance/tests/bridge_smoke.py

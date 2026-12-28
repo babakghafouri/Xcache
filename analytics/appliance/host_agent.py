@@ -32,8 +32,13 @@ HEX64 = re.compile(r"[a-f0-9]{64}\Z")
 UUID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z")
 STORAGE = "/opt/lancache/storage.json"
 COMPOSE = "/opt/lancache/compose.yaml"
-# Only this reviewed template can be restored by the privileged web agent.
-COMPOSE_SHA = "359f0463793d6e2c78007ffaed5458c0dc023d56629c3387c74e7d6401e8f857"
+# Only the reviewed bridge template can be restored by the privileged
+# web agent, and only with the reviewed active guard dependency. Legacy
+# host-network archives remain inspectable but never executable.
+COMPOSE_SHA = "739992897975b23c61c981b70a193269c2b584e9df2f116f93d6375e0e96ce78"
+LEGACY_HOST_COMPOSE_SHA = "359f0463793d6e2c78007ffaed5458c0dc023d56629c3387c74e7d6401e8f857"
+GUARD_DROPIN = "/etc/systemd/system/xcache-lancache.service.d/90-xcache-sni-guard.conf"
+GUARD_DROPIN_SHA = "a40ff052494c6a7fd74a04d73cbdaf15af97ecf8c3c4aebfa4ef1bedb6737639"
 RESTORE_PATHS = (COMPOSE, STORAGE)
 PASSWORD_HELPER = "/usr/local/sbin/xcache-dashboard-password"
 ADMIN_HELPERS = {
@@ -783,6 +788,16 @@ class Agent:
                 return job["id"], entries, signed
         raise Rejected(404, "File does not match a retained local backup")
 
+    def bridge_guard_ready(self):
+        try:
+            dropin = self.current_file(GUARD_DROPIN)
+            if dropin is None or digest(dropin) != GUARD_DROPIN_SHA:
+                return False
+            result = self.runner(("/usr/bin/systemctl", "is-active", "xcache-sni-guard.service"), timeout=3)
+            return result.returncode == 0 and result.stdout.strip() == "active"
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return False
+
     def build_plan(self, actor, sha, size):
         backup_id, entries, signed = self.retained_archive(actor, sha, size)
         data = entries
@@ -795,8 +810,13 @@ class Agent:
             raise Rejected(400, "Invalid storage manifest") from None
         if storage != {"mount": "/mnt/lancache", "uuid": uuid}:
             raise Rejected(409, "Backup does not match the currently mounted XFS volume")
-        if COMPOSE not in data or digest(data[COMPOSE]) != COMPOSE_SHA:
+        template = digest(data[COMPOSE]) if COMPOSE in data else None
+        if template not in (COMPOSE_SHA, LEGACY_HOST_COMPOSE_SHA):
             raise Rejected(409, "Backup contains an unreviewed Compose template")
+        blocked = ("Legacy host-network backup is preview-only; restoring it would bypass the bridge guard."
+                   if template == LEGACY_HOST_COMPOSE_SHA else
+                   "" if self.bridge_guard_ready() else
+                   "Reviewed active bridge protection is required before configuration restore.")
         baseline = {p: self.current_file(p) for p in RESTORE_PATHS}
         # Preview exact file replacement; the backup Compose bytes must be known and reviewed.
         files = [{"path": ARCHIVE_NAMES[p], "change": "unchanged" if baseline[p] == data[p] else
@@ -805,7 +825,8 @@ class Agent:
                   "backup_sha256": digest(data[p])} for p in RESTORE_PATHS]
         return {"actor": actor, "sha": sha, "size": size, "backup_id": backup_id, "signed": signed,
                 "uuid": uuid, "baseline": baseline, "data": {p: data[p] for p in RESTORE_PATHS},
-                "files": files, "skipped": sorted(ARCHIVE_NAMES[p] for p in set(data)-set(RESTORE_PATHS))}
+                "files": files, "blocked_reason": blocked,
+                "skipped": sorted(ARCHIVE_NAMES[p] for p in set(data)-set(RESTORE_PATHS))}
 
     def restore_preview(self, actor, sha, size):
         with self.lock:
@@ -816,11 +837,11 @@ class Agent:
                 raise Rejected(429, "Too many restore previews")
             plan = self.build_plan(actor, sha, size)
             changes = any(f["change"] != "unchanged" for f in plan["files"])
-            nonce = secrets.token_hex(32) if changes else None
+            nonce = secrets.token_hex(32) if changes and not plan["blocked_reason"] else None
             if nonce:
                 plan["expires"] = self.now()+120
                 self.restore_plans[digest(nonce.encode())] = plan
-            return {k: plan[k] for k in ("backup_id", "signed", "files", "skipped")} | {
+            return {k: plan[k] for k in ("backup_id", "signed", "files", "skipped", "blocked_reason")} | {
                 "nonce": nonce, "expires_in": 120, "mount_compatible": True, "has_changes": changes}
 
     def restore_submit(self, actor, nonce, confirmation):
@@ -836,6 +857,8 @@ class Agent:
                 raise Rejected(409, "Another host operation is active")
             del self.restore_plans[key]
             fresh = self.build_plan(actor, plan["sha"], plan["size"])
+            if fresh["blocked_reason"] or plan["blocked_reason"]:
+                raise Rejected(409, "Restore is no longer allowed")
             if fresh["baseline"] != plan["baseline"] or fresh["data"] != plan["data"] or fresh["uuid"] != plan["uuid"]:
                 raise Rejected(409, "Configuration changed since preview")
             job = {"id": secrets.token_hex(16), "actor": actor, "action": "restore",
@@ -850,6 +873,8 @@ class Agent:
 
     def restore_apply(self, job, plan):
         fresh = self.build_plan(job["actor"], plan["sha"], plan["size"])
+        if fresh["blocked_reason"] or plan["blocked_reason"]:
+            raise RuntimeError("Restore is no longer allowed")
         if fresh["baseline"] != plan["baseline"] or fresh["data"] != plan["data"] or fresh["uuid"] != plan["uuid"]:
             raise RuntimeError("Configuration changed since preview")
         changed = [p for p in RESTORE_PATHS if plan["baseline"][p] != plan["data"][p]]

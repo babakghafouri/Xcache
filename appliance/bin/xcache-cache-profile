@@ -24,7 +24,7 @@ index=max(500,(size*250+999)//1000)
 workers=cpu
 conn=min(32768,max(4096, int((ram/GiB)*512)//1024*1024))
 threads=min(16,max(4,int(ram/GiB)//2))
-values={'CACHE_ROOT':mount,'CACHE_DISK_SIZE':f'{size}g','CACHE_INDEX_SIZE':f'{index}m','MIN_FREE_DISK':f'{free}g','CACHE_MAX_AGE':'3560d','UPSTREAM_DNS':'1.1.1.1 8.8.8.8','NGINX_WORKER_PROCESSES':str(workers),'XCACHE_WORKER_CONNECTIONS':str(conn),'XCACHE_THREAD_COUNT':str(threads),'LOGFILE_RETENTION':'14','TZ':'Asia/Tehran'}
+values={'CACHE_ROOT':mount,'CACHE_DISK_SIZE':f'{size}g','CACHE_INDEX_SIZE':f'{index}m','MIN_FREE_DISK':f'{free}g','CACHE_MAX_AGE':'3560d','UPSTREAM_DNS':'127.0.0.11','NGINX_WORKER_PROCESSES':str(workers),'XCACHE_WORKER_CONNECTIONS':str(conn),'XCACHE_THREAD_COUNT':str(threads),'LOGFILE_RETENTION':'14','TZ':'Asia/Tehran'}
 for x in ('cache','logs'):
  p=pathlib.Path(mount)/x
  p.mkdir(exist_ok=True)

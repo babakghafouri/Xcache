@@ -1,0 +1,27 @@
+name: XCache SNI loop guard validation
+on:
+  push:
+    paths:
+      - 'appliance/sni-guard/**'
+      - '.github/workflows/xcache-sni-guard-validation.yml'
+  pull_request:
+    paths:
+      - 'appliance/sni-guard/**'
+      - '.github/workflows/xcache-sni-guard-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate installer and mocked nft ownership/rollback
+        run: |
+          bash -n appliance/sni-guard/install.sh
+          python3 -B -m unittest discover -s appliance/sni-guard/tests -v
+      - name: Install isolated namespace test tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nftables iproute2
+      - name: Rehearse actual local and bridge pre-DNAT protections in disposable namespaces
+        run: sudo --preserve-env=GITHUB_ACTIONS python3 -B appliance/sni-guard/tests/network_fixture.py

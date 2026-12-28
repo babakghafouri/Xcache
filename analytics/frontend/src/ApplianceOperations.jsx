@@ -231,7 +231,7 @@ export function ApplianceOperations(){
        <small>{restorePlan.signed?'Signed local archive':'Legacy archive matched exact retained local copy'} · XFS mount compatible</small>
        <ul>{restorePlan.files.map(f=><li key={f.path}>{f.path}: <strong>{f.change}</strong></li>)}</ul>
        {restorePlan.skipped.length>0&&<details><summary>Manual recovery only ({restorePlan.skipped.length})</summary><ul>{restorePlan.skipped.map(p=><li key={p}>{p}</li>)}</ul></details>}
-       {restorePlan.has_changes?<><p>Only these reviewed files will be restored; rollback is saved locally. Confirmation expires after 2 minutes. No immediate restart.</p>
+       {restorePlan.blocked_reason?<p role="alert" className="error">{restorePlan.blocked_reason}</p>:restorePlan.has_changes&&restorePlan.nonce?<><p>Only these reviewed files will be restored; rollback is saved locally. Confirmation expires after 2 minutes. No immediate restart.</p>
        <label className="field"><span>Type RESTORE to confirm configuration restore</span><input value={restoreText} onChange={event=>setRestoreText(event.target.value)} autoComplete="off"/></label>
        <button type="button" disabled={disabled||restoreText!=='RESTORE'} onClick={executeRestore}>Restore configuration</button></>:<p>No configuration changes needed.</p>}
       </div>}

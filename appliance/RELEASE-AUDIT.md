@@ -15,6 +15,15 @@ The next product candidate retains three further exact source histories through 
 
 The guided candidate retains the reviewed authenticated source base `6864ee1a9818a53cd119f694c9de499f5779a98e` and three separately tested feature histories: semantic console/kiosk colors and display aliases `3a9a4123312d3bacff533f12632a491b8de72eb8`, automatic appliance-scope network/cache device telemetry `7f92623101ef4035e3251afa5b3e9185c8a7f373`, and guided storage management `952fab026c8a80ab2a698ca7264f1042a0578c2d`. The merge uses disjoint source changes, retains graphical login/password/session contracts, and enables exact-head Analytics CI for this branch. A dedicated storage rehearsal runs on disposable CI loop devices only; the management menu does not provide independent-disk assignment, live migration, formatting or reclaim. No production deployment, credential change, default merge or branch deletion is performed by this consolidation.
 
+The stock-bridge candidate preserves the authenticated product base
+`7f435559f719558dcb6b2bd69d48c6fd6bcf81c3`, integrates the independently
+reviewed self-loop guard source `c9adab99ec8bd8944c27d9cd9dcb98ca7f423966`,
+and changes only the cache Compose network default, startup protection
+ordering, restore compatibility and related tests/docs. Existing adaptive
+CPU/RAM/profile, cache volumes, Analytics networks and management proxy are
+preserved. A retained legacy host-network archive is preview-only. There is
+no default merge or live deployment.
+
 ## Code layout and deliberately retained files
 
 | Area | Purpose | Disposition |

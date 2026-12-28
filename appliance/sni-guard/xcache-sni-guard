@@ -1,0 +1,610 @@
+#!/usr/bin/python3
+"""XCache managed SNI self-loop guard: dedicated nftables output table only."""
+import contextlib
+import fcntl
+import ipaddress
+import json
+import os
+import re
+from pathlib import Path
+import stat
+import subprocess
+import sys
+
+NFT = "/usr/sbin/nft"
+CONFIG = Path("/etc/xcache/sni-guard.json")
+LOCK = Path("/run/lock/xcache-sni-guard.lock")
+TABLE = "xcache_sni_guard"
+CHAIN = "output"
+PRIORITY = -5
+BRIDGE_PRIORITY = -110  # after output DNAT, before normal filter priority
+MARKER = "XCache SNI loop guard v1"
+RULES = (MARKER + " local", MARKER + " NAT IPv4", MARKER + " NAT IPv6")
+SET_TYPES = {"nat4": "ipv4_addr", "nat6": "ipv6_addr"}
+DOCKER = "/usr/bin/docker"
+COMPOSE = "/opt/lancache/compose.yaml"
+IP = "/usr/sbin/ip"
+NSENTER = "/usr/bin/nsenter"
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+
+
+class GuardError(RuntimeError):
+    pass
+
+
+def aliases_from(data):
+    if (not isinstance(data, dict) or set(data) != {"schema", "public_nat_aliases"}
+            or type(data["schema"]) is not int or data["schema"] != 1
+            or not isinstance(data["public_nat_aliases"], list)
+            or len(data["public_nat_aliases"]) > 32):
+        raise GuardError("Invalid SNI guard alias configuration.")
+    result = []
+    for value in data["public_nat_aliases"]:
+        if not isinstance(value, str) or not value or len(value) > 46 or "%" in value or "/" in value:
+            raise GuardError("NAT aliases must be exact public IP addresses, never ranges or DNS names.")
+        try:
+            addr = ipaddress.ip_address(value)
+        except ValueError as exc:
+            raise GuardError("Invalid NAT alias IP address.") from exc
+        if not addr.is_global or addr.is_multicast or addr.is_unspecified or addr.is_reserved:
+            raise GuardError("Only explicitly verified public unicast NAT aliases are allowed.")
+        if addr in result:
+            raise GuardError("Duplicate NAT alias.")
+        result.append(addr)
+    return tuple(sorted(result, key=lambda a: (a.version, int(a))))
+
+
+def read_config(path=CONFIG):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+            raise GuardError("Alias configuration must be a root-owned regular file.")
+        raw = stream.read(8193)
+    if len(raw) > 8192:
+        raise GuardError("Alias configuration is too large.")
+    def unique(items):
+        data = {}
+        for key, value in items:
+            if key in data:
+                raise GuardError("Duplicate alias configuration field.")
+            data[key] = value
+        return data
+    return aliases_from(json.loads(raw, object_pairs_hook=unique))
+
+
+def run(args, data=None):
+    cmd = (NFT, *args)
+    result = subprocess.run(cmd, input=data, text=True, env=ENV,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            timeout=20)
+    if result.returncode:
+        # Bounded diagnostic; no arbitrary process arguments or external traffic.
+        detail = " ".join(result.stderr.split())[:300]
+        raise GuardError("nft failed: " + detail)
+    return result.stdout
+
+
+@contextlib.contextmanager
+def lock():
+    fd = os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+            raise GuardError("Unsafe guard lock file.")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise GuardError("Another SNI guard operation is in progress.") from exc
+        yield
+    finally:
+        os.close(fd)
+
+
+def split_aliases(aliases):
+    return {f"nat{v}": [str(addr) for addr in aliases if addr.version == v] for v in (4, 6)}
+
+
+def host_scope():
+    return {"mode": "host", "bridge": None, "sources": {}}
+
+
+def bridge_scope(bridge, sources):
+    if not isinstance(bridge, str) or not re.fullmatch(r"br-[0-9a-f]{12}", bridge):
+        raise GuardError("Not a verified dedicated Compose bridge interface.")
+    result = {}
+    for family, value in sorted(sources.items()):
+        network = ipaddress.ip_network(value, strict=False)
+        if family not in (4, 6) or network.version != family or network.prefixlen == 0:
+            raise GuardError("Invalid cache bridge source scope.")
+        result[family] = str(network)
+    if not result:
+        raise GuardError("Cache bridge has no verified source addresses.")
+    return {"mode": "bridge", "bridge": bridge, "sources": result}
+
+
+def host_command(args, optional=False):
+    result = subprocess.run(args, text=True, env=ENV, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, timeout=30)
+    if result.returncode:
+        if optional and ("No such object" in result.stderr or "No such container" in result.stderr):
+            return None
+        raise GuardError("Could not verify local Docker/cache network configuration.")
+    return json.loads(result.stdout)
+
+
+def singleton(rows):
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        raise GuardError("Ambiguous Docker or interface inspection.")
+    return rows[0]
+
+
+def discover_scope(command=host_command, prestart=False):
+    # Read the actual Compose configuration; do not guess an interface/IP.
+    config = command((DOCKER, "compose", "-f", COMPOSE, "config", "--format", "json"))
+    services = config.get("services", {})
+    project = config.get("name")
+    if set(services) != {"monolithic"} or not isinstance(project, str) or not re.fullmatch(
+            r"[a-z0-9][a-z0-9_-]*", project):
+        raise GuardError("Expected the dedicated XCache monolithic Compose project.")
+    service = services["monolithic"]
+    if service.get("container_name") != "lancache":
+        raise GuardError("Unexpected cache container identity.")
+    restart = service.get("restart", "no")
+    if restart not in ("no", "on-failure") and not re.fullmatch(r"on-failure:[1-9][0-9]*", str(restart)):
+        raise GuardError("Cache restart policy must not auto-start before the systemd guard.")
+    existing = command((DOCKER, "container", "inspect", "lancache"), optional=True)
+    container = singleton(existing) if existing else None
+    if container:
+        labels = container.get("Config", {}).get("Labels") or {}
+        if labels.get("com.docker.compose.project") != project or labels.get("com.docker.compose.service") != "monolithic":
+            raise GuardError("Existing cache container is not the expected Compose service.")
+    running = bool(container and container.get("State", {}).get("Running"))
+    if container and container.get("HostConfig", {}).get("RestartPolicy", {}).get("Name") in ("always","unless-stopped"):
+        raise GuardError("Existing cache restart policy may bypass systemd guard ordering.")
+    if service.get("network_mode") == "host":
+        if running and container.get("HostConfig", {}).get("NetworkMode") != "host":
+            raise GuardError("Running cache network does not match configured host mode.")
+        return host_scope()
+    if service.get("network_mode") not in (None, "") or set(service.get("networks") or {}) != {"default"}:
+        raise GuardError("Only host or dedicated default Compose bridge networking is supported.")
+    published = {(str(port.get("published")), port.get("target"), port.get("protocol", "tcp"))
+                 for port in service.get("ports", []) if isinstance(port, dict)}
+    if not {("80", 80, "tcp"), ("443", 443, "tcp")} <= published:
+        raise GuardError("Bridge cache must publish the expected TCP 80/443 ports.")
+    network_config = config.get("networks", {}).get("default", {})
+    name = project + "_default"
+    if (network_config.get("name") != name or network_config.get("external")
+            or network_config.get("driver", "bridge") != "bridge"):
+        raise GuardError("Shared, external or nondefault cache networks are not supported.")
+    network = singleton(command((DOCKER, "network", "inspect", name)))
+    ident = network.get("Id", "")
+    labels = network.get("Labels") or {}
+    if (network.get("Name") != name or network.get("Driver") != "bridge"
+            or network.get("Scope") != "local" or network.get("Internal")
+            or not re.fullmatch(r"[a-f0-9]{64}", ident)
+            or labels.get("com.docker.compose.project") != project
+            or labels.get("com.docker.compose.network") != "default"):
+        raise GuardError("Cache bridge is not the dedicated Compose default network.")
+    bridge = "br-" + ident[:12]
+    option = (network.get("Options") or {}).get("com.docker.network.bridge.name")
+    if option not in (None, bridge):
+        raise GuardError("Nonstandard or shared bridge interface; refusing broad guard.")
+    interface = singleton(command((IP, "-d", "-j", "link", "show", "dev", bridge)))
+    if interface.get("ifname") != bridge or interface.get("linkinfo", {}).get("info_kind") != "bridge":
+        raise GuardError("Could not verify the actual dedicated Linux bridge.")
+    members = network.get("Containers") or {}
+    if len(members) > 1 or any(data.get("Name") != "lancache" for data in members.values()):
+        raise GuardError("Another container shares the cache bridge; no guard applied.")
+    if members and (not container or set(members) != {container.get("Id")}):
+        raise GuardError("Cache bridge member identity is ambiguous.")
+    subnets = {}
+    for entry in network.get("IPAM", {}).get("Config", []):
+        subnet = ipaddress.ip_network(entry["Subnet"], strict=True)
+        if subnet.version in subnets:
+            raise GuardError("Ambiguous cache bridge subnet.")
+        subnets[subnet.version] = subnet
+    if not subnets:
+        raise GuardError("Dedicated cache bridge has no verified IPAM subnet.")
+    # Before cache service force-recreates the container, exact endpoint IP may
+    # not exist. The ONLY fallback is this verified exclusive Compose bridge
+    # and its known IPAM subnet. Recheck exact endpoint on ExecStartPost.
+    if not running:
+        return bridge_scope(bridge, subnets)
+    networks = container.get("NetworkSettings", {}).get("Networks") or {}
+    if set(networks) != {name} or set(members) != {container.get("Id")}:
+        raise GuardError("Running cache endpoint is not exclusive on the verified bridge.")
+    endpoint = networks[name]
+    if endpoint.get("NetworkID") != ident:
+        raise GuardError("Running cache bridge identity changed.")
+    sources = {}
+    for version, key in ((4, "IPAddress"), (6, "GlobalIPv6Address")):
+        address = endpoint.get(key)
+        if not address:
+            continue
+        ip = ipaddress.ip_address(address)
+        if ip.version != version or version not in subnets or ip not in subnets[version]:
+            raise GuardError("Cache endpoint address is not in verified bridge IPAM.")
+        sources[version] = ipaddress.ip_network(f"{ip}/{ip.max_prefixlen}")
+    if not sources or set(sources) != set(subnets):
+        raise GuardError("Running cache endpoint has incomplete verified source addresses.")
+    return bridge_scope(bridge, subnets if prestart else sources)
+
+
+def bridge_rule_comment(version, target):
+    return f"{MARKER} bridge IPv{version} {target}"
+
+
+def table_text(aliases, scope=None):
+    scope = host_scope() if scope is None else scope
+    values = split_aliases(aliases)
+    sets = []
+    for name in ("nat4", "nat6"):
+        elements = " elements = { " + ", ".join(values[name]) + " }; " if values[name] else ""
+        sets.append(f" set {name} {{ type {SET_TYPES[name]}; {elements}}}")
+    lines = [f"table inet {TABLE} {{", *sets]
+    if scope["mode"] == "host":
+        lines += [f" chain {CHAIN} {{", f"  type filter hook output priority {PRIORITY}; policy accept;",
+                  f'  tcp dport 443 fib daddr type local counter reject with tcp reset comment "{RULES[0]}"',
+                  f'  tcp dport 443 ip daddr @nat4 counter reject with tcp reset comment "{RULES[1]}"',
+                  f'  tcp dport 443 ip6 daddr @nat6 counter reject with tcp reset comment "{RULES[2]}"']
+    else:
+        scope = bridge_scope(scope["bridge"], scope["sources"])
+        lines += [" chain prerouting {",
+                  f"  type filter hook prerouting priority {BRIDGE_PRIORITY}; policy accept;"]
+        for version, source in scope["sources"].items():
+            proto = "ip" if version == 4 else "ip6"
+            network = ipaddress.ip_network(source)
+            source_match = str(network.network_address) if network.prefixlen == network.max_prefixlen else str(network)
+            prefix = f'  iifname "{scope["bridge"]}" {proto} saddr {source_match} tcp dport 443'
+            lines += [f'{prefix} fib daddr type local counter drop comment "{bridge_rule_comment(version, "local")}"',
+                      f'{prefix} {proto} daddr @nat{version} counter drop comment "{bridge_rule_comment(version, "NAT")}"']
+    return "\n".join(lines + [" }", "}", ""])
+
+
+def objects(raw):
+    data = json.loads(raw)
+    if not isinstance(data, dict) or not isinstance(data.get("nftables"), list):
+        raise GuardError("Could not verify nftables JSON.")
+    return [obj for obj in data["nftables"] if "metainfo" not in obj]
+
+
+def read_table(runner=run):
+    tables = objects(runner(("-j", "list", "tables")))
+    matches = [obj["table"] for obj in tables if "table" in obj
+               and obj["table"].get("family") == "inet" and obj["table"].get("name") == TABLE]
+    if not matches:
+        return None
+    if len(matches) != 1:
+        raise GuardError("Ambiguous guard table.")
+    return objects(runner(("-j", "list", "table", "inet", TABLE)))
+
+
+def verify_match(expr, expected):
+    match = expr.get("match")
+    if not isinstance(match, dict) or match.get("op") not in ("==", "in"):
+        return False
+    left, right = match.get("left"), match.get("right")
+    if expected == "tcp":
+        return left == {"payload": {"protocol": "tcp", "field": "dport"}} and right == 443
+    if expected == "l4proto":
+        return left == {"meta": {"key": "l4proto"}} and right in ("tcp", 6)
+    if expected == "local":
+        fib = left.get("fib") if isinstance(left, dict) else None
+        return (isinstance(fib, dict) and fib.get("result") == "type"
+                and fib.get("flags") in ("daddr", ["daddr"]) and right in ("local", 2))
+    protocol, name = ("ip", "nat4") if expected == "nat4" else ("ip6", "nat6")
+    return left == {"payload": {"protocol": protocol, "field": "daddr"}} and right == "@" + name
+
+
+def source_network(value):
+    if isinstance(value, dict) and set(value) == {"prefix"}:
+        info = value["prefix"]
+        value = f"{info['addr']}/{info['len']}"
+    return ipaddress.ip_network(value, strict=False)
+
+
+def verified_table(items):
+    """Refuse collision or drift: only the precisely managed table may be replaced."""
+    if items is None:
+        return None
+    groups = {key: [] for key in ("table", "chain", "set", "rule")}
+    for obj in items:
+        if not isinstance(obj, dict) or len(obj) != 1:
+            raise GuardError("Unexpected guard table object; refusing modification.")
+        key, value = next(iter(obj.items()))
+        if key not in groups or not isinstance(value, dict):
+            raise GuardError("Unmanaged object in guard table; refusing modification.")
+        groups[key].append(value)
+    if len(groups["table"]) != 1 or len(groups["chain"]) != 1 or len(groups["set"]) != 2:
+        raise GuardError("Existing table is not the exact XCache guard; refusing modification.")
+    table, chain = groups["table"][0], groups["chain"][0]
+    mode = "host" if chain.get("name") == CHAIN else "bridge" if chain.get("name") == "prerouting" else ""
+    target_chain = CHAIN if mode == "host" else "prerouting"
+    priority = PRIORITY if mode == "host" else BRIDGE_PRIORITY
+    if (not mode or table.get("family") != "inet" or table.get("name") != TABLE
+            or table.get("flags") not in (None, [])
+            or any(chain.get(key) != value for key, value in
+                   {"family": "inet", "table": TABLE, "name": target_chain, "type": "filter",
+                    "hook": target_chain, "prio": priority, "policy": "accept"}.items())):
+        raise GuardError("Guard table or hook is not managed; refusing modification.")
+    aliases = []
+    sets_seen = set()
+    for entry in groups["set"]:
+        name = entry.get("name")
+        if (name not in SET_TYPES or name in sets_seen or entry.get("family") != "inet"
+                or entry.get("table") != TABLE or entry.get("type") != SET_TYPES[name]
+                or entry.get("flags") not in (None, []) or "timeout" in entry):
+            raise GuardError("Guard alias sets are not managed; refusing modification.")
+        sets_seen.add(name)
+        elems = entry.get("elem", [])
+        if not isinstance(elems, list):
+            elems = [elems]
+        for elem in elems:
+            if not isinstance(elem, str):
+                raise GuardError("Guard alias set contains a nonliteral address.")
+            addr = ipaddress.ip_address(elem)
+            if addr.version != (4 if name == "nat4" else 6):
+                raise GuardError("Guard alias set address family mismatch.")
+            aliases.append(str(addr))
+    counters = {}
+    scope = host_scope()
+    rules = groups["rule"]
+    if mode == "host":
+        if len(rules) != 3:
+            raise GuardError("Unexpected host guard rule count.")
+        expected = [(comment, target, None) for comment, target in zip(RULES, ("local", "nat4", "nat6"))]
+    else:
+        expected = []
+        for version in (4, 6):
+            if any(rule.get("comment") == bridge_rule_comment(version, "local") for rule in rules):
+                expected += [(bridge_rule_comment(version, "local"), "local", version),
+                             (bridge_rule_comment(version, "NAT"), f"nat{version}", version)]
+        if len(expected) != len(rules) or not expected:
+            raise GuardError("Unexpected dedicated bridge guard rule count.")
+    bridge, sources = None, {}
+    for rule, (comment, target, version) in zip(rules, expected):
+        if (rule.get("family") != "inet" or rule.get("table") != TABLE
+                or rule.get("chain") != target_chain or rule.get("comment") != comment):
+            raise GuardError("Unmanaged guard rule; refusing modification.")
+        expr = rule.get("expr", [])
+        if not isinstance(expr, list) or not all(isinstance(item, dict) and len(item) == 1 for item in expr):
+            raise GuardError("Unexpected guard rule expression.")
+        match = [item for item in expr if "match" in item]
+        # nft may emit the implicit L4 and network protocol dependencies.
+        match = [item for item in match if not verify_match(item, "l4proto")]
+        if version:
+            proto = "ip" if version == 4 else "ip6"
+            nfproto = ("ipv4", 2) if version == 4 else ("ipv6", 10)
+            match = [item for item in match if not (
+                item["match"].get("left") == {"meta":{"key":"nfproto"}}
+                and item["match"].get("op") == "==" and item["match"].get("right") in nfproto)]
+            if len(match) != 4:
+                raise GuardError("Bridge guard source/interface scope drift.")
+            iif, src = match[:2]
+            iif, src = iif["match"], src["match"]
+            if (iif.get("left") != {"meta":{"key":"iifname"}} or iif.get("op") != "=="
+                    or src.get("left") != {"payload":{"protocol":proto,"field":"saddr"}}
+                    or src.get("op") not in ("==","in")):
+                raise GuardError("Bridge guard source/interface drift.")
+            current_bridge = iif.get("right")
+            current_source = str(source_network(src.get("right")))
+            if bridge not in (None, current_bridge) or sources.get(version, current_source) != current_source:
+                raise GuardError("Bridge guard rules disagree on source scope.")
+            bridge, sources[version] = current_bridge, current_source
+            match = match[2:]
+        required = ["tcp", target]
+        if len(match) != 2 or any(not verify_match(item, name) for item, name in zip(match, required)):
+            raise GuardError("Guard destination or port match drift; refusing modification.")
+        rest = [item for item in expr if "match" not in item]
+        if (len(rest) != 2 or set(rest[0]) != {"counter"} or
+                (version and set(rest[1]) != {"drop"}) or
+                (not version and (set(rest[1]) != {"reject"} or rest[1]["reject"].get("type") != "tcp reset"))):
+            raise GuardError("Guard verdict drift; refusing modification.")
+        counters[comment] = rest[0]["counter"]
+    if mode == "bridge":
+        scope = bridge_scope(bridge, sources)
+    return {"aliases": aliases_from({"schema": 1, "public_nat_aliases": aliases}),
+            "scope": scope, "counters": counters}
+
+
+def delete_text():
+    return f"delete table inet {TABLE}\n"
+
+
+def transaction(data, runner=run, check_only=False):
+    runner(("-c", "-f", "-"), data)
+    if not check_only:
+        runner(("-f", "-"), data)
+
+
+def recognizable(items, scope):
+    # Only for rollback after our own successful atomic transaction: exact
+    # marker/rule count and object types, no unknown objects or extra rules.
+    if items is None:
+        return True
+    keys = [next(iter(item)) for item in items if isinstance(item, dict) and len(item) == 1]
+    expected = list(RULES) if scope["mode"] == "host" else [
+        bridge_rule_comment(v, target) for v in scope["sources"] for target in ("local","NAT")]
+    if sorted(keys) != sorted(["table","chain","set","set"] + ["rule"]*len(expected)):
+        return False
+    return [obj["rule"].get("comment") for obj in items if "rule" in obj] == expected
+
+
+def apply(aliases, runner=run, check_only=False, scope=None):
+    scope = host_scope() if scope is None else scope
+    old = verified_table(read_table(runner))
+    if old is not None and old["aliases"] == aliases and old["scope"] == scope:
+        return {"changed": False, "state": old}
+    # "create" refuses a same-name table introduced between inspection and
+    # transaction, rather than merging with an unmanaged table.
+    batch = (delete_text() if old is not None else "") + f"create table inet {TABLE}\n" + table_text(aliases, scope)
+    transaction(batch, runner, check_only)
+    if check_only:
+        return {"changed": False, "preview": True}
+    try:
+        current = verified_table(read_table(runner))
+        if current is None or current["aliases"] != aliases or current["scope"] != scope:
+            raise GuardError("Guard readback did not match requested aliases.")
+    except (GuardError, ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as original:
+        try:
+            # Restore only this known table, never touch a non-XCache table.
+            observed = read_table(runner)
+            if observed is not None:
+                # A normally-created batch is owned; if another writer changed
+                # it unexpectedly, don't delete their table.
+                if not recognizable(observed, scope):
+                    raise GuardError("Unexpected table ownership after apply; refusing deletion.")
+            rollback = (delete_text() if observed is not None else "")
+            if old is not None:
+                rollback += f"create table inet {TABLE}\n" + table_text(old["aliases"], old["scope"])
+            if rollback:
+                transaction(rollback, runner)
+            restored = verified_table(read_table(runner))
+            if (old is None and restored is not None or
+                    old is not None and (restored is None or (restored["aliases"] != old["aliases"] or restored["scope"] != old["scope"]))):
+                raise GuardError("Rollback verification failed.")
+        except (GuardError, ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
+            raise GuardError("Guard verification failed; rollback incomplete. Inspect dedicated table.") from exc
+        raise GuardError("Guard verification failed; previous guard configuration restored.") from original
+    return {"changed": True, "state": current}
+
+
+def remove(runner=run):
+    existing = verified_table(read_table(runner))
+    if existing is None:
+        return False
+    transaction(delete_text(), runner)
+    if read_table(runner) is not None:
+        raise GuardError("Could not verify guard removal.")
+    return True
+
+
+def running_cache(command=host_command):
+    data = command((DOCKER, "container", "inspect", "lancache"), optional=True)
+    container = singleton(data) if data else None
+    return container if container and container.get("State", {}).get("Running") else None
+
+
+def namespace_runner(fd):
+    """Fixed nft executable in a pinned network namespace, not a container shell."""
+    def invoke(args, data=None):
+        result = subprocess.run((NSENTER, f"--net=/proc/self/fd/{fd}", NFT, *args),
+                                input=data, text=True, env=ENV, pass_fds=(fd,),
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
+        if result.returncode:
+            raise GuardError("Cache namespace nft failed: " + " ".join(result.stderr.split())[:300])
+        return result.stdout
+    return invoke
+
+
+@contextlib.contextmanager
+def cache_namespace(scope, command=host_command):
+    """Verify exact live container, pin its netns FD and reject PID reuse/host namespace."""
+    if scope["mode"] != "bridge":
+        yield None
+        return
+    container = running_cache(command)
+    if container is None:
+        yield None
+        return
+    if discover_scope(command) != scope:
+        raise GuardError("Cache endpoint changed before namespace-local guard.")
+    pid = container.get("State", {}).get("Pid")
+    ident = container.get("Id", "")
+    if type(pid) is not int or pid <= 1 or not re.fullmatch(r"[a-f0-9]{64}", ident):
+        raise GuardError("Invalid live cache container PID or identity.")
+    ns_path = Path(f"/proc/{pid}/ns/net")
+    cgroup = Path(f"/proc/{pid}/cgroup").read_text()
+    if ident not in cgroup:
+        raise GuardError("Live process is not verified in the cache container cgroup.")
+    fd = os.open(ns_path, os.O_RDONLY)
+    try:
+        pinned = os.fstat(fd)
+        host = os.stat("/proc/self/ns/net")
+        identity = (pinned.st_dev, pinned.st_ino)
+        if identity == (host.st_dev, host.st_ino):
+            raise GuardError("Refusing namespace-local guard in the host namespace.")
+        def verify_pid():
+            current = running_cache(command)
+            if (not current or current.get("Id") != ident or current.get("State", {}).get("Pid") != pid
+                    or discover_scope(command) != scope):
+                raise GuardError("Cache PID/network changed during namespace-local verification.")
+            now = os.stat(ns_path)
+            if (now.st_dev, now.st_ino) != identity:
+                raise GuardError("Cache network namespace changed during guard operation.")
+        verify_pid()
+        yield namespace_runner(fd)
+        verify_pid()
+    finally:
+        os.close(fd)
+
+
+def namespace_guard(scope, action, namespace=cache_namespace):
+    # Host namespace protection already covers local output in host mode.
+    # Bridge pre-start is intentionally not delayed waiting for a future PID;
+    # after compose wait, ExecStartPost apply pins and verifies the live netns.
+    if action == "prepare":
+        return {"required": False, "pending": scope["mode"] == "bridge"}
+    with namespace(scope) as runner:
+        if runner is None:
+            return {"required": False, "pending": scope["mode"] == "bridge"}
+        if action == "status":
+            state = verified_table(read_table(runner))
+            valid = bool(state is not None and not state["aliases"] and state["scope"] == host_scope())
+            return {"required": True, "verified": valid, "state": output_state(state)}
+        result = apply((), runner=runner, check_only=action == "check", scope=host_scope())
+        if "state" in result:
+            result["state"] = output_state(result["state"])
+        return {"required": True, **result}
+
+
+def output_state(state):
+    return {"active": state is not None,
+            "public_nat_aliases": [] if state is None else list(map(str, state["aliases"])),
+            "scope": None if state is None else state["scope"],
+            "rejected": {} if state is None else state["counters"]}
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] not in ("apply", "prepare", "check", "status", "remove"):
+        print("Usage: xcache-sni-guard {apply|prepare|check|status|remove}", file=sys.stderr)
+        return 2
+    if os.geteuid() != 0:
+        print("Root required.", file=sys.stderr)
+        return 1
+    try:
+        action = sys.argv[1]
+        with lock():
+            if action == "remove":
+                if running_cache() is not None:
+                    raise GuardError("Stop the actual cache container before removing protection.")
+                print(json.dumps({"removed": remove()}))
+            elif action == "status":
+                state = verified_table(read_table())
+                output = output_state(state)
+                scope = discover_scope()
+                local = namespace_guard(scope, "status")
+                output["namespace_local"] = local
+                output["matches_config"] = bool(state is not None and
+                    state["aliases"] == read_config() and state["scope"] == scope
+                    and (not local["required"] or local["verified"]))
+                print(json.dumps(output))
+                return 0 if output["matches_config"] else 1
+            else:
+                scope = discover_scope(prestart=action == "prepare")
+                result = apply(read_config(), check_only=action == "check", scope=scope)
+                if "state" in result:
+                    result["state"] = output_state(result["state"])
+                # If namespace-local apply fails, retain the already-verified
+                # host guard; don't reopen the observed NAT hairpin path.
+                result["namespace_local"] = namespace_guard(scope, action)
+                print(json.dumps(result))
+        return 0
+    except (GuardError, ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
+        print(f"SNI guard not verified: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

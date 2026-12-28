@@ -319,12 +319,13 @@ try {
    return route.fulfill({status:202,json:job});
  });
  const restorePosts=[];
- let rejectRestore=true;
+ let rejectRestore=true,legacyBlocked=false;
  await page.route('**/api/appliance/restore/preview',route=>{
   assert.equal(route.request().headers()['x-xcache-operation'],'1');
   const args=route.request().postDataJSON();restorePosts.push(['preview',args]);
   assert.deepEqual(args,{sha256:createHash('sha256').update(backupZip).digest('hex'),size:backupZip.length});
   if(rejectRestore)return route.fulfill({status:404,json:{detail:'Selected file does not match a retained local backup'}});
+  if(legacyBlocked)return route.fulfill({json:{backup_id:fakeBackupId,signed:true,files:[{path:'xcache/cache/compose.yaml',change:'replace'}],skipped:[],nonce:null,expires_in:120,mount_compatible:true,has_changes:true,blocked_reason:'Legacy host-network backup is preview-only; restoring it would bypass the bridge guard.'}});
   return route.fulfill({json:{backup_id:fakeBackupId,signed:true,files:[{path:'xcache/cache/compose.yaml',change:'replace'}],skipped:['xcache/bin/autotune'],nonce:fakeNonce,expires_in:120,mount_compatible:true,has_changes:true}});
  });
  await page.route('**/api/appliance/restore/execute',route=>{
@@ -488,7 +489,11 @@ try {
  await restorePreview.click();
  await page.getByRole('alert').filter({hasText:'Selected file does not match a retained local backup'}).waitFor();
  assert.equal(restorePosts.length,1);
- rejectRestore=false;
+ rejectRestore=false;legacyBlocked=true;
+ await restorePreview.click();
+ await page.getByRole('alert').filter({hasText:'Legacy host-network backup is preview-only'}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Restore configuration',exact:true}).count(),0);
+ legacyBlocked=false;
  await restorePreview.click();
  await page.getByText('Signed local archive',{exact:false}).waitFor();
  await page.getByText('xcache/cache/compose.yaml:',{exact:false}).waitFor();
@@ -497,11 +502,11 @@ try {
  await page.getByLabel('Type RESTORE to confirm configuration restore').fill('RESTORE');
  page.once('dialog',dialog=>dialog.dismiss());
  await restoreButton.click();
- assert.equal(restorePosts.length,2);
+ assert.equal(restorePosts.length,3);
  page.once('dialog',dialog=>dialog.accept());
  await restoreButton.click();
  await page.getByText('Restore accepted',{exact:false}).waitFor();
- assert.equal(restorePosts.length,3);
+ assert.equal(restorePosts.length,4);
  await shot('maintenance-restore');
  await openMaintenance('System');
  assert.equal(await restorePreview.count(),0);

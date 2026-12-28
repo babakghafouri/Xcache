@@ -1,8 +1,11 @@
+name: lancache
 services:
   monolithic:
     image: lancachenet/monolithic@sha256:d51b8de81f4476d91554f975f1d4816b33c1510283c800131b3a2dd9fe0e1529
     container_name: lancache
-    network_mode: host
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
     env_file: .env
     restart: "on-failure:5"
     ulimits:

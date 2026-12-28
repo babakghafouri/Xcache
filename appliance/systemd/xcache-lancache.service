@@ -1,8 +1,10 @@
 [Unit]
 Description=XCache adaptive cache appliance
-Requires=docker.service xcache-autotune.service
-After=docker.service xcache-autotune.service network-online.target
+Requires=docker.service xcache-autotune.service xcache-sni-guard.service
+After=docker.service xcache-autotune.service xcache-sni-guard.service network-online.target
 RequiresMountsFor=/mnt/lancache
+# Refuse to start without the reviewed pre/post bridge guard dependency.
+AssertPathExists=/etc/systemd/system/xcache-lancache.service.d/90-xcache-sni-guard.conf
 [Service]
 Type=oneshot
 RemainAfterExit=yes

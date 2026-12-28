@@ -1,6 +1,6 @@
 # XCache adaptive appliance — release candidate
 
-This is the unified clean-install candidate for the pilot XCache cache/analytics stack on Ubuntu Server 26.04. It combines the validated adaptive host profiles with the Analytics dashboard, graphical ASN Usage, Add Card catalog, optional XCache Maintenance host controls with configuration download/restore, an opt-in SSH terminal console with guarded storage management, and experimental read-only Live Map / Insights. The standard distribution kernel is retained. The cache uses the official upstream [LANCache monolithic](https://github.com/lancachenet/monolithic) image pinned to the tested digest; upstream source, license and trademark notices remain in this repository.
+This is the unified clean-install candidate for the pilot XCache cache/analytics stack on Ubuntu Server 26.04. It combines the validated adaptive host profiles with the Analytics dashboard, graphical ASN Usage, Add Card catalog, optional XCache Maintenance host controls with configuration download/restore, an opt-in SSH terminal console with guarded storage management, and experimental read-only Live Map / Insights. The standard distribution kernel is retained. The cache uses the standard dedicated Compose default bridge and publishes TCP 80/443 only; the bundled pre-start/post-start self-loop guard is mandatory. The cache uses the official upstream [LANCache monolithic](https://github.com/lancachenet/monolithic) image pinned to the tested digest; upstream source, license and trademark notices remain in this repository.
 
 No credentials, host SSH keys, network or machine identities, storage UUIDs, customer data, database exports or DNS/router rules are bundled. This branch is a release candidate, not an instruction to cut over production.
 
@@ -17,7 +17,7 @@ No credentials, host SSH keys, network or machine identities, storage UUIDs, cus
 3. Clone the release candidate on that new host, inspect the approved commit and review the installer. To install the cache and Analytics together:
 
    ```bash
-   sudo git clone --single-branch --branch feature/xcache-product-next-guided https://github.com/babakghafouri/Xcache.git /opt/xcache-analytics
+   sudo git clone --single-branch --branch feature/xcache-stock-bridge-guarded https://github.com/babakghafouri/Xcache.git /opt/xcache-analytics
    cd /opt/xcache-analytics
    git rev-parse HEAD
    # Compare with the approved CI-tested candidate SHA before proceeding.
@@ -131,3 +131,70 @@ For administrator access without an SSH tunnel, see
 installer requires an explicit local private IPv4:8443 bind and a validated
 IP-SAN certificate, leaves the existing dashboard on loopback, and does not
 change any cache, DNS, or external reverse-proxy settings.
+
+
+## Standard cache bridge and mandatory self-loop guard
+
+The cache project is explicitly named `lancache` to retain the existing
+`lancache_cachedomains` and `lancache_wwwdata` named volumes and the stock
+exclusive `lancache_default` Compose bridge. Only TCP 80 and 443 are
+published. There is no DNS container/port 53 and no change to the independent
+Analytics networks, proxy/8443, cache mount, adaptive RAM/CPU sizing or pinned
+image. The adaptive profile uses Docker's embedded resolver 127.0.0.11, not a forced direct Nginx resolver. Docker uses its existing configured upstreams; verify that those upstreams resolve real publisher origins rather than redirecting traffic back to this cache. Any alternative Docker DNS configuration requires separate validation. Docker bridge normally preserves externally routed client IPs;
+localhost/hairpin traffic may have different source IPs, and NAT/conntrack
+can add throughput overhead. Measure realistic concurrent load before cutover.
+
+Fresh installation creates the enrolled filesystem profile and the stopped
+Compose container/default network first, installs the dedicated self-loop
+guard with its own nftables table/service, then starts the cache. It never
+starts an unguarded bridge; the service requires the guard and managed
+pre/post drop-in. If the bridge is missing, shared, ambiguous or protection
+cannot be verified, startup must fail closed. The installer installs the
+nft tool only if absent, masking an otherwise unconfigured generic
+`nftables.service` before package installation; it never enables or flushes
+the general firewall. Existing administrator firewall configuration is not
+replaced. See [guard README](sni-guard/README.md) for exact optional public NAT
+aliases (none guessed) and the dedicated rules.
+
+### Existing isolated pilot: reviewed maintenance migration, not automatic
+
+Do not rerun the fresh installer or remove any cache volume. A reviewed
+operator must check exact working Compose project/volume names, enrolled XFS
+mount identity, backup configuration, restore path, local recovery and
+separate management endpoint before any outage. The old reviewed host
+template SHA256 is
+`359f0463793d6e2c78007ffaed5458c0dc023d56629c3387c74e7d6401e8f857`;
+the new reviewed bridge template hash is
+`739992897975b23c61c981b70a193269c2b584e9df2f116f93d6375e0e96ce78`.
+Do not apply these steps to a customized/unreviewed host.
+
+1. In a separately approved maintenance window, preserve root-only copies of
+   existing Compose, unit, storage and guard configuration; record service
+   state and current cache/Analytics/management health. Verify `nft` is
+   installed using the above package policy. Do not start generic firewall
+   services or modify DNS/router rules.
+2. Stop the cache systemd unit; note any dependent Analytics unit that stops.
+   Preserve all bind mounts and named volumes. Install the exact reviewed
+   bridge `compose.yaml`, adaptive cache profile and cache unit. **Do not run down -v.**
+3. From `/opt/lancache`, run the existing adaptive profile and
+   `docker compose create --force-recreate` (create only, no start). Verify
+   the stopped container, project, exclusive default bridge and correct
+   retained volume names. Run the reviewed guard installer from the exact
+   source checkout: `sudo bash appliance/sni-guard/install.sh --install`.
+   Confirm guard service active and the expected pre/post dependency.
+4. Reload systemd and start the guarded cache. Verify protection using
+   `sudo /usr/local/sbin/xcache-sni-guard status` (exact host scope plus
+   namespace-local verification), Nginx syntax, TCP 80/443, controlled
+   MISS/HIT, legitimate SNI TLS, blocked own-address canary, cache data and
+   actual client-IP/log accounting. Restore only previously active dependent
+   Analytics services as needed and verify 8443 unchanged.
+5. On any failure, keep the cache stopped and use the local recovery console.
+   Do not launch an unguarded bridge or blindly restore the old host
+   template. Review the saved config/guard scope before any manual recovery.
+
+A retained, authentic old host-network backup can be previewed, but the
+web restore will not issue any restore token for it. The exact bridge
+template is restorable only with the reviewed active guard dependency; the
+agent repeats checks before writing. Guard networking, aliases, service
+definitions, and runtime cache data are not reconstructed by this limited
+configuration restore.

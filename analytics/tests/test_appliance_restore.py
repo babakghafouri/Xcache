@@ -13,6 +13,18 @@ from test_appliance_ops import submit, wait_job
 UUID = "12345678-1234-1234-1234-123456789abc"
 STORAGE = json.dumps({"mount":"/mnt/lancache","uuid":UUID}).encode()
 COMPOSE = (Path(__file__).resolve().parents[2]/"appliance/compose.yaml").read_bytes()
+LEGACY_COMPOSE = COMPOSE.replace(b"name: lancache\n", b"", 1).replace(
+    b'    ports:\n      - "80:80/tcp"\n      - "443:443/tcp"\n', b"    network_mode: host\n")
+GUARD = b"""# XCache managed SNI self-loop guard dependency
+[Unit]
+Requires=xcache-sni-guard.service
+After=xcache-sni-guard.service
+[Service]
+# Re-discover the verified network immediately before force-recreate; then
+# tighten an exclusive bridge fallback to the actual live cache endpoint.
+ExecStartPre=/usr/local/sbin/xcache-sni-guard prepare
+ExecStartPost=/usr/local/sbin/xcache-sni-guard apply
+"""
 
 
 class Host:
@@ -20,10 +32,15 @@ class Host:
         self.data = {h.COMPOSE:COMPOSE, h.STORAGE:STORAGE, h.BACKUP_PATHS[0]:b"script"}
         self.uuid = UUID
         self.fail = False
+        self.guard_active = True
+        self.guard_dropin = GUARD
         self.writes = []
         self.calls = []
 
     def read(self, path):
+        if str(path) == h.GUARD_DROPIN:
+            if self.guard_dropin is None: raise FileNotFoundError()
+            return self.guard_dropin
         if str(path) not in self.data:
             raise FileNotFoundError()
         return self.data[str(path)]
@@ -37,6 +54,9 @@ class Host:
 
     def run(self, argv, timeout=90):
         self.calls.append(argv)
+        if argv == ("/usr/bin/systemctl","is-active","xcache-sni-guard.service"):
+            return SimpleNamespace(returncode=0 if self.guard_active else 3,
+                                   stdout="active" if self.guard_active else "inactive")
         if argv[0].endswith("findmnt"):
             return SimpleNamespace(returncode=0,stdout="xfs "+self.uuid)
         if argv[0].endswith("docker") and "config" in argv:
@@ -63,6 +83,8 @@ def preview(a,raw,actor="admin"):
 
 def test_reviewed_template_hash():
     assert hashlib.sha256(COMPOSE).hexdigest()==h.COMPOSE_SHA
+    assert hashlib.sha256(LEGACY_COMPOSE).hexdigest()==h.LEGACY_HOST_COMPOSE_SHA
+    assert hashlib.sha256(GUARD).hexdigest()==h.GUARD_DROPIN_SHA
 
 
 def test_signed_branded_archive_and_noop(setup):
@@ -99,6 +121,35 @@ def test_restore_bound_actor_replay_and_rollback_record(setup):
     assert all("restart" not in x for x in host.calls)
     with pytest.raises(h.Rejected):
         a.restore_submit("admin",p["nonce"],"RESTORE")
+
+
+def test_signed_legacy_host_template_preview_only(setup):
+    a,host,_,_,_=setup
+    host.data[h.COMPOSE]=LEGACY_COMPOSE
+    job=submit(a,"backup","configuration")
+    wait_job(a,"succeeded")
+    raw=(a.backups/(job["id"]+".zip")).read_bytes()
+    host.data[h.COMPOSE]=COMPOSE
+    p=preview(a,raw)
+    assert p["signed"] and p["has_changes"]
+    assert p["nonce"] is None and "preview-only" in p["blocked_reason"]
+    assert not host.writes
+
+
+def test_bridge_restore_requires_active_reviewed_guard_and_rechecks(setup):
+    a,host,_,_,raw=setup
+    host.data[h.COMPOSE]=b"changed"
+    for guard, active in ((None,True),(b"unreviewed",True),(GUARD,False)):
+        host.guard_dropin=guard;host.guard_active=active
+        p=preview(a,raw)
+        assert p["nonce"] is None and p["blocked_reason"]
+    host.guard_dropin=GUARD;host.guard_active=True
+    p=preview(a,raw)
+    assert p["nonce"] and not p["blocked_reason"]
+    host.guard_active=False
+    with pytest.raises(h.Rejected):
+        a.restore_submit("admin",p["nonce"],"RESTORE")
+    assert not host.writes
 
 
 def test_failed_validation_reverts_changes(setup):

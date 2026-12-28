@@ -6,6 +6,9 @@ set -Eeuo pipefail
 source /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 26.04 ]] || { echo 'Validated base: Ubuntu 26.04.' >&2; exit 1; }
 src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# The default bridge must never start without the bundled guard installer.
+[[ -f "$src/sni-guard/install.sh" && -f "$src/sni-guard/xcache-sni-guard" ]] ||
+  { echo 'Reviewed bridge guard source is required; no installation performed.' >&2; exit 1; }
 mnt=/mnt/lancache
 [[ $(findmnt -rn -o FSTYPE --mountpoint "$mnt") == xfs ]] || { echo 'Mount the approved XFS disk at /mnt/lancache first.' >&2; exit 1; }
 dev=$(findmnt -rn -o SOURCE --mountpoint "$mnt")
@@ -21,6 +24,21 @@ if [[ ${1:-} == --analytics ]]; then
 fi
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends docker.io docker-compose-v2 docker-buildx git curl ca-certificates sysstat ethtool xfsprogs
+# Install only the nft tool if missing. Never enable or load the generic
+# distribution nftables service, whose default rules may flush other tables.
+if ! command -v nft >/dev/null 2>&1; then
+  # Debian packages may call systemctl during install. Mask the generic
+  # service before installation; do not touch an existing administrator unit.
+  if [[ ! -e /etc/systemd/system/nftables.service && ! -L /etc/systemd/system/nftables.service ]] &&
+     ! systemctl is-active --quiet nftables.service; then
+    systemctl mask nftables.service
+  else
+    echo 'Existing nftables service configuration: review package deployment manually.' >&2
+    exit 1
+  fi
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nftables
+fi
+command -v nft >/dev/null || { echo 'nft tool unavailable.' >&2; exit 1; }
 install -d -m 755 /opt/lancache/hooks /etc/xcache
 install -m 755 "$src/bin/xcache-autotune" "$src/bin/xcache-cache-profile" /usr/local/sbin/
 install -m 644 "$src/systemd/xcache-autotune.service" "$src/systemd/xcache-lancache.service" /etc/systemd/system/
@@ -33,6 +51,14 @@ PY
 docker pull lancachenet/monolithic@sha256:d51b8de81f4476d91554f975f1d4816b33c1510283c800131b3a2dd9fe0e1529
 systemctl daemon-reload
 systemctl enable --now xcache-autotune.service
+# Configure only the enrolled storage and create the exclusive default
+# Compose bridge/container without opening any published port yet.
+/usr/local/sbin/xcache-cache-profile
+(cd /opt/lancache && docker compose create)
+# The guard installer validates the reviewed exclusive bridge, installs its
+# own nftables table/service, and refuses to start on an ambiguous scope.
+bash "$src/sni-guard/install.sh" --install
+systemctl is-active --quiet xcache-sni-guard.service
 systemctl enable --now xcache-lancache.service
 docker exec lancache nginx -t
 if [[ ${1:-} == --analytics ]]; then
