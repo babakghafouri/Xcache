@@ -167,6 +167,9 @@ try {
  await page.setViewportSize({width:2048,height:900});await shot('geography-light');
  await go('Live logs');
  await page.locator('.panel-head .tag').getByText('متصل',{exact:true}).waitFor();
+ await page.getByText('Visible HTTP:',{exact:false}).waitFor();
+ await page.getByRole('columnheader',{name:'کشور / شهر',exact:true}).waitFor();
+ await page.getByRole('columnheader',{name:'ISP / ASN',exact:true}).waitFor();
  await page.getByRole('button',{name:'توقف',exact:true}).click();
  await page.locator('.panel-head .tag').getByText('متوقف',{exact:true}).waitFor();
  await page.getByRole('button',{name:'ادامه',exact:true}).click();
