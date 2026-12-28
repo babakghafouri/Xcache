@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from fastapi import Body, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
 from common.db import connect
 from backend.network import NetworkSampler
@@ -427,6 +427,35 @@ def storage_capacity():
 @app.get('/health')
 def health():
     query('SELECT 1'); return {'status':'ok'}
+
+
+@app.get('/api/assistant/context')
+def assistant_context(period: str = '1h'):
+    from backend.assistant import aggregate, config
+    if period not in ('15m', '1h', '24h'):
+        raise HTTPException(422, 'Invalid assistant range')
+    w,p,a,b,_=conditions(period,None,None)
+    total=query(f'''SELECT {METRICS}, countIf(http_status>=400 AND http_status<500) AS errors_4xx,
+        countIf(http_status>=500 AND http_status<600) AS errors_5xx FROM {BASE} WHERE {w}''',p)[0]
+    top=query(f'''SELECT service,{METRICS}, countIf(http_status>=400 AND http_status<500) AS errors_4xx,
+        countIf(http_status>=500 AND http_status<600) AS errors_5xx FROM {BASE}
+        WHERE {w} GROUP BY service ORDER BY total_bytes DESC LIMIT 15''',p)
+    return {'configured':bool(config()[0]), 'context':aggregate(total,top,resources.snapshot(),period,a,b)}
+
+@app.post('/api/assistant/ask')
+def assistant_ask(payload: dict = Body(...), x_xcache_ai: str | None = Header(default=None)):
+    from backend.assistant import ask, config, validate_question, AssistantError
+    if x_xcache_ai != '1' or payload.get('consent') is not True:
+        raise HTTPException(403, 'Explicit consent required to send aggregate data to OpenAI')
+    if not config()[0]:
+        raise HTTPException(503, 'OpenAI API key is not configured')
+    try:
+        question=validate_question(payload.get('question'))
+        context=assistant_context(payload.get('period','1h'))['context']
+        return {'answer':ask(question,context), 'period':context['period'],
+                'start':context['start'], 'end':context['end']}
+    except AssistantError as exc:
+        raise HTTPException(400,str(exc)) from None
 
 @app.get('/api/kpi')
 def kpi(period:str='24h',start:datetime|None=None,end:datetime|None=None):

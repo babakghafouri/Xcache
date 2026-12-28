@@ -82,6 +82,8 @@ services:
     build: {context: ., dockerfile: backend/Dockerfile}
     environment:
       <<: *db-env
+      XCACHE_OPENAI_API_KEY: ${XCACHE_OPENAI_API_KEY:-}
+      XCACHE_OPENAI_MODEL: ${XCACHE_OPENAI_MODEL:-gpt-4.1-mini}
       CACHE_CAPACITY_CONFIGURED: ${CACHE_CAPACITY_PATH:+true}
       COLLECTOR_STATE_PATH: /collector-state
       BATCH_SIZE: ${BATCH_SIZE:-2000}
