@@ -36,7 +36,11 @@ network. Mixed/shared/unknown networking is refused.
   to the exclusive cache bridge. Prerouting uses DROP because a TCP reset
   reject is not valid at that hook; a blocked upstream may time out rather
   than fail immediately. A Docker network without a verified IPv6
-  endpoint/subnet has no IPv6 bridge rule.
+  endpoint/subnet has no IPv6 bridge rule. A DNS answer directly to the
+  container's own loopback or exact container IP can stay inside the
+  container network namespace, outside this host bridge guard. This guard
+  addresses the host-interface/public NAT hairpin scenario; preserve
+  upstream DNS hygiene rather than claiming arbitrary self-answer coverage.
 
 Neither mode changes TCP 80, 8088 or 8443, remote/public HTTPS that is not
 an explicitly listed NAT alias, other protocols or global firewall policy.

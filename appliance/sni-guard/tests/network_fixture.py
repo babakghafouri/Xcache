@@ -117,7 +117,7 @@ try:
     time.sleep(.2)
     if any(p.poll() is not None for p in processes):
         raise RuntimeError("Fixture listener failed to start.")
-    sentinel='table inet fixture_other { chain unrelated { type filter hook input priority 5; policy accept; } }'
+    sentinel='table inet fixture_other {\n chain unrelated {\n type filter hook input priority 5; policy accept;\n }\n}\n'
     nft_runner(("-f","-"),sentinel)
     alias=g.aliases_from({"schema":1,"public_nat_aliases":["8.8.8.8","2606:4700:4700::1111"]})
     for address in ("10.254.1.1","fd00:254:1::1","8.8.8.8","2606:4700:4700::1111"):
@@ -157,7 +157,7 @@ try:
     ns(remote,IP,"route","add","10.254.2.0/24","via","10.254.1.1")
     ns(remote,IP,"-6","route","add","fd00:254:2::/64","via","fd00:254:1::1")
     # Simulate Docker's published-port destination NAT on the bridge source.
-    dnat=f'table ip fixture_dnat {{ chain prerouting {{ type nat hook prerouting priority dstnat; policy accept; iifname "{bridge}" ip daddr 10.254.1.1 tcp dport 443 dnat to 10.254.1.2:443; }} }}'
+    dnat=f'table ip fixture_dnat {{\n chain prerouting {{\n type nat hook prerouting priority dstnat; policy accept;\n iifname "{bridge}" ip daddr 10.254.1.1 tcp dport 443 dnat to 10.254.1.2:443\n }}\n}}\n'
     nft_runner(("-f","-"),dnat)
     connect(cache,"10.254.1.1",443,True)  # real DNAT path before guard
     connect(cache,"8.8.8.8",443,True)

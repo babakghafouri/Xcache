@@ -500,8 +500,11 @@ def main():
                 print(json.dumps({"removed": remove()}))
             elif action == "status":
                 state = verified_table(read_table())
-                print(json.dumps(output_state(state)))
-                return 0 if state is not None else 1
+                output = output_state(state)
+                output["matches_config"] = bool(state is not None and
+                    state["aliases"] == read_config() and state["scope"] == discover_scope())
+                print(json.dumps(output))
+                return 0 if output["matches_config"] else 1
             else:
                 result = apply(read_config(), check_only=action == "check", scope=discover_scope(prestart=action == "prepare"))
                 if "state" in result:
