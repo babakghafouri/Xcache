@@ -33,7 +33,9 @@ try {
  await page.locator('.dash-network canvas').waitFor();
  await page.getByRole('heading',{name:'Collector pipeline',exact:true}).waitFor();
  await page.getByText('LAST REQUEST IN SELECTED RANGE',{exact:true}).waitFor();
- assert.notEqual(await page.locator('.xcc-summary-last strong').textContent(),'No recorded requests');
+ const expectedLastRequest=await page.evaluate(async()=>{const r=await fetch('/api/kpi?period=1h',{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('KPI fixture unavailable');const k=await r.json();if(!k.last_request_at)throw Error('Missing seeded last request');return new Date(k.last_request_at).toLocaleString('fa-IR',{hour12:false});});
+ await page.locator('.xcc-summary-last strong').filter({hasText:expectedLastRequest}).waitFor();
+ assert.equal(await page.locator('.xcc-summary-last strong').textContent(),expectedLastRequest);
  await page.getByText('Queue depth',{exact:true}).waitFor();
  await page.getByRole('heading',{name:'Active alerts',exact:true}).waitFor();
  await page.locator('.dash-alerts .alert-row.warning').getByText('Host CPU utilization is high').waitFor();

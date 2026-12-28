@@ -40,7 +40,7 @@ function XCCSummary({kpi,auto}){
    <ActivityChip label="Disk write" value={fresh(disk)?byteRate(io.write_bps):'—'} active={fresh(disk)&&io.write_bps>0} color="var(--accent-tx)"/>
    <ActivityChip label="CPU busy" value={fresh(res)?pc(ram.cpu_pct):'—'} active={fresh(res)&&ram.cpu_pct>0} color="var(--accent-ok)"/>
   </div>
-  <div className="xcc-summary-last"><small>LAST REQUEST IN SELECTED RANGE · RAM indicator shows usage changes, not memory bandwidth</small><strong>{known&&k.last_request_at?date(k.last_request_at):'No recorded requests or unavailable'}</strong></div>
+  <div className="xcc-summary-last"><small>LAST REQUEST IN SELECTED RANGE</small><strong>{known?(k.last_request_at?date(k.last_request_at):'No recorded requests'):'Unavailable'}</strong></div><p className="dash-note" style={{padding:'0 1rem .5rem'}}>RAM indicator shows usage changes, not memory bandwidth.</p>
  </section>;
 }
 function BarLine({label,value,total,color}){return <div className="proto-bar-row"><span className="proto-label">{label}</span><span className="proto-track"><span className="proto-fill" style={{width:clamp(total?100*value/total:0)+'%',background:color}}/></span><span className="dash-num">{n(value)}</span></div>}
