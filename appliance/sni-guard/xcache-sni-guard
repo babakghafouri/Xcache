@@ -24,6 +24,7 @@ SET_TYPES = {"nat4": "ipv4_addr", "nat6": "ipv6_addr"}
 DOCKER = "/usr/bin/docker"
 COMPOSE = "/opt/lancache/compose.yaml"
 IP = "/usr/sbin/ip"
+NSENTER = "/usr/bin/nsenter"
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
 
 
@@ -479,6 +480,85 @@ def remove(runner=run):
     return True
 
 
+def running_cache(command=host_command):
+    data = command((DOCKER, "container", "inspect", "lancache"), optional=True)
+    container = singleton(data) if data else None
+    return container if container and container.get("State", {}).get("Running") else None
+
+
+def namespace_runner(fd):
+    """Fixed nft executable in a pinned network namespace, not a container shell."""
+    def invoke(args, data=None):
+        result = subprocess.run((NSENTER, f"--net=/proc/self/fd/{fd}", NFT, *args),
+                                input=data, text=True, env=ENV, pass_fds=(fd,),
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
+        if result.returncode:
+            raise GuardError("Cache namespace nft failed: " + " ".join(result.stderr.split())[:300])
+        return result.stdout
+    return invoke
+
+
+@contextlib.contextmanager
+def cache_namespace(scope, command=host_command):
+    """Verify exact live container, pin its netns FD and reject PID reuse/host namespace."""
+    if scope["mode"] != "bridge":
+        yield None
+        return
+    container = running_cache(command)
+    if container is None:
+        yield None
+        return
+    if discover_scope(command) != scope:
+        raise GuardError("Cache endpoint changed before namespace-local guard.")
+    pid = container.get("State", {}).get("Pid")
+    ident = container.get("Id", "")
+    if type(pid) is not int or pid <= 1 or not re.fullmatch(r"[a-f0-9]{64}", ident):
+        raise GuardError("Invalid live cache container PID or identity.")
+    ns_path = Path(f"/proc/{pid}/ns/net")
+    cgroup = Path(f"/proc/{pid}/cgroup").read_text()
+    if ident not in cgroup:
+        raise GuardError("Live process is not verified in the cache container cgroup.")
+    fd = os.open(ns_path, os.O_RDONLY)
+    try:
+        pinned = os.fstat(fd)
+        host = os.stat("/proc/self/ns/net")
+        identity = (pinned.st_dev, pinned.st_ino)
+        if identity == (host.st_dev, host.st_ino):
+            raise GuardError("Refusing namespace-local guard in the host namespace.")
+        def verify_pid():
+            current = running_cache(command)
+            if (not current or current.get("Id") != ident or current.get("State", {}).get("Pid") != pid
+                    or discover_scope(command) != scope):
+                raise GuardError("Cache PID/network changed during namespace-local verification.")
+            now = os.stat(ns_path)
+            if (now.st_dev, now.st_ino) != identity:
+                raise GuardError("Cache network namespace changed during guard operation.")
+        verify_pid()
+        yield namespace_runner(fd)
+        verify_pid()
+    finally:
+        os.close(fd)
+
+
+def namespace_guard(scope, action, namespace=cache_namespace):
+    # Host namespace protection already covers local output in host mode.
+    # Bridge pre-start is intentionally not delayed waiting for a future PID;
+    # after compose wait, ExecStartPost apply pins and verifies the live netns.
+    if action == "prepare":
+        return {"required": False, "pending": scope["mode"] == "bridge"}
+    with namespace(scope) as runner:
+        if runner is None:
+            return {"required": False, "pending": scope["mode"] == "bridge"}
+        if action == "status":
+            state = verified_table(read_table(runner))
+            valid = bool(state is not None and not state["aliases"] and state["scope"] == host_scope())
+            return {"required": True, "verified": valid, "state": output_state(state)}
+        result = apply((), runner=runner, check_only=action == "check", scope=host_scope())
+        if "state" in result:
+            result["state"] = output_state(result["state"])
+        return {"required": True, **result}
+
+
 def output_state(state):
     return {"active": state is not None,
             "public_nat_aliases": [] if state is None else list(map(str, state["aliases"])),
@@ -497,18 +577,28 @@ def main():
         action = sys.argv[1]
         with lock():
             if action == "remove":
+                if running_cache() is not None:
+                    raise GuardError("Stop the actual cache container before removing protection.")
                 print(json.dumps({"removed": remove()}))
             elif action == "status":
                 state = verified_table(read_table())
                 output = output_state(state)
+                scope = discover_scope()
+                local = namespace_guard(scope, "status")
+                output["namespace_local"] = local
                 output["matches_config"] = bool(state is not None and
-                    state["aliases"] == read_config() and state["scope"] == discover_scope())
+                    state["aliases"] == read_config() and state["scope"] == scope
+                    and (not local["required"] or local["verified"]))
                 print(json.dumps(output))
                 return 0 if output["matches_config"] else 1
             else:
-                result = apply(read_config(), check_only=action == "check", scope=discover_scope(prestart=action == "prepare"))
+                scope = discover_scope(prestart=action == "prepare")
+                result = apply(read_config(), check_only=action == "check", scope=scope)
                 if "state" in result:
                     result["state"] = output_state(result["state"])
+                # If namespace-local apply fails, retain the already-verified
+                # host guard; don't reopen the observed NAT hairpin path.
+                result["namespace_local"] = namespace_guard(scope, action)
                 print(json.dumps(result))
         return 0
     except (GuardError, ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:

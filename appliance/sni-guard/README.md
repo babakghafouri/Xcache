@@ -36,11 +36,22 @@ network. Mixed/shared/unknown networking is refused.
   to the exclusive cache bridge. Prerouting uses DROP because a TCP reset
   reject is not valid at that hook; a blocked upstream may time out rather
   than fail immediately. A Docker network without a verified IPv6
-  endpoint/subnet has no IPv6 bridge rule. A DNS answer directly to the
-  container's own loopback or exact container IP can stay inside the
-  container network namespace, outside this host bridge guard. This guard
-  addresses the host-interface/public NAT hairpin scenario; preserve
-  upstream DNS hygiene rather than claiming arbitrary self-answer coverage.
+  endpoint/subnet has no IPv6 bridge rule.
+- After the bridge cache starts, a separate local-output guard is also
+  installed inside its exact network namespace by host root using
+  nsenter with a pinned namespace file descriptor. The live Compose
+  container ID, process cgroup, PID, namespace inode and bridge endpoint
+  are verified before and after the operation; the host namespace is
+  refused and no container NET_ADMIN grant, injected shell or image
+  change is needed. The namespace rule rejects TCP 443 to the container's
+  own local addresses (including loopback/exact endpoint); the already
+  verified host pre-DNAT guard continues to cover public NAT aliases.
+  If namespace-local verification fails, the host guard remains in place
+  and startup verification reports failure. The local rule is installed
+  post-start, not before the first container process runs. A Docker
+  autonomous on-failure restart may recreate the namespace; reapply and
+  verify the guard after any such restart. Preserve upstream DNS hygiene;
+  do not claim zero startup window for arbitrary container-local answers.
 
 Neither mode changes TCP 80, 8088 or 8443, remote/public HTTPS that is not
 an explicitly listed NAT alias, other protocols or global firewall policy.
@@ -126,8 +137,9 @@ scope discovery and refusal of shared bridges, idempotence, atomic
 replacement and rollback. The dedicated GitHub Actions fixture uses
 disposable network namespaces with actual nftables packet handling,
 IPv4/IPv6 local/public-alias paths, dynamic local addresses, a simulated
-pre-DNAT published port, an unrelated source, and unaffected remote
-HTTPS, inbound connections and dashboard port. Public test addresses
+pre-DNAT published port, an unrelated source, pinned namespace-local
+loopback/own endpoint rejection and unaffected remote HTTPS, inbound
+connections and dashboard port. Public test addresses
 exist only inside the isolated topology; no external traffic/certificates
 or production firewall rules are used.
 

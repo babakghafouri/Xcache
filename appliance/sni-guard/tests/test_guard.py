@@ -1,3 +1,4 @@
+import contextlib
 import importlib.machinery
 import importlib.util
 import ipaddress
@@ -147,6 +148,23 @@ class GuardTests(unittest.TestCase):
             g.apply(ALIASES,nft)
         self.assertEqual(g.verified_table(nft.items)["aliases"],old)
         self.assertEqual([kind for kind,_ in nft.batches],["check","apply","check","apply"])
+
+    def test_namespace_local_guard_never_runs_during_prestart_and_checks_exact_scope(self):
+        scope=g.bridge_scope(BRIDGE,{4:"172.19.0.2/32"})
+        def forbidden(_):
+            raise AssertionError("namespace should not be opened during prepare")
+        self.assertTrue(g.namespace_guard(scope,"prepare",namespace=forbidden)["pending"])
+        nft=FakeNft(None,lambda batch:nft_items((),g.host_scope()))
+        @contextlib.contextmanager
+        def pinned(value):
+            self.assertEqual(value,scope)
+            yield nft
+        result=g.namespace_guard(scope,"apply",namespace=pinned)
+        self.assertTrue(result["required"])
+        self.assertTrue(result["changed"])
+        self.assertTrue(g.namespace_guard(scope,"status",namespace=pinned)["verified"])
+        self.assertIn("fib daddr type local",nft.batches[0][1])
+        self.assertNotIn("8.8.8.8",nft.batches[0][1])
 
     def test_bridge_discovery_verifies_dedicated_compose_members_and_fallback(self):
         service={"container_name":"lancache","networks":{"default":None},

@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """CI-only actual nftables host and dedicated bridge network namespace rehearsal."""
+import contextlib
 import importlib.machinery
 import importlib.util
 import os
@@ -65,6 +66,7 @@ while True:
     p=subprocess.Popen((IP,"netns","exec",name,PY,"-u","-c",script,address,str(port)),
                        stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
     processes.append(p)
+    return p
 
 
 def nft_runner(args,data=None):
@@ -174,6 +176,33 @@ try:
     state=g.verified_table(g.read_table(nft_runner))
     assert state["scope"]==scope
     assert state["counters"][g.bridge_rule_comment(4,"local")]["packets"]>0
+
+    # Post-start namespace-local guard on a pinned actual namespace FD:
+    # these local connections never traverse the host bridge prerouting.
+    cache_listener=listener(cache,"0.0.0.0",443)
+    listener(cache,"::",443)
+    time.sleep(.2)
+    for address in ("127.0.0.1","::1","10.254.2.2","fd00:254:2::2"):
+        connect(cache,address,443,True)
+    fd=os.open(f"/proc/{cache_listener.pid}/ns/net",os.O_RDONLY)
+    try:
+        assert os.fstat(fd).st_ino != os.stat("/proc/self/ns/net").st_ino
+        @contextlib.contextmanager
+        def pinned(_):
+            yield g.namespace_runner(fd)
+        local=g.namespace_guard(scope,"apply",namespace=pinned)
+        assert local["required"] and local["changed"]
+        for address in ("127.0.0.1","::1","10.254.2.2","fd00:254:2::2"):
+            connect(cache,address,443,False)
+        connect(cache,"10.254.1.2",443,True)
+        connect(cache,"10.254.2.1",8088,True)
+        connect(other,"10.254.1.1",443,True)
+        assert g.namespace_guard(scope,"status",namespace=pinned)["verified"]
+        assert g.remove(g.namespace_runner(fd))
+        connect(cache,"127.0.0.1",443,True)
+    finally:
+        os.close(fd)
+    print("Verified actual pinned namespace-local IPv4/IPv6 loopback and own-endpoint rejection via host nsenter.")
     assert g.remove(nft_runner)
     connect(cache,"10.254.1.1",443,True)
     assert "fixture_other" in nft_runner(("-j","list","tables"))
