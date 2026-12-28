@@ -9,12 +9,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from fastapi import Body, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
 from common.db import connect
+from backend.geo_local import geo, summarize
 from backend.network import NetworkSampler
 from backend.resources import ResourceSampler
 from backend.storage import StorageSampler
+from backend.ip_intelligence import classify_ip, lookup_rdap
 from backend.capacity import cache_capacity
 from backend.dns_health import inspect_dns_listeners
 from backend.collector import collector_status
@@ -428,6 +430,35 @@ def storage_capacity():
 def health():
     query('SELECT 1'); return {'status':'ok'}
 
+
+@app.get('/api/assistant/context')
+def assistant_context(period: str = '1h'):
+    from backend.assistant import aggregate, config
+    if period not in ('15m', '1h', '24h'):
+        raise HTTPException(422, 'Invalid assistant range')
+    w,p,a,b,_=conditions(period,None,None)
+    total=query(f'''SELECT {METRICS}, countIf(http_status>=400 AND http_status<500) AS errors_4xx,
+        countIf(http_status>=500 AND http_status<600) AS errors_5xx FROM {BASE} WHERE {w}''',p)[0]
+    top=query(f'''SELECT service,{METRICS}, countIf(http_status>=400 AND http_status<500) AS errors_4xx,
+        countIf(http_status>=500 AND http_status<600) AS errors_5xx FROM {BASE}
+        WHERE {w} GROUP BY service ORDER BY total_bytes DESC LIMIT 15''',p)
+    return {'configured':bool(config()[0]), 'context':aggregate(total,top,resources.snapshot(),period,a,b)}
+
+@app.post('/api/assistant/ask')
+def assistant_ask(payload: dict = Body(...), x_xcache_ai: str | None = Header(default=None)):
+    from backend.assistant import ask, config, validate_question, AssistantError
+    if x_xcache_ai != '1' or payload.get('consent') is not True:
+        raise HTTPException(403, 'Explicit consent required to send aggregate data to OpenAI')
+    if not config()[0]:
+        raise HTTPException(503, 'OpenAI API key is not configured')
+    try:
+        question=validate_question(payload.get('question'))
+        context=assistant_context(payload.get('period','1h'))['context']
+        return {'answer':ask(question,context), 'period':context['period'],
+                'start':context['start'], 'end':context['end']}
+    except AssistantError as exc:
+        raise HTTPException(400,str(exc)) from None
+
 @app.get('/api/kpi')
 def kpi(period:str='24h',start:datetime|None=None,end:datetime|None=None):
     w,p,a,b,s=conditions(period,start,end); step=bucket(s,True)
@@ -479,8 +510,40 @@ def service_series(period:str='24h',start:datetime|None=None,end:datetime|None=N
 @app.get('/api/geography')
 def geography(period:str='24h',start:datetime|None=None,end:datetime|None=None):
     w,p,*_=conditions(period,start,end)
-    return query(f'''SELECT country,region,city,asn,isp,{METRICS},uniqExact(client_ip) AS unique_ips
-      FROM {BASE} WHERE {w} GROUP BY country,region,city,asn,isp ORDER BY total_bytes DESC LIMIT 100''',p)
+    data = query(f'''SELECT client_ip, argMax(country,ts) AS country, argMax(region,ts) AS region,
+      argMax(city,ts) AS city, argMax(asn,ts) AS asn, argMax(isp,ts) AS isp, {METRICS}
+      FROM {BASE} WHERE {w} GROUP BY client_ip ORDER BY total_bytes DESC LIMIT 15001''',p)
+    rows = summarize(data[:15000])
+    if rows:
+        rows[0]['limited'] = len(data) > 15000
+    return rows
+
+
+@app.get('/api/network-intelligence/sources')
+def geo_sources():
+    return {'sources': geo.sources, 'external_rdap': os.getenv('XCA_RDAP_ENABLED','false').lower() in ('true','1','yes')}
+
+@app.get('/api/network-intelligence/ip')
+async def network_intelligence_ip(ip: str, period: str = '24h', start: datetime | None = None, end: datetime | None = None):
+    """Authenticated dashboard detail: classify an IP and summarize only observed cache logs."""
+    classification = classify_ip(ip)
+    if not classification['valid']:
+        raise HTTPException(422, 'Invalid IP address')
+    w, p, *_ = conditions(period, start, end, classification['ip'])
+    observed = await run_in_threadpool(query, f'''SELECT any(country) AS country, any(region) AS region,
+        any(city) AS city, any(asn) AS asn, any(isp) AS isp, {METRICS},
+        min(ts) AS first_seen, max(ts) AS last_seen, uniqExact(cache_id) AS cache_nodes
+        FROM {BASE} WHERE {w} GROUP BY client_ip LIMIT 1''', p)
+    rdap = await run_in_threadpool(lookup_rdap, classification['ip'])
+    return {
+        'classification': classification,
+        'local': geo.lookup(classification['ip']),
+        'observed_cache_traffic': observed[0] if observed else None,
+        'rdap': rdap,
+        'geography_note': 'GeoIP values are approximate and reflect locally enriched cache-log observations only.',
+        'privacy_note': 'No client IP is sent to an external service unless RDAP is explicitly enabled by the administrator.',
+    }
+
 
 @app.get('/api/users')
 def users(period:str='24h',start:datetime|None=None,end:datetime|None=None,group:str='ip',search:str='',ip:str='',service:str='',status:str='',limit:int=Query(50,ge=1,le=200),offset:int=Query(0,ge=0,le=100000)):

@@ -52,6 +52,9 @@ api 'alerts/history?limit=100' | python -c 'import json,sys; assert isinstance(j
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/kpi")" = 401 ]
 curl -fsS -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" "$base/" | grep -q 'id="root"'
 api 'kpi?period=15m' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["total_bytes"]==1500 and x["hit_bytes"]==1000 and x["miss_bytes"]==500'
+api 'assistant/context?period=15m' | python -c 'import json,sys; x=json.load(sys.stdin); assert not x["configured"] and x["context"]["http"]["total_bytes"]==1500 and x["context"]["http"]["hit_bytes"]==1000; assert "192.0.2.10" not in json.dumps(x) and "cache.steamcontent.com" not in json.dumps(x)'
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/assistant/context")" = 401 ]
+[ "$(curl -s -o /dev/null -w '%{http_code}' -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" -H 'Content-Type: application/json' --data '{"question":"Explain HIT","consent":true}' "$base/api/assistant/ask")" = 403 ]
 api 'timeseries?period=15m' | python -c 'import json,sys; assert json.load(sys.stdin)["points"]'
 api 'timeseries?period=1m' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["bucket_seconds"]==1 and x["points"]'
 api 'network' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["available"] and x["interfaces"] and len(x["points"])>=2'

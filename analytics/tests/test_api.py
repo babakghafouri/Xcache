@@ -263,3 +263,14 @@ def test_dns_listener_endpoint_uses_read_only_procfs_inspector(monkeypatch):
     monkeypatch.setenv("DNS_PROC_ROOT", "/isolated/proc")
     assert api.dns_listener_stats() == expected
     assert observed == ["/isolated/proc"]
+
+def test_assistant_requires_consent_and_key(monkeypatch):
+    import backend.main as api
+    monkeypatch.delenv("XCACHE_OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(api, "query", lambda *a, **k: (_ for _ in ()).throw(AssertionError("query must not run")))
+    with pytest.raises(HTTPException) as exc:
+        api.assistant_ask({"question":"Why HIT?", "consent":True}, None)
+    assert exc.value.status_code == 403
+    with pytest.raises(HTTPException) as exc:
+        api.assistant_ask({"question":"Why HIT?", "consent":True}, "1")
+    assert exc.value.status_code == 503
