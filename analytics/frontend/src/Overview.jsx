@@ -16,10 +16,32 @@ const b=v=>scaled(v,['B','KB','MB','GB','TB','PB']),bps=v=>scaled(v,['bps','Kbps
 const pc=v=>v==null?'—':n(v)+'%';
 const clamp=v=>Math.max(0,Math.min(100,v||0));
 function DashCard({title,extra,children,kind=''}){return <section className={'md-card dash-card '+kind}><header className="md-card-header"><h2 className="card-title">{title}</h2>{extra}</header><div className="md-card-body">{children}</div></section>}
+function ActivityChip({label,value,active,color}){
+ return <div className="xc-activity-chip" style={{'--xc-chip-color':color}}><span className={'xc-activity-dot'+(active?' is-active':'')} aria-hidden="true"/><div><small>{label}</small><strong>{value}</strong></div></div>;
+}
 function XCCSummary({kpi,auto}){
- const k=kpi.data||{};
- const items=[['SERVED FROM CACHE',b(k.hit_bytes)],['MISS+ / UPSTREAM',b(k.miss_bytes)],['BYTE HIT RATIO',pc(k.byte_hit_ratio)],['HTTP REQUESTS',n(k.requests)],['TOTAL DELIVERED',b(k.total_bytes)]];
- return <section className="md-card xcc-summary"><header className="xcc-summary-head"><div><span className="xcc-eyebrow">CACHE OPERATIONS / XCC STYLE</span><h2>Overview</h2></div><span className={'xcc-live'+(auto?' is-live':' is-paused')}>{auto?'LIVE':'PAUSED'}</span></header><div className="xcc-summary-grid">{items.map(([label,value])=><div className="xcc-summary-item" key={label}><small>{label}</small><strong>{value}</strong></div>)}</div><div className="xcc-summary-last"><small>LAST REQUEST IN SELECTED RANGE</small><strong>{k.last_request_at?date(k.last_request_at):'No recorded requests'}</strong></div></section>;
+ const k=kpi.data||{},total=k.total_bytes,known=Number.isFinite(total)&&!kpi.error,hit=known?Math.min(total,Math.max(0,k.hit_bytes||0)):0,miss=known?Math.min(total-hit,Math.max(0,k.miss_bytes||0)):0;
+ const ratio=known&&total>0?100*hit/total:null,missRatio=known&&total>0?100*miss/total:0;
+ const res=useResourcesTelemetry(),disk=useStorageTelemetry(),ram=res.data?.current||{},samples=res.data?.points||[],last=samples.at(-1),prev=samples.at(-2),io=disk.data?.current||{};
+ const fresh=s=>auto&&!s.error&&s.data?.available===true&&(s.connection==='connected'||s.connection==='polling');
+ const memoryActivity=fresh(res)&&Number.isFinite(last?.ram_pct)&&Number.isFinite(prev?.ram_pct)&&Math.abs(last.ram_pct-prev.ram_pct)>.001;
+ const items=[['FROM CACHE',known?b(hit):'—','var(--accent-tx)'],['MISS+ DELIVERY',known?b(miss):'—','var(--accent-rx)'],['OTHER HTTP',known?b(Math.max(0,total-hit-miss)):'—','var(--accent-alt)'],['TOTAL DELIVERED',known?b(total):'—','var(--text-main)'],['HTTP REQUESTS',known?n(k.requests):'—','var(--text-main)']];
+ return <section className="md-card xcc-summary xc-command-summary">
+  <header className="xcc-summary-head"><div><span className="xcc-eyebrow">XCACHE / DELIVERY OVERVIEW</span><h2>Cache control center</h2></div><span className={'xcc-live'+(auto?' is-live':' is-paused')}>{auto?'LIVE':'PAUSED'}</span></header>
+  <div className="xc-delivery-hero">
+   <div className={"xc-saving-ring"+(ratio==null?" is-unknown":"")} role="img" aria-label={'HTTP cache share '+(ratio==null?'unavailable':pc(ratio))} style={{'--xc-hit':(ratio||0)+'%','--xc-miss':((ratio||0)+missRatio)+'%'}}><div><small>HTTP CACHE SHARE</small><strong>{ratio==null?'—':pc(ratio)}</strong><span>HIT bytes / delivered bytes</span></div></div>
+   <div className="xc-delivery-values"><div className="xc-delivery-grid">{items.map(([label,value,color])=><div className="xc-delivery-tile" key={label} style={{'--xc-tile-color':color}}><small>{label}</small><strong>{value}</strong></div>)}</div>
+   <div className="xc-delivery-bar" role="img" aria-label="HTTP byte split: HIT, MISS plus, and other"><i style={{width:(ratio||0)+'%',background:'var(--accent-tx)'}}/><i style={{width:missRatio+'%',background:'var(--accent-rx)'}}/><i style={{width:known&&total>0?Math.max(0,100-(ratio||0)-missRatio)+'%':'0%',background:'var(--accent-alt)'}}/></div>
+   <p className="dash-note">Completed HTTP delivery, not ISP-wide savings. MISS+ includes bypass and expired responses; it is not measured origin ingress.</p></div>
+  </div>
+  <div className="xc-activity-strip" aria-label="Live resource activity">
+   <ActivityChip label="RAM used" value={fresh(res)&&Number.isFinite(ram.ram_pct)?pc(ram.ram_pct):'—'} active={memoryActivity} color="var(--accent-alt)"/>
+   <ActivityChip label="Disk read" value={fresh(disk)?byteRate(io.read_bps):'—'} active={fresh(disk)&&io.read_bps>0} color="var(--accent-rx)"/>
+   <ActivityChip label="Disk write" value={fresh(disk)?byteRate(io.write_bps):'—'} active={fresh(disk)&&io.write_bps>0} color="var(--accent-tx)"/>
+   <ActivityChip label="CPU busy" value={fresh(res)?pc(ram.cpu_pct):'—'} active={fresh(res)&&ram.cpu_pct>0} color="var(--accent-ok)"/>
+  </div>
+  <div className="xcc-summary-last"><small>LAST REQUEST IN SELECTED RANGE · RAM indicator shows usage changes, not memory bandwidth</small><strong>{known&&k.last_request_at?date(k.last_request_at):'No recorded requests or unavailable'}</strong></div>
+ </section>;
 }
 function BarLine({label,value,total,color}){return <div className="proto-bar-row"><span className="proto-label">{label}</span><span className="proto-track"><span className="proto-fill" style={{width:clamp(total?100*value/total:0)+'%',background:color}}/></span><span className="dash-num">{n(value)}</span></div>}
 function Gauge({label,value,color}){const lit=Math.round(clamp(value)*28/100);return <div className="gauge-arc-wrap"><svg className="gauge-arc-svg" viewBox="0 0 100 59" role="img" aria-label={label+' '+pc(value)}>{Array.from({length:28},(_,i)=>{const a=180+(i+.5)*180/28,r=a*Math.PI/180;return <rect key={i} x={50+38*Math.cos(r)-1.6} y={45+38*Math.sin(r)-5} width="3.2" height="10" rx=".5" transform={'rotate('+(a+90)+' '+(50+38*Math.cos(r))+' '+(45+38*Math.sin(r))+')'} fill={i<lit?color:'var(--border)'} opacity={i<lit?1:.24}/>})}<text x="50" y="45" className="gauge-arc-pct">{pc(value)}</text><text x="50" y="54" className="gauge-arc-lbl">{label}</text></svg></div>}

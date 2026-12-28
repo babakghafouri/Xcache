@@ -107,6 +107,9 @@ try {
  await page.getByRole('button',{name:'Reset layout'}).click();
  await page.getByRole('button',{name:'Done',exact:true}).click();
  assert.equal((await cards())[1],'network');
+ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor();
+ await page.getByRole('img',{name:/HTTP cache share/}).waitFor();
+ await page.getByLabel('Live resource activity').waitFor();
  await shot('dashboard-light');
  await page.getByRole('button',{name:'Toggle theme'}).click();
  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
