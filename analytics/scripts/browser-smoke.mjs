@@ -67,7 +67,7 @@ try {
  await page.waitForFunction(()=>document.querySelector('.dash-network select')?.options.length>0);
  for(let i=0;i<30&&(liveTrafficRequests<2||telemetryConnections<1);i++)await page.waitForTimeout(500);
  assert.ok(liveTrafficRequests>=2&&telemetryConnections>=1,'cache traffic polling and shared live telemetry must connect automatically');
- await page.locator('.dash-app-row').filter({hasText:'Steam'}).waitFor();
+ await page.locator('[data-card="apps"] .dash-app-row').filter({hasText:'Steam'}).waitFor();
  await page.locator('.dash-list-row').filter({hasText:'192.0.2.10'}).waitFor();
  await page.locator('[data-card="countries"] .geo-name').filter({hasText:/Local \/ non-public|Unknown location/}).waitFor();
  await page.locator('[data-card="geo-map"] .xc-atlas path').first().waitFor();
@@ -177,7 +177,7 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
  if(dir)await page.screenshot({path:dir+'/apps-mobile.png',fullPage:true});
  await go('Traffic overview');
- await page.locator('.dash-app-row').waitFor();
+ await page.locator('[data-card="apps"] .dash-app-row').filter({hasText:'Steam'}).waitFor();
  await fits();await shot('dashboard-mobile');
  await page.setViewportSize({width:2048,height:900});
  await go('Clients');
