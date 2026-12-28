@@ -120,8 +120,11 @@ try {
  await go('Apps Usage');
  await page.locator('.au-tile').filter({hasText:'Steam'}).waitFor();
  await page.locator('.au-tile-spark').waitFor();
- await page.getByRole('columnheader',{name:/cache share/i}).waitFor();
- await page.getByRole('columnheader',{name:/hit requests/i}).waitFor();
+ const serviceHeaders=await page.locator('.md-table thead th').allTextContents();
+ assert.ok(serviceHeaders.some(s=>s.trim()==='Cache share'),'Cache share column missing: '+JSON.stringify(serviceHeaders));
+ assert.ok(serviceHeaders.some(s=>s.trim()==='HIT requests'),'HIT requests column missing: '+JSON.stringify(serviceHeaders));
+ assert.equal(await page.locator('.md-table th[data-column="cache_share"]').getAttribute('scope'),'col');
+ assert.equal(await page.locator('.md-table th[data-column="hit_requests"]').getAttribute('scope'),'col');
  await page.locator('.au-tile .xc-service-share').first().waitFor();
  const steamShare=await page.evaluate(async()=>{const r=await fetch('/api/services?period=1h',{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('Missing service metrics');const steam=(await r.json()).find(x=>x.service==='Steam');if(!steam||!steam.total_bytes)throw Error('Missing Steam fixture');return new Intl.NumberFormat('en-US',{maximumFractionDigits:1}).format(100*steam.hit_bytes/steam.total_bytes)+'%';});
  assert.equal(await page.locator('.md-table tbody tr').filter({hasText:'Steam'}).locator('.xc-service-share strong').textContent(),steamShare);
