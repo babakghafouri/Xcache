@@ -118,6 +118,9 @@ try {
  await go('Apps Usage');
  await page.locator('.au-tile').filter({hasText:'Steam'}).waitFor();
  await page.locator('.au-tile-spark').waitFor();
+ await page.getByRole('columnheader',{name:/Cache share/}).waitFor();
+ await page.getByRole('columnheader',{name:/HIT requests/}).waitFor();
+ await page.locator('.au-tile .xc-service-share').first().waitFor();
  await page.getByText('Apps are identified from XCache cache IDs and host names.',{exact:false}).waitFor();
  assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
  assert.equal(await page.locator('.md-table tbody tr').count(),1);

@@ -138,3 +138,10 @@
 @media(prefers-reduced-motion:reduce){.xc-activity-dot.is-active{animation:none}.xc-delivery-bar i{transition:none}}
 
 .xc-saving-ring.is-unknown{background:var(--border)}
+
+.xc-service-share{display:grid;min-width:100px;gap:.32rem;margin:.38rem 0;text-align:left}
+.xc-service-share strong{color:var(--accent-tx);font:600 .85rem var(--font-mono)}
+.xc-service-share small{font-size:.65rem;color:var(--text-muted)}
+.xc-service-track{display:flex;height:6px;border-radius:4px;overflow:hidden;background:var(--border)}
+.xc-service-track i{height:100%;display:block}
+.au-tile .xc-service-share{min-width:0}
