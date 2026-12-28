@@ -3,10 +3,14 @@ on:
   push:
     paths:
       - 'appliance/sni-guard/**'
+      - 'appliance/compose.yaml'
+      - 'appliance/tests/bridge_smoke.py'
       - '.github/workflows/xcache-sni-guard-validation.yml'
   pull_request:
     paths:
       - 'appliance/sni-guard/**'
+      - 'appliance/compose.yaml'
+      - 'appliance/tests/bridge_smoke.py'
       - '.github/workflows/xcache-sni-guard-validation.yml'
   workflow_dispatch:
 permissions:

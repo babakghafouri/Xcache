@@ -2,9 +2,9 @@ name: XCache analytics validation
 on:
   push:
     branches: [main, feature/xcache-analytics-mikrodash, feature/xcache-appliance-complete, feature/xcache-product-next, feature/xcache-product-next-guided, feature/xcache-maintenance-admin, feature/xcache-maintenance-accordion, feature/xcache-stock-bridge-guarded]
-    paths: ['analytics/**', '.github/workflows/xcache-analytics.yml']
+    paths: ['analytics/**', 'appliance/compose.yaml', 'appliance/tests/bridge_smoke.py', '.github/workflows/xcache-analytics.yml']
   pull_request:
-    paths: ['analytics/**', '.github/workflows/xcache-analytics.yml']
+    paths: ['analytics/**', 'appliance/compose.yaml', 'appliance/tests/bridge_smoke.py', '.github/workflows/xcache-analytics.yml']
   workflow_dispatch:
 permissions:
   contents: read

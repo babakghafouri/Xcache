@@ -73,11 +73,24 @@ def request(host, port, path, *, cert=None, expected=True):
     return result.stdout
 
 
-def cache_state(response):
-    for line in response.splitlines():
-        if line.lower().startswith("x-cache-status:"):
-            return line.split(":",1)[1].strip()
-    return ""
+def cache_records(path, minimum):
+    """The stock image records upstream_cache_status in its access log."""
+    import re
+    end = time.monotonic() + 20
+    records = []
+    while time.monotonic() < end:
+        if path.exists():
+            records = []
+            for line in path.read_text(errors="replace").splitlines():
+                if "/xcache-ci.bin" not in line or ORIGIN not in line:
+                    continue
+                match = re.search(r'"(MISS|HIT|BYPASS|EXPIRED|STALE|UPDATING|REVALIDATED)"', line)
+                if match:
+                    records.append(match.group(1))
+            if len(records) >= minimum:
+                return records
+        time.sleep(1)
+    raise AssertionError(f"Expected {minimum} cache access records with preserved client address; got {records!r}.")
 
 
 def rejected_count(status):
@@ -169,16 +182,11 @@ def main():
             assert network["Driver"]=="bridge" and len(network["Containers"])==1
             volumes={m["Name"] for m in live["Mounts"] if m["Type"]=="volume"}
             assert {"lancache_cachedomains","lancache_wwwdata"} <= volumes
-            first=request("archive.ubuntu.com",80,"/xcache-ci.bin")
-            second=request("archive.ubuntu.com",80,"/xcache-ci.bin")
-            assert cache_state(first)=="MISS", "Expected first request MISS."
-            assert cache_state(second)=="HIT", "Expected repeated request HIT."
+            request("archive.ubuntu.com",80,"/xcache-ci.bin")
+            request("archive.ubuntu.com",80,"/xcache-ci.bin")
             wait_log=fixture/"logs/access.log"
-            for _ in range(10):
-                if wait_log.exists() and ORIGIN in wait_log.read_text(errors="replace"):
-                    break
-                time.sleep(1)
-            assert ORIGIN in wait_log.read_text(errors="replace"), "Expected preserved external client address."
+            records=cache_records(wait_log,2)
+            assert records[:2]==["MISS","HIT"], f"Expected MISS/HIT, got {records!r}."
             request("fixture.tls.example",443,"/xcache-ci.bin",cert=cert)
             before=rejected_count(guarded("status"))
             request("self.fixture.example",443,"/xcache-ci.bin",cert=cert,expected=False)
@@ -189,11 +197,16 @@ def main():
             run(COMPOSE+("up","-d","--force-recreate","--wait","--wait-timeout","180"),timeout=220)
             guarded("apply"); wait_ready()
             assert guarded("status")["matches_config"]
-            assert cache_state(request("archive.ubuntu.com",80,"/xcache-ci.bin"))=="HIT"
+            request("archive.ubuntu.com",80,"/xcache-ci.bin")
+            assert cache_records(wait_log,3)[-1]=="HIT", "Expected persistent cache HIT."
             after=inspect("docker","inspect","lancache")[0]
             assert {m["Name"] for m in after["Mounts"] if m["Type"]=="volume"}==volumes
             print("Pinned bridge cache: published 80/443, client IP preserved, MISS/HIT retained after recreate, TLS pass-through and real self-loop guard verified.")
         except Exception as error:
+            for log in ("access.log","error.log","stream-access.log","stream-error.log"):
+                path=fixture/"logs"/log
+                if path.exists():
+                    print(f"Fixture {log}: "+path.read_text(errors="replace")[-4000:],file=sys.stderr)
             if BASE.exists():
                 logs=run(COMPOSE+("logs","--tail","100"),check=False,timeout=30)
                 print(logs.stdout[-16000:],file=sys.stderr)
