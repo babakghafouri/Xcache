@@ -173,6 +173,11 @@ try {
  await page.locator('.panel-head .tag').getByText('متصل',{exact:true}).waitFor();
  await shot('live-light');
  await page.setViewportSize({width:390,height:844});await fits();await shot('live-mobile');
+ await go('AI Assistant');
+ await page.getByRole('heading',{name:'XCache AI Assistant',exact:true}).waitFor();
+ await page.getByText('Local statistics are available.',{exact:false}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Ask assistant',exact:true}).isEnabled(),false);
+ await fits();await shot('assistant-disabled');
  await go('Collector health');
  await page.getByRole('heading',{name:'سلامت Collector',exact:true}).waitFor();
  await page.locator('.collector-metrics').getByText('۱۲',{exact:true}).waitFor();
