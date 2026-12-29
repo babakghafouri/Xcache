@@ -315,11 +315,9 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await page.getByText('Update inventory unavailable.',{exact:false}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Review system update',exact:true}).isEnabled(),false);
  const updateCalls=[],releaseCalls=[];
- let productReady=false,productJob=null,productPolls=0;
+ let productReady=false,productJob=null;
  await page.route(/\/api\/appliance\/product-release\/install\/status(?:\?|$)/,route=>{
-  const observed=productJob;
-  if(productJob?.state==='running'&&++productPolls>=1)productJob={id:'productmock',state:'succeeded',phase:'completed'};
-  return route.fulfill({json:{supported:productReady&&!productJob,job:observed}});
+  return route.fulfill({json:{supported:productReady&&!productJob,job:productJob}});
  });
  let productStatus={state:'not-published',checked_at:1700000000,last_success_at:1700000000,release:null,installed_revision:'abc1234',install_supported:false};
  await page.route(/\/api\/appliance\/product-release\/check$/,route=>{
@@ -428,6 +426,7 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  const productProgress=page.getByRole('status',{name:'Product update progress'});
  await productProgress.getByText('XCache update in progress',{exact:true}).waitFor();
  assert.equal(await productProgress.getByRole('progressbar').getAttribute('value'),null);
+ productJob={id:'productmock',state:'succeeded',phase:'completed'};
  await productProgress.getByText('XCache update complete',{exact:true}).waitFor();
  assert.equal(await productProgress.getByRole('progressbar').getAttribute('value'),'100');
  await updateProgress.getByText('Update check failed',{exact:true}).waitFor();
