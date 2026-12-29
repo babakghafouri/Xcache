@@ -82,6 +82,11 @@ def validate_bind(value, runner=invoke):
 def frontend_image(runner=invoke):
     data = inspect(FRONTEND, runner)
     expected = [{"HostIp": "127.0.0.1", "HostPort": "8088"}]
+    if data:
+        env = (data.get("Config", {}).get("Env") or [])
+        markers = [row for row in env if isinstance(row,str) and row.startswith("DASHBOARD_SETUP_REQUIRED=")]
+        if markers not in ([],["DASHBOARD_SETUP_REQUIRED=0"]):
+            raise Failure("Finish local initial dashboard setup before enabling a management proxy.")
     if (not data or data.get("State", {}).get("Running") is not True
             or data.get("NetworkSettings", {}).get("Ports", {}).get("8080/tcp") != expected
             or not IMAGE.fullmatch(data.get("Image", ""))):

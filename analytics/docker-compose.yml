@@ -129,6 +129,8 @@ services:
     environment:
       DASHBOARD_USER: ${DASHBOARD_USER:-admin}
       DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?Set DASHBOARD_PASSWORD in .env}
+      DASHBOARD_SETUP_REQUIRED: ${DASHBOARD_SETUP_REQUIRED:-0}
+      XCACHE_DASHBOARD_BIND: ${DASHBOARD_BIND:-127.0.0.1}
     ports: ['${DASHBOARD_BIND:-127.0.0.1}:${DASHBOARD_PORT:-8088}:8080']
     depends_on:
       backend: {condition: service_healthy}

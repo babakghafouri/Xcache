@@ -53,6 +53,7 @@
         <p class="form-kicker"><span class="lock-dot" aria-hidden="true">◈</span> ADMINISTRATOR ACCESS</p>
         <h1>Welcome back</h1>
         <p class="subheading">Sign in to your XCache dashboard.</p>
+        <div id="initialSetupNotice" hidden role="status"><p>Initial setup required. This dashboard is locked until the administrator changes the initial password. On the local root console run <code>sudo /usr/local/sbin/xcache-initial-setup</code> and follow the local browser instructions (or use the console fallback). No default credentials work here.</p></div>
         <form id="loginForm" autocomplete="on" method="post" action="/auth/login">
           <label for="username">Username</label>
           <div class="field"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 19v-2a7 7 0 0 1 14 0v2"/></svg><input id="username" name="username" autocomplete="username" placeholder="Enter your username" maxlength="128" required spellcheck="false" autocapitalize="none"></div>
