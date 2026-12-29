@@ -1806,7 +1806,7 @@ class LegacyAgent(Agent):
             free = stats.f_bavail * block
             if not 0 <= used <= total <= MAX_BYTES or not 0 <= free <= total:
                 raise ValueError("Invalid cache capacity")
-            result = self.legacy_runner(("/usr/bin/lsblk", "-J", "-b", "-o",
+            result = self.legacy_runner(("/usr/bin/lsblk", "-J", "--tree", "-b", "-o",
                                          "PATH,SIZE,TYPE,MOUNTPOINTS,FSTYPE,UUID,RO,RM,MAJ:MIN"), timeout=3)
             if result.returncode or len(result.stdout) > 65536:
                 raise ValueError("Block inventory unavailable")

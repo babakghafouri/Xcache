@@ -84,7 +84,7 @@ def number(path):
 
 
 def rows(runner=run):
-    nodes=json.loads(runner(("/usr/bin/lsblk","--json","--bytes","--output",
+    nodes=json.loads(runner(("/usr/bin/lsblk","--json","--tree","--bytes","--output",
                   "PATH,TYPE,SIZE,FSTYPE,UUID,MOUNTPOINTS,RO,RM,MAJ:MIN")))["blockdevices"]
     result=[]
     def visit(items,parent=None):
