@@ -180,7 +180,8 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await brand.focus();await brand.press('Enter');
  const grouped=page.getByRole('navigation',{name:'Pages'});
  await grouped.waitFor();
- assert.equal(await grouped.getByRole('button').count(),14);
+ assert.equal(await grouped.getByRole('button').count(),15);
+ assert.equal(await grouped.getByRole('button',{name:'Information',exact:true}).count(),1);
  assert.equal(await grouped.getByRole('button',{name:'Gaming CDN',exact:true}).count(),0);
  for(const label of ['Monitoring','Analytics','Management'])await grouped.getByRole('group',{name:label,exact:true}).waitFor();
  assert.equal(await grouped.getByRole('button',{name:'Traffic overview',exact:true}).evaluate(e=>e===document.activeElement),true);
