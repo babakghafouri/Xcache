@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 from backend.ops_origins import management_origins, policy_for_headers
+from backend.product_release import release_cache
 
 router = APIRouter(prefix="/api/appliance")
 HEX = re.compile(r"[0-9a-f]{64}\Z")
@@ -250,6 +251,25 @@ def storage_prepare_preview(request: Request, body: EmptyAdminRequest):
 @router.post("/storage/prepare/execute",status_code=202)
 def storage_prepare_execute(request: Request, body: StoragePreparationExecution):
     return relay({"op":"storage_prepare_execute","actor":actor(request,mutate=True),**body.model_dump()})
+
+
+def product_release_inventory(operator):
+    try:
+        return relay({"op":"product_release_identity","actor":operator})
+    except HTTPException:
+        return None
+
+
+@router.get("/product-release/status")
+def product_release_status(request: Request):
+    operator=actor(request,sensitive=True)
+    return release_cache.check(product_release_inventory(operator))
+
+
+@router.post("/product-release/check")
+def product_release_check(request: Request, body: EmptyAdminRequest):
+    operator=actor(request,mutate=True)
+    return release_cache.check(product_release_inventory(operator),force=True)
 
 
 @router.get("/updates/status")

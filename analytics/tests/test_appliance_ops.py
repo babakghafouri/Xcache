@@ -396,7 +396,7 @@ def test_update_refresh_worker_absent_and_simulation_do_not_apply(agent,runner,m
         calls.append(argv)
         return SimpleNamespace(returncode=0,stdout="Inst curl [1] (2 Ubuntu:24.04 [amd64])\nInst linux-image-generic [1] (2 Ubuntu:24.04 [amd64])\n")
     plan=h.update_upgrade_preview(run)
-    assert plan["state"]=="simulated" and plan["count"]==2 and plan["protected_count"]==1
+    assert plan["state"]=="simulated" and plan["count"]==1 and plan["protected_count"]==0 and plan["kernel_count"]==1
     assert not plan["apply_supported"] and calls==[h.UPDATE_SIMULATE]
     rejected=h.update_upgrade_preview(lambda *a,**kw:SimpleNamespace(returncode=0,stdout="Remv essential [1]\n"))
     assert rejected["state"]=="unavailable" and not rejected["apply_supported"]
@@ -409,6 +409,8 @@ def test_update_worker_whitelisted_source_files():
     assert (root/"apt-refresh.conf").read_bytes()==h.UPDATE_CONF_BYTES
     assert h.UPDATE_REFRESH==("/usr/bin/systemctl","start","xcache-apt-refresh.service")
     assert b"ProtectSystem=strict" in h.UPDATE_UNIT_BYTES
+    assert b"NoNewPrivileges=yes" in h.UPDATE_UNIT_BYTES
+    assert b"User=root" not in h.UPDATE_UNIT_BYTES and b"Group=root" not in h.UPDATE_UNIT_BYTES
     assert b"update\n" in h.UPDATE_UNIT_BYTES
     assert b"upgrade" not in h.UPDATE_UNIT_BYTES
 
@@ -805,3 +807,49 @@ def test_os_upgrade_secure_api_no_package_or_command_parameters(ops_env,monkeypa
     assert status==400 and len(calls)==2
     status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,body))
     assert status==202 and calls[-1]=={"op":"os_upgrade_execute","actor":"admin",**body}
+
+def test_kernel_separated_and_actual_running_pending_versions():
+    def run(argv,timeout):
+        if argv==("/usr/bin/uname","-r"):
+            return SimpleNamespace(returncode=0,stdout="6.8.0-10-generic\n")
+        if argv[:2]==("/usr/bin/dpkg-query","-W"):
+            return SimpleNamespace(returncode=0,stdout="installed\tlinux-image-6.8.0-10-generic\t6.8.0-10.10\ninstalled\tlinux-image-6.8.0-11-generic\t6.8.0-11.11\n")
+        if argv==("/usr/bin/test","-e","/run/reboot-required"):
+            return SimpleNamespace(returncode=0,stdout="")
+        if argv==("/usr/bin/cat","/run/reboot-required.pkgs"):
+            return SimpleNamespace(returncode=0,stdout="linux-image-6.8.0-11-generic\n")
+        if argv==("/usr/bin/apt","list","--upgradable"):
+            return SimpleNamespace(returncode=0,stdout="Listing...\ncurl/noble-updates 2 amd64 [upgradable from: 1]\nlinux-image-generic/noble-updates 6.8.0.12.12 amd64 [upgradable from: 6.8.0.11.11]\n")
+        return SimpleNamespace(returncode=1,stdout="")
+    data=h.update_inventory(run,now=lambda:123,index_timestamp=lambda:120)
+    assert data["packages"]["count"]==1 and data["packages"]["items"][0]["package"]=="curl"
+    k=data["kernel"]
+    assert k["running"]=="6.8.0-10-generic" and len(k["installed_images"])==2
+    assert [row["running"] for row in k["installed_images"]]==[True,False]
+    assert k["candidate_count"]==1 and k["candidates"][0]["candidate"]=="6.8.0.12.12"
+    assert k["reboot_required"] and k["kernel_reboot_requested"] and not k["apply_supported"]
+
+
+def test_read_only_refresh_retry_failed_but_not_running(monkeypatch):
+    monkeypatch.setattr(h,"safe_read",lambda p:h.UPDATE_UNIT_BYTES if str(p)==h.UPDATE_UNIT_FILE else h.UPDATE_CONF_BYTES)
+    def runner(state):
+        return lambda *a,**kw: SimpleNamespace(returncode=0,stdout="LoadState=loaded\nFragmentPath="+h.UPDATE_UNIT_FILE+"\nDropInPaths=\nActiveState="+state+"\n")
+    assert h.update_refresh_ready(runner("inactive"))
+    assert h.update_refresh_ready(runner("failed"))
+    assert not h.update_refresh_ready(runner("active"))
+    assert not h.update_refresh_ready(runner("activating"))
+
+def test_product_release_match_only_authenticated_operator(ops_env,monkeypatch):
+    app=FastAPI();app.include_router(appliance.router)
+    calls=[]
+    monkeypatch.setattr(appliance,"relay",lambda data: calls.append(data) or {"containers":[]})
+    monkeypatch.setattr(appliance.release_cache,"check",lambda inventory,force=False: {"state":"not-published","force":force})
+    path="/api/appliance/product-release/"
+    status,_=asyncio.run(call(app,"POST",path+"check",{**ops_env,"Origin":"https://other.example"},{}))
+    assert status==403 and not calls
+    status,_=asyncio.run(call(app,"POST",path+"check",ops_env,{"url":"https://evil.example"}))
+    assert status==422 and not calls
+    status,_=asyncio.run(call(app,"GET",path+"status",ops_env))
+    assert status==200 and calls[-1]=={"op":"product_release_identity","actor":"admin"}
+    status,_=asyncio.run(call(app,"POST",path+"check",ops_env,{}))
+    assert status==200 and calls[-1]=={"op":"product_release_identity","actor":"admin"}
