@@ -73,15 +73,20 @@ from pathlib import Path
 spec=importlib.util.spec_from_file_location('frontend_update',sys.argv[1])
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 worker=m.Worker(Path(sys.argv[2]),Path(sys.argv[3]),Path(sys.argv[4]),health_timeout=15)
+print('sandbox worker started; root plan ready:',worker.status()['supported'],flush=True)
 raise SystemExit(worker.apply(sys.argv[5],sys.argv[6]))
 """
-    cmd=["systemd-run","--wait","--pipe","--collect","--quiet",
-         "--unit=xcache-update-ci-"+str(os.getpid())+"-"+job[:8]]+["--property="+prop for prop in properties]+[
+    unitname="xcache-update-ci-"+str(os.getpid())+"-"+job[:8]+".service"
+    cmd=["systemd-run","--wait","--pipe","--service-type=exec",
+         "--unit="+unitname]+["--property="+prop for prop in properties]+[
          "/usr/bin/python3","-I","-B","-c",program,str(sandbox_helper),str(work),str(planfile),str(state),token,job]
     result=subprocess.run(cmd,check=False)
     if result.returncode!=expected:
-        print("Sandbox operation failed at confirmed stage:",worker.status().get("job"))
+        print("Sandbox operation failed at confirmed stage:",worker.status().get("job"),"returncode",result.returncode,flush=True)
+        subprocess.run(["systemctl","status",unitname,"--no-pager"],check=False)
+        subprocess.run(["journalctl","-u",unitname,"--no-pager","-n","40"],check=False)
         raise AssertionError("Unexpected sandbox worker exit result")
+    subprocess.run(["systemctl","reset-failed",unitname],check=False,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 
 def approve(previous,candidate):
     # These are generated, reviewed fixtures, not a way to enroll the live stack.
