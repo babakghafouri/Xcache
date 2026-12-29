@@ -1083,3 +1083,62 @@ def test_apt3_executable_workers_accept_empty_annotation_only_and_reject_removal
             policy.parse_plan(out)
         with pytest.raises(legacy.Refuse):
             legacy.verify_simulation(out, reviewed)
+
+
+def test_apt3_policy_resolves_only_unambiguous_later_configured_annotation_groups(monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    root = Path(h.__file__).parent
+    spec = importlib.util.spec_from_file_location("os-policy-closure", root / "os-policy-update.py")
+    w = importlib.util.module_from_spec(spec); spec.loader.exec_module(w)
+    inst1 = "Inst dirmngr [2.4.8-4ubuntu3.1] (2.4.8-4ubuntu3.2 Ubuntu:26.04/resolute-updates [amd64]) [gnupg:amd64 ]"
+    inst2 = "Inst gpgconf [2.4.8-4ubuntu3.1] (2.4.8-4ubuntu3.2 Ubuntu:26.04/resolute-updates [amd64]) [gnupg:amd64 gpgsm:amd64 ]"
+    inst3 = "Inst gnupg [2.4.8-4ubuntu3.1] (2.4.8-4ubuntu3.2 Ubuntu:26.04/resolute-updates [all]) [gpgsm:amd64 ]"
+    inst4 = "Inst gpgsm [2.4.8-4ubuntu3.1] (2.4.8-4ubuntu3.2 Ubuntu:26.04/resolute-updates [amd64]) []"
+    confs = ["Conf "+name+" (2.4.8-4ubuntu3.2 Ubuntu:26.04/resolute-updates ["+arch+"])"
+             for name,arch in [("dirmngr","amd64"),("gpgconf","amd64"),("gnupg","all"),("gpgsm","amd64")]]
+    lines = [inst1,inst2,inst3,inst4,*confs]
+    edges = []
+    plan = w.parse_plan("\n".join(lines),native_arch="amd64",annotation_edges=edges)
+    assert len(plan)==4 and (("dirmngr","amd64"),("gnupg","all")) in edges
+    assert (("gpgconf","amd64"),("gpgsm","amd64")) in edges
+    assert (("gnupg","all"),("gpgsm","amd64")) in edges
+    attempts = [
+        [inst1.replace("gnupg:amd64", "unknown:amd64"),*lines[1:]],
+        [inst1.replace("gnupg:amd64", "gnupg:arm64"),*lines[1:]],
+        [inst1.replace("gnupg:amd64 ", "gnupg:amd64 gnupg:amd64 "),*lines[1:]],
+        [inst1.replace("gnupg:amd64 ", "gnupg:amd64 ; "),*lines[1:]],
+        [inst1.replace("gnupg:amd64 ", "gnupg:amd64"),*lines[1:]],
+        [inst3,confs[2],inst1,inst2,inst4,confs[0],confs[1],confs[3]],
+        [*lines[:-1],confs[-1].replace("3.2","3.3")],
+        [*lines[:-1]],
+        [*lines,"Remv essential [1]"],
+        [*lines,"Purg essential [1]"],
+        [*lines,"Inst gnupg:amd64 [1] (2 Ubuntu [amd64])","Conf gnupg:amd64 (2 Ubuntu [amd64])"],
+    ]
+    for bad in attempts:
+        with pytest.raises(w.Refuse):
+            w.parse_plan("\n".join(bad),native_arch="amd64")
+    # Cross-scope transient groups are deferred as a unit; unrelated reviewed
+    # roots still enter the exact second simulation. Solver cannot reintroduce
+    # the deferred group via a hidden dependency.
+    grouped = "\n".join([
+        "Inst tool-a [1] (2 Ubuntu [amd64]) [linux-image-test:amd64 ]",
+        "Inst linux-image-test [1] (2 Ubuntu [amd64])",
+        "Inst tool-b [1] (2 Ubuntu [amd64]) [tool-a:amd64 ]",
+        "Inst standalone [1] (2 Ubuntu [amd64])",
+        "Conf tool-a (2 Ubuntu [amd64])",
+        "Conf linux-image-test (2 Ubuntu [amd64])",
+        "Conf tool-b (2 Ubuntu [amd64])",
+        "Conf standalone (2 Ubuntu [amd64])"])
+    isolated = "Inst standalone [1] (2 Ubuntu [amd64])\nConf standalone (2 Ubuntu [amd64])"
+    def solver(args,cfg):
+        if "upgrade" in args:return grouped
+        assert args[-1:]==("standalone:amd64=2",)
+        return isolated
+    monkeypatch.setattr(w,"apt",solver)
+    selected,deferred=w.plan_scope("routine","fixture",native_arch="amd64")
+    assert [row["name"] for row in selected]==["standalone"] and deferred==3
+    monkeypatch.setattr(w,"apt",lambda args,cfg:grouped)
+    with pytest.raises(w.Refuse):
+        w.plan_scope("routine","fixture",native_arch="amd64")

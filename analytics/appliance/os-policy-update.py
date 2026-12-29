@@ -224,16 +224,24 @@ def verify_indexes(cfg,p):
         seen.add(suite)
     require(seen==suites,"missing verified Ubuntu release pocket")
 
-def parse_plan(out,discovery=False):
-    installs,configs={},{}
-    for line in out.splitlines():
+def parse_plan(out,discovery=False,native_arch=None,annotation_edges=None):
+    """APT 3 Inst tails describe temporary broken package states, not commands.
+    Only a successful native plan whose exact matching configurations resolve
+    every named reference can proceed to signed package review/offline replay.
+    """
+    if native_arch is None:native_arch=run(("/usr/bin/dpkg","--print-architecture")).strip()
+    require(ARCH.fullmatch(native_arch) and native_arch!="all","invalid native architecture")
+    installs,configs,config_order,annotations={},{},{},[]
+    def qualifier_matches(qualifier,arch):
+        return qualifier is None or qualifier==arch or (arch=="all" and qualifier==native_arch)
+    for position,line in enumerate(out.splitlines()):
         require(not line.startswith(("Remv ","Purg ")),"plan contains removals")
         if line.startswith("Inst "):
-            m=re.fullmatch(r"Inst ([a-z0-9][a-z0-9+.-]+)(?::([a-z0-9-]+))?(?: \[([^\]]+)\])? \(([^\s()]+)[^()\r\n]* \[([a-z0-9-]+)\]\)(?: \[\])?",line)
+            m=re.fullmatch(r"Inst ([a-z0-9][a-z0-9+.-]+)(?::([a-z0-9-]+))?(?: \[([^\]]+)\])? \(([^\s()]+)[^()\r\n]* \[([a-z0-9-]+)\]\)(?: \[((?:[a-z0-9][a-z0-9+.-]{0,127}:[a-z0-9-]{1,32} ){0,32})\])?",line)
             require(m is not None,"unrecognized installation plan")
-            name,qualifier,old,new,arch=m.groups()
+            name,qualifier,old,new,arch,tail=m.groups()
             require(NAME.fullmatch(name) and VER.fullmatch(new) and ARCH.fullmatch(arch) and
-                    (old is None or VER.fullmatch(old)) and (qualifier is None or qualifier==arch),
+                    (old is None or VER.fullmatch(old)) and qualifier_matches(qualifier,arch),
                     "invalid package plan")
             k=(name,arch)
             require(k not in installs,"duplicate package plan")
@@ -244,22 +252,40 @@ def parse_plan(out,discovery=False):
                     require(subprocess.run(("/usr/bin/dpkg","--compare-versions",new,"gt",old),env=ENV,
                                            check=False).returncode==0,"downgrade/reinstall not permitted")
             installs[k]={"name":name,"arch":arch,"from":old,"to":new}
+            if tail:
+                refs=tail.split()
+                require(len(set(refs))==len(refs),"duplicate transient dependency annotation")
+                annotations.extend((k,position,tuple(ref.split(":"))) for ref in refs)
         elif line.startswith("Conf "):
             m=re.fullmatch(r"Conf ([a-z0-9][a-z0-9+.-]+)(?::([a-z0-9-]+))? \(([^\s()]+)[^()\r\n]* \[([a-z0-9-]+)\]\)",line)
             require(m is not None,"unrecognized configuration plan")
             name,qualifier,new,arch=m.groups()
-            require((qualifier is None or qualifier==arch) and (name,arch) not in configs,"unexpected configuration")
-            configs[(name,arch)]=new
+            k=(name,arch)
+            require(qualifier_matches(qualifier,arch) and k in installs and k not in configs,
+                    "unexpected configuration")
+            configs[k]=new
+            config_order[k]=position
     require(configs=={k:v["to"] for k,v in installs.items()},"unexpected package configuration")
     require(len(installs)<=MAX_PACKAGES,"too many changes in one maintenance window")
+    for source,position,(name,ref_arch) in annotations:
+        # APT reports :amd64 for Architecture: all on native amd64 hosts.
+        # Never map foreign architecture aliases or choose an ambiguous match.
+        require(NAME.fullmatch(name) and ARCH.fullmatch(ref_arch),"invalid transient dependency annotation")
+        candidates=[(name,ref_arch)]
+        if ref_arch==native_arch:candidates.append((name,"all"))
+        actual=[k for k in candidates if k in installs]
+        require(len(actual)==1 and config_order[actual[0]]>position,
+                "unresolved or ambiguous transient dependency annotation")
+        if annotation_edges is not None:annotation_edges.append((source,actual[0]))
     return list(installs.values())
 
 def package_arg(x):
     return x["name"]+(":"+x["arch"] if x["arch"]!="all" else "")+"="+x["to"]
 
-def plan_scope(kind,config):
+def plan_scope(kind,config,native_arch=None):
     broad_output=apt(("-s","--with-new-pkgs","upgrade"),config)
-    try:broad=parse_plan(broad_output,discovery=True)
+    edges=[]
+    try:broad=parse_plan(broad_output,discovery=True,native_arch=native_arch,annotation_edges=edges)
     except Refuse:
         write_atomic(ROOT/"diagnostic.log",broad_output[-16384:].encode());raise
     held=re.search(r"([0-9]+) not upgraded\.",broad_output)
@@ -270,8 +296,25 @@ def plan_scope(kind,config):
         targets=[x for x in broad if x["from"] is not None and x["from"]!=x["to"] and not KERNEL.match(x["name"]) and x["name"] not in TRUST_PACKAGES]
     else:
         targets=[x for x in broad if KERNEL.match(x["name"]) and x["from"]!=x["to"]]
+    # Keep known transient dependency groups together. If a reviewed group
+    # crosses the routine/kernel/trust boundary or includes a reinstall,
+    # defer the entire connected group, not unrelated upgrades.
+    itemkey=lambda x:(x["name"],x["arch"])
+    rows={itemkey(x):x for x in broad}
+    forbidden={k for k,x in rows.items() if bool(KERNEL.match(x["name"]))!=(kind=="kernel") or
+               x["name"] in TRUST_PACKAGES or x["from"]==x["to"]}
+    grouped=set()
+    changed=True
+    while changed:
+        changed=False
+        for a,b in edges:
+            if a in forbidden or b in forbidden or a in grouped or b in grouped:
+                prev=len(grouped);grouped.update((a,b));changed|=len(grouped)!=prev
+    targets=[x for x in targets if itemkey(x) not in grouped]
     if not targets:return [],len(broad)+held_count
-    plan=parse_plan(apt(("-s","--no-remove","--no-install-recommends","install",*(package_arg(x) for x in targets)),config))
+    plan=parse_plan(apt(("-s","--no-remove","--no-install-recommends","install",*(package_arg(x) for x in targets)),config),
+                    native_arch=native_arch)
+    require(not any(itemkey(x) in grouped for x in plan),"deferred dependency group reintroduced")
     wanted={(x["name"],x["arch"],x["to"]) for x in targets}
     got={(x["name"],x["arch"],x["to"]) for x in plan}
     require(wanted<=got,"APT changed explicitly reviewed targets")
@@ -426,7 +469,7 @@ def prepare(kind):
         apt(("update","-o","APT::Update::Error-Mode=any"),cfg,timeout=300)
         verify_indexes(cfg,p)
         stage(job,kind,"prepare","reviewing")
-        plan,deferred=plan_scope(kind,cfg)
+        plan,deferred=plan_scope(kind,cfg,p["arch"])
         if not plan:
             prepared_path(kind).unlink(missing_ok=True)
             stage(job,kind,"prepare","completed",verified=True,package_count=0,deferred=deferred)
@@ -486,7 +529,7 @@ def apply():
         if kind=="kernel":require(kernel_preflight(p,record["packages"])==record["boot"],"boot recovery baseline changed")
         work=ROOT/("apply-"+job);cfg=prepare_workspace(work,p,False);paths=copy_packages(record,work)
         stage(job,kind,"apply","simulating")
-        actual=parse_plan(apt(("-s","--no-remove","--no-install-recommends","install",*paths),cfg))
+        actual=parse_plan(apt(("-s","--no-remove","--no-install-recommends","install",*paths),cfg),native_arch=p["arch"])
         approved=[{k:x[k] for k in ("name","arch","from","to")} for x in record["packages"]]
         key=lambda x:(x["name"],x["arch"])
         require(sorted(actual,key=key)==sorted(approved,key=key),"offline simulation differs from signed plan")
