@@ -1,6 +1,6 @@
 # Opt-in remote shutdown
 
-The Information panel's Shut down button is only enabled when a compatible host agent is installed, the corresponding legacy/adaptive startup protection is verified, and root has deliberately opted in to remote shutdown.
+The Maintenance → System panel's Shut down button is only enabled when a compatible host agent is installed, the corresponding legacy/adaptive startup protection is verified, and root has deliberately opted in to remote shutdown.
 
 **Before enabling**, test independent power-on access (ESXi, iLO or physical console), review the startup guard, cache storage mount and service restart/startup policy. The operation stops all services and the web dashboard. Do not opt in if the host cannot be powered on independently.
 

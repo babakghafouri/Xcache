@@ -270,6 +270,31 @@ def power_shutdown(request: Request, body: ShutdownExecution):
     return relay({"op":"shutdown_execute","actor":actor(request,mutate=True),**body.model_dump()})
 
 
+class TimezonePreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    timezone: str = Field(max_length=96, pattern=r"^[A-Za-z0-9][A-Za-z0-9_+\-]*(?:/[A-Za-z0-9][A-Za-z0-9_+\-]*){0,3}$")
+
+
+class TimezoneExecution(TimezonePreview):
+    nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: Literal["CHANGE"]
+
+
+@router.get("/information/timezones")
+def timezones(request: Request):
+    return relay({"op":"timezone_status","actor":actor(request,sensitive=True)})
+
+
+@router.post("/information/timezone/challenge")
+def timezone_challenge(request: Request, body: TimezonePreview):
+    return relay({"op":"timezone_challenge","actor":actor(request,mutate=True),**body.model_dump()})
+
+
+@router.post("/information/timezone/execute",status_code=202)
+def timezone_execute(request: Request, body: TimezoneExecution):
+    return relay({"op":"timezone_execute","actor":actor(request,mutate=True),**body.model_dump()})
+
+
 @router.get("/information")
 def information(request: Request):
     return relay({"op":"information","actor":actor(request,sensitive=True)})
