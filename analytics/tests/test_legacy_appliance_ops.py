@@ -27,6 +27,10 @@ class Runner:
             out = "always true" if self.boot else "no true"
         elif "ps" in argv:
             out = "lancache\trunning\n"
+        elif argv[:5] == ("/usr/sbin/ip","-j","-4","route","show"):
+            out = json.dumps([{"dst":"default","dev":"ens34","gateway":"192.0.2.1","prefsrc":"192.0.2.5","metric":10}])
+        elif argv[:5] == ("/usr/sbin/ip","-j","-4","address","show"):
+            out = json.dumps([{"ifname":"ens34","addr_info":[{"family":"inet","scope":"global","local":"192.0.2.5","prefixlen":24}]}])
         elif "lsblk" in argv[0]:
             out = json.dumps({"blockdevices":[{"type":"disk","path":"/dev/sda","size":300000,
                        "mountpoints":[None],"children":[{"type":"part","path":"/dev/sda1","size":250000,"mountpoints":["/"]}]},
@@ -121,3 +125,16 @@ def test_legacy_storage_read_only(setup,monkeypatch):
     assert data["volume"]["available_bytes"]==280 and data["volume"]["can_grow"] is False
     assert {d["role"] for d in data["disks"]}=={"system","cache"}
     assert all(not x["supported"] and not x["available"] for x in data["operations"].values())
+
+def test_legacy_advanced_network_runtime_only(setup,monkeypatch):
+    agent,runner,_,_=setup
+    monkeypatch.setattr(agent,"admin_ready",lambda kind:False)
+    data = agent.network_status()
+    assert data["interface"]=="ens34"
+    assert data["current"]["address"]=="192.0.2.5/24"
+    assert data["current"]["gateway"]=="192.0.2.1"
+    assert data["configured"]["mode"]=="unknown"
+    assert not data["preview_supported"] and not data["web_apply"]
+    with pytest.raises(h.Rejected):
+        agent.network_preview({"mode":"dhcp"})
+    assert not any("apply" in argv for argv in runner.calls)

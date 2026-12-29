@@ -1370,8 +1370,66 @@ class LegacyAgent(Agent):
         return result | {"profile": "legacy", "units": units, "restore_supported": guard, "backup_supported": backup_ready,
                          "reboot_supported": self.legacy_guard_ready(boot=True),
                          "restart_targets": [t for t in LEGACY_RESTART_TARGETS if t != "lancache" or guard],
-                         "password_supported": self.password_ready(), "storage_supported": guard, "network_supported": self.admin_ready("network"),
+                         "password_supported": self.password_ready(), "storage_supported": guard, "network_supported": True,
                          "legacy_note": "Reviewed legacy backup/Compose restore only. Storage is read-only; network preview never changes network settings."}
+
+    def runtime_network_status(self):
+        # Unsupported Netplan layouts must not become guessed DHCP/static
+        # configurations. Read only the kernel state; no configuration writes.
+        unknown = {"mode":"unknown","address":None,"gateway":None,"dns":[]}
+        result = {"interface":None,"current":dict(unknown),"configured":dict(unknown),
+                  "desired":None,"supported_apply":False,"web_apply":False,
+                  "preview_supported":False,"apply_reason":"Advanced or unverified legacy Netplan configuration; runtime status only. No preview or remote apply.",
+                  "ipv6_preserved":True}
+        try:
+            routes = self.legacy_runner(("/usr/sbin/ip","-j","-4","route","show","default"),timeout=3)
+            if routes.returncode or len(routes.stdout)>65536: return result
+            rows = json.loads(routes.stdout)
+            valid = [r for r in rows if isinstance(r,dict) and r.get("dst")=="default"
+                     and isinstance(r.get("dev"),str) and re.fullmatch(r"[A-Za-z0-9._:-]{1,15}",r["dev"])]
+            if not valid: return result
+            metric=min(int(r.get("metric",0)) for r in valid)
+            preferred=[r for r in valid if int(r.get("metric",0))==metric]
+            if len(preferred)!=1:return result
+            route=preferred[0]; iface=route["dev"]
+            result["interface"]=iface
+            result["current"]["mode"]="dhcp" if route.get("protocol")=="dhcp" else "static" if route.get("protocol")=="static" else "unknown"
+            if route.get("gateway"):
+                result["current"]["gateway"]=str(ipaddress.IPv4Address(route["gateway"]))
+            addresses=self.legacy_runner(("/usr/sbin/ip","-j","-4","address","show","dev",iface),timeout=3)
+            if not addresses.returncode and len(addresses.stdout)<=65536:
+                items=[a for r in json.loads(addresses.stdout) if r.get("ifname")==iface
+                       for a in r.get("addr_info",[]) if a.get("family")=="inet" and a.get("scope")=="global"]
+                matches=[a for a in items if a.get("local")==route.get("prefsrc")]
+                selected=matches[0] if len(matches)==1 else items[0] if len(items)==1 else None
+                if selected:
+                    result["current"]["address"]=str(ipaddress.IPv4Interface(f'{selected["local"]}/{selected["prefixlen"]}'))
+            # Actual resolver view, potentially a local resolved stub. It is
+            # never reported as a verified upstream or saved Netplan value.
+            with open("/etc/resolv.conf","r",encoding="utf-8") as stream:
+                raw=stream.read(16385)
+            if len(raw)<=16384:
+                for line in raw.splitlines():
+                    fields=line.split()
+                    if len(fields)>=2 and fields[0]=="nameserver":
+                        try: addr=str(ipaddress.ip_address(fields[1]))
+                        except ValueError: continue
+                        if addr not in result["current"]["dns"]:result["current"]["dns"].append(addr)
+                        if len(result["current"]["dns"])>=8: break
+        except (OSError,ValueError,TypeError,KeyError,AttributeError,subprocess.SubprocessError):
+            pass
+        return result
+
+    def network_status(self):
+        try:
+            return super().network_status() | {"preview_supported": True}
+        except Rejected:
+            return self.runtime_network_status()
+
+    def network_preview(self, fields):
+        if self.network_status().get("preview_supported") is False:
+            raise Rejected(409, "Advanced legacy network configuration is runtime-only")
+        return super().network_preview(fields)
 
     def storage_status(self):
         if self.mounted_uuid() != self.profile["mount_uuid"]:
