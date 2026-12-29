@@ -296,7 +296,6 @@
 .md-shell .md-nav-group button{display:flex;align-items:center;text-align:left;gap:.55rem;width:100%;min-height:32px;padding:.3rem .45rem;border:1px solid transparent;background:transparent;color:var(--text-main)}
 .md-shell .md-nav-group button:hover,.md-shell .md-nav-group button[aria-current=page]{background:color-mix(in srgb,var(--accent-tx) 10%,var(--bg-card));color:var(--accent-tx);border-color:color-mix(in srgb,var(--accent-tx) 50%,var(--border))}
 .md-nav-glyph{display:inline-grid;place-items:center;min-width:20px;flex:none;color:var(--accent-tx);font:700 .88rem var(--font-ui)}
-.md-nav-context{margin-left:auto;font:.62rem var(--font-mono);color:var(--text-muted)}
 .md-shell .md-nav-group button:focus-visible,.md-shell .md-brand:focus-visible,.md-context-link button:focus-visible{outline:2px solid var(--accent-tx);outline-offset:2px}
 .md-nav-chevron{font-size:.77rem;vertical-align:middle}
 .md-source{display:inline-flex;align-items:center;gap:.15rem;font:.66rem var(--font-ui);color:var(--text-muted);white-space:nowrap}
