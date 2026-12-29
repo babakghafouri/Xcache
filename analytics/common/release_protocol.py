@@ -69,18 +69,19 @@ def valid_timestamp(value):
         return False
 
 
-def validate(obj):
-    keys={"schema","repository","version","commit","published_at","scope","images","tests"}
+def validate(obj, image_repos=IMAGE_REPOS):
+    keys={"schema","repository","version","commit","published_at","scope","images","tests","schema_fingerprint"}
     if (not isinstance(obj,dict) or set(obj)!=keys or type(obj["schema"]) is not int or obj["schema"]!=1
             or obj["repository"]!=REPOSITORY or obj["scope"]!="legacy-web-v1"
             or not isinstance(obj["version"],str) or not VERSION.fullmatch(obj["version"])
             or not isinstance(obj["commit"],str) or not COMMIT.fullmatch(obj["commit"])
-            or not valid_timestamp(obj["published_at"])):
+            or not valid_timestamp(obj["published_at"])
+            or not isinstance(obj["schema_fingerprint"],str) or not SHA256.fullmatch(obj["schema_fingerprint"])):
         raise InvalidRelease("Unsupported release manifest")
     images=obj["images"]
-    if not isinstance(images,dict) or set(images)!=set(IMAGE_REPOS):
+    if not isinstance(images,dict) or set(images)!=set(image_repos):
         raise InvalidRelease("Release must contain exactly the web pair")
-    for kind,repo in IMAGE_REPOS.items():
+    for kind,repo in image_repos.items():
         row=images[kind]
         if (not isinstance(row,dict) or set(row)!={"ref","id"}
                 or not isinstance(row["ref"],str) or not row["ref"].startswith(repo+"@")

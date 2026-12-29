@@ -79,6 +79,20 @@ def sha_file(path):
     return digest.hexdigest()
 
 
+def schema_fingerprint():
+    # Deliberately conservative: changed startup/storage code, dependencies
+    # or collector schema require a separately reviewed migration.
+    files=("analytics/backend/main.py","analytics/backend/alert_store.py","analytics/backend/requirements.txt",
+           "analytics/backend/Dockerfile","analytics/common/db.py","analytics/collector/history.py")
+    h=hashlib.sha256()
+    for name in files:
+        path=ROOT/name
+        if not path.is_file():
+            fail("Schema-sensitive source inventory changed; review before publishing")
+        h.update(name.encode()+b"\x00"+path.read_bytes()+b"\x00")
+    return h.hexdigest()
+
+
 def inspect_image(ref,kind,version,commit):
     raw=command("docker","image","inspect",ref)
     rows=json.loads(raw)
@@ -87,7 +101,8 @@ def inspect_image(ref,kind,version,commit):
     labels=rows[0].get("Config",{}).get("Labels") or {}
     if (labels.get("org.opencontainers.image.revision")!=commit
             or labels.get("org.opencontainers.image.version")!=version
-            or labels.get("org.opencontainers.image.source")!=p.WEB):
+            or labels.get("org.opencontainers.image.source")!=p.WEB
+            or labels.get("org.xcache.schema-fingerprint")!=schema_fingerprint()):
         fail("Staged image provenance labels do not match review")
     return rows[0]
 
@@ -103,6 +118,7 @@ def stage(directory,version,commit):
         command("docker","build","--label","org.opencontainers.image.revision="+commit,
                 "--label","org.opencontainers.image.version="+version,
                 "--label","org.opencontainers.image.source="+p.WEB,
+                "--label","org.xcache.schema-fingerprint="+schema_fingerprint(),
                 "-t",tag,"-f",dockerfile,context,timeout=1200)
         images[kind]={"tag":tag,"id":inspect_image(tag,kind,version,commit)["Id"]}
     # Exact loaded images are exercised through the existing real service
@@ -121,7 +137,7 @@ def stage(directory,version,commit):
     if not stage_run.isdecimal():
         fail("Missing exact staging run identity")
     metadata={"schema":1,"repository":p.REPOSITORY,"version":version,"commit":commit,
-              "tests":tests,"stage_run":int(stage_run),"images":images}
+              "tests":tests,"stage_run":int(stage_run),"images":images,"schema_fingerprint":schema_fingerprint()}
     (directory/"stage.json").write_bytes(p.canonical(metadata))
     print("Both exact staged images were tested and archived. No publication occurred.")
 
@@ -155,9 +171,9 @@ def publish(directory,version,commit,stage_id,artifact_id):
     if len(raw)>p.MANIFEST_LIMIT:
         fail("Invalid staging record")
     meta=json.loads(raw)
-    if (set(meta)!={"schema","repository","version","commit","tests","stage_run","images"} or meta["schema"]!=1
+    if (set(meta)!={"schema","repository","version","commit","tests","stage_run","images","schema_fingerprint"} or meta["schema"]!=1
             or meta["repository"]!=p.REPOSITORY or meta["version"]!=version or meta["commit"]!=commit
-            or meta["stage_run"]!=int(stage_id) or set(meta["images"])!=set(p.IMAGE_REPOS)):
+            or meta["schema_fingerprint"]!=schema_fingerprint() or meta["stage_run"]!=int(stage_id) or set(meta["images"])!=set(p.IMAGE_REPOS)):
         fail("Staged metadata does not match publication approval")
     runs=gh("/actions/runs?head_sha="+commit+"&status=success&per_page=100")
     p.validate_runs(commit,runs.get("workflow_runs"),meta["tests"])
@@ -212,7 +228,7 @@ def publish(directory,version,commit,stage_id,artifact_id):
             images[kind]={"ref":digest,"id":row["id"]}
         manifest={"schema":1,"repository":p.REPOSITORY,"version":version,"commit":commit,
                   "published_at":datetime.now(timezone.utc).isoformat(),"scope":"legacy-web-v1",
-                  "images":images,"tests":meta["tests"]}
+                  "images":images,"tests":meta["tests"],"schema_fingerprint":schema_fingerprint()}
         p.validate(manifest)
         manifest_path=directory/p.MANIFEST_NAME
         signature_path=directory/p.SIGNATURE_NAME

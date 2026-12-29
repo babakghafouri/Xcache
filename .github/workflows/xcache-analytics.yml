@@ -90,3 +90,12 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - name: Verify signed index-only refresh and actual APT privilege drop
         run: sudo -n env GITHUB_ACTIONS=true bash analytics/appliance/tests/apt_refresh_rehearsal.sh
+
+  product-pair-rehearsal:
+    # Source-only signed web-pair transaction on an isolated real Docker runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Verify signed paired images, protected sibling scope, and health rollback
+        run: sudo -n env GITHUB_ACTIONS=true python3 analytics/appliance/tests/product_update_rehearsal.py

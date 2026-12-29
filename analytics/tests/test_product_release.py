@@ -16,7 +16,7 @@ class GitHubFixture:
     def __init__(self):
         self.calls=[]
         self.manifest={"schema":1,"repository":p.REPOSITORY,"version":VERSION,
-                       "commit":COMMIT,"published_at":"2026-12-29T12:00:00Z","scope":"legacy-web-v1",
+                       "commit":COMMIT,"schema_fingerprint":"4"*64,"published_at":"2026-12-29T12:00:00Z","scope":"legacy-web-v1",
                        "images":{k:{"ref":v+"@sha256:"+"1"*64,"id":"sha256:"+"2"*64} for k,v in p.IMAGE_REPOS.items()},
                        "tests":{name:i for i,name in enumerate(p.WORKFLOWS,1)}}
         self.signature=b"s"*64
