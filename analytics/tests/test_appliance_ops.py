@@ -1025,3 +1025,61 @@ def test_integrated_maintenance_lock_and_durable_web_recovery(agent):
     assert exc.value.status==409
     marker.unlink()
     assert agent.dispatch({"op":"challenge","actor":"admin","action":"restart","target":"collector"})["nonce"]
+
+
+def test_apt3_read_only_upgrade_preview_preserves_exact_dependency_annotations():
+    lines = [
+        "Inst netdata-plugin-systemd-units [2.13.1] (2.13.2 Netdata:repository.netdata.cloud [amd64]) []",
+        "Inst netdata [2.13.1] (2.13.2 Netdata:repository.netdata.cloud [amd64]) [netdata-dashboard:amd64 ]",
+        "Inst gpg [2.4.7] (2.4.8 Ubuntu:26.04/resolute-updates [amd64]) [gnupg:amd64 gpgsm:amd64 ]",
+        "Inst libapt-pkg7.0 [3.2.1] (3.2.2ubuntu0.1 Ubuntu:26.04/resolute-updates [amd64])",
+        "Inst linux-image-generic [1] (2 Ubuntu:26.04 [amd64]) [gpgsm:amd64 ]",
+        "Conf libapt-pkg7.0 (3.2.2ubuntu0.1 Ubuntu:26.04/resolute-updates [amd64])",
+    ]
+    preview = h.update_upgrade_preview(lambda *a, **kw: SimpleNamespace(
+        returncode=0, stdout="\n".join(lines)))
+    assert preview["state"] == "simulated"
+    assert preview["count"] == 4 and preview["kernel_count"] == 1
+    assert preview["dependency_annotation_count"] == 3
+    assert not preview["apply_supported"]
+    assert preview["items"][0]["package"] == "netdata-plugin-systemd-units"
+    assert preview["items"][0]["candidate"] == "2.13.2"
+    assert preview["items"][2]["candidate"] == "2.4.8"
+    for suffix in (" [] extra", " [gnupg:amd64]", " [gnupg:amd64  ]",
+                   " [gnupg ]", " [gnupg:amd64 ; ]", " [] []", " [\t]"):
+        bad = lines[0].removesuffix(" []") + suffix
+        assert h.update_upgrade_preview(lambda *a, **kw: SimpleNamespace(
+            returncode=0, stdout=bad))["state"] == "unavailable"
+    for removal in ("Remv essential [1]", "Purg essential [1]"):
+        assert h.update_upgrade_preview(lambda *a, **kw: SimpleNamespace(
+            returncode=0, stdout="\n".join(lines + [removal])))["state"] == "unavailable"
+
+
+def test_apt3_executable_workers_accept_empty_annotation_only_and_reject_removals():
+    import importlib.util
+    from pathlib import Path
+    root = Path(h.__file__).parent
+    def load_worker(name):
+        spec = importlib.util.spec_from_file_location(name, root / (name + ".py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    legacy = load_worker("os-upgrade")
+    policy = load_worker("os-policy-update")
+    inst = "Inst curl [1] (2 Ubuntu:26.04/resolute-updates [amd64])"
+    conf = "Conf curl (2 Ubuntu:26.04/resolute-updates [amd64])"
+    reviewed = {"packages": [{"name": "curl", "from": "1", "to": "2"}]}
+    for suffix in ("", " []"):
+        out = inst + suffix + "\n" + conf + "\n"
+        assert policy.parse_plan(out) == [
+            {"name": "curl", "arch": "amd64", "from": "1", "to": "2"}]
+        legacy.verify_simulation(out, reviewed)
+    for out in (inst + " [gnupg:amd64 ]\n" + conf,
+                inst + " [] extra\n" + conf,
+                inst + "\n" + conf + " extra",
+                inst + "\n" + conf + "\nRemv essential [1]",
+                inst + "\n" + conf + "\nPurg essential [1]"):
+        with pytest.raises(policy.Refuse):
+            policy.parse_plan(out)
+        with pytest.raises(legacy.Refuse):
+            legacy.verify_simulation(out, reviewed)
