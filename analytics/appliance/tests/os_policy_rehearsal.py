@@ -89,14 +89,16 @@ with tempfile.TemporaryDirectory() as td:
     w.running_release=lambda:old_kernel
 
     old_peer,_=build(tmp,"reviewed-peer","1.0")
+    blocked_old,_=build(tmp,"reviewed-blocked","1.0")
     old,_=build(tmp,"reviewed-routine","1.0","reviewed-peer (= 1.0)")
     old_img,_=build(tmp,"linux-image-"+old_kernel,"1.0",kernel=old_kernel)
     old_meta,_=build(tmp,"linux-generic-fixture","1.0","linux-image-"+old_kernel+" (= 1.0)")
-    run(["dpkg","-i",str(old_peer),str(old),str(old_img),str(old_meta)])
+    run(["dpkg","-i",str(old_peer),str(old),str(blocked_old),str(old_img),str(old_meta)])
     old_finger=w.boot_artifacts(old_kernel)
     packages=[
         build(tmp,"reviewed-routine","2.0","reviewed-peer (= 2.0), reviewed-dependency (= 1.0)"),
         build(tmp,"reviewed-peer","2.0"),
+        build(tmp,"reviewed-blocked","2.0","linux-generic-fixture (= 2.0)"),
         build(tmp,"reviewed-dependency","1.0"),
         build(tmp,"linux-generic-fixture","2.0","linux-image-"+new_kernel+" (= 1.0)"),
         build(tmp,"linux-image-"+new_kernel,"1.0",kernel=new_kernel),
@@ -156,7 +158,7 @@ SHA256:
     tails=[line for out in native_simulations for line in out.splitlines() if line.startswith("Inst ") and re.search(r"\) \[[^]]*\]$",line)]
     print("Native APT",run(["apt-get","--version"]).splitlines()[0],"annotated Inst lines",len(tails),flush=True)
     for line in tails:print(line,flush=True)
-    assert ver("linux-generic-fixture")=="1.0" and w.boot_artifacts(old_kernel)==old_finger
+    assert ver("linux-generic-fixture")=="1.0" and ver("reviewed-blocked")=="1.0" and w.boot_artifacts(old_kernel)==old_finger
     assert w.status()["job"]["phase"]=="completed"
     # Separate kernel policy is genuinely unavailable until matching boot rollback
     # rehearsal is attested. CI enables it only for isolated synthetic fixtures.
@@ -177,7 +179,12 @@ SHA256:
     assert ver("linux-image-"+old_kernel)=="1.0" and w.boot_artifacts(old_kernel)==old_finger
     assert w.status()["job"]["reboot_required"] and w.status()["job"]["percent"]==100
     assert w.running_release()==old_kernel,"must not reboot"
-    # One-time policy still exists; prepare is available without root re-enroll.
+    # Once the separate kernel package dependency is satisfied, the blocked
+    # routine root can be reviewed and installed without a new root enrollment.
+    stage("routine","prepare")
+    assert {x["name"] for x in w.plan_record("routine")["packages"]}=={"reviewed-blocked"}
+    stage("routine","apply")
+    assert ver("reviewed-blocked")=="2.0"
     stage("routine","prepare")
     assert w.status()["job"]["package_count"]==0 and sha(w.POLICY)==w.policy_pin()[1]
     print("Signed native APT preparation, routine dependency closure, one-time policy, independent synthetic kernel installation and old boot artifacts retained: PASS")

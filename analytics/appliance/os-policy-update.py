@@ -312,14 +312,59 @@ def plan_scope(kind,config,native_arch=None):
                 prev=len(grouped);grouped.update((a,b));changed|=len(grouped)!=prev
     targets=[x for x in targets if itemkey(x) not in grouped]
     if not targets:return [],len(broad)+held_count
-    plan=parse_plan(apt(("-s","--no-remove","--no-install-recommends","install",*(package_arg(x) for x in targets)),config),
-                    native_arch=native_arch)
-    require(not any(itemkey(x) in grouped for x in plan),"deferred dependency group reintroduced")
-    wanted={(x["name"],x["arch"],x["to"]) for x in targets}
+
+    def solve(selected):
+        if not selected:return []
+        plan=parse_plan(apt(("-s","--no-remove","--no-install-recommends","install",*(package_arg(x) for x in selected)),config),
+                        native_arch=native_arch)
+        wanted={(x["name"],x["arch"],x["to"]) for x in selected}
+        got={(x["name"],x["arch"],x["to"]) for x in plan}
+        require(wanted<=got,"APT changed explicitly reviewed targets")
+        # A successful but cross-scope dependency solve does not authorize
+        # any package writes. Isolate groups, then review only a safe exact set.
+        if (any(itemkey(x) in grouped for x in plan) or
+                not all(bool(KERNEL.match(x["name"]))==(kind=="kernel") and
+                        x["name"] not in TRUST_PACKAGES for x in plan)):
+            return None
+        return plan
+
+    plan=solve(targets)
+    if plan is None:
+        # Keep annotation-connected roots inseparable, including paths via
+        # new (not explicitly selected) dependencies. Unrelated roots are
+        # deterministically batched, with bounded native solver attempts.
+        adjacency={}
+        for a,b in edges:
+            adjacency.setdefault(a,set()).add(b);adjacency.setdefault(b,set()).add(a)
+        remaining={itemkey(x):x for x in targets}
+        groups=[]
+        while remaining:
+            first=next(iter(remaining))
+            seen={first};pending=[first]
+            while pending:
+                for neighbor in adjacency.get(pending.pop(),()):
+                    if neighbor not in seen:seen.add(neighbor);pending.append(neighbor)
+            members=[key for key in remaining if key in seen]
+            groups.append([remaining.pop(key) for key in members])
+        accepted=[];attempts=0
+        def admit(batch):
+            nonlocal accepted,attempts
+            if not batch or attempts>=24:return
+            candidate=accepted+[x for group in batch for x in group]
+            attempts+=1
+            if solve(candidate) is not None:
+                accepted=candidate
+            elif len(batch)>1:
+                mid=len(batch)//2
+                admit(batch[:mid]);admit(batch[mid:])
+        if len(groups)>1:
+            mid=len(groups)//2
+            admit(groups[:mid]);admit(groups[mid:])
+        # Fresh exact solve of only accepted roots. Unknown/malformed APT
+        # output is never bypassed: parser/solver errors propagate.
+        plan=solve(accepted)
+        require(plan is not None,"accepted dependency groups changed scope")
     got={(x["name"],x["arch"],x["to"]) for x in plan}
-    require(wanted<=got,"APT changed explicitly reviewed targets")
-    require(all(bool(KERNEL.match(x["name"]))==(kind=="kernel") and x["name"] not in TRUST_PACKAGES for x in plan),
-            "cross-scope dependency: review the other update first")
     return plan,held_count+len([x for x in broad if (x["name"],x["arch"],x["to"]) not in got])
 
 def signed_pin(x,config):

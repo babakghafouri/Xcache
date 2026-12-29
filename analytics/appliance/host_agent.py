@@ -1202,7 +1202,7 @@ def os_worker_status(runner):
 
 
 POLICY_UPDATE_HELPER="/usr/local/lib/xcache-ops/os-policy-update.py"
-POLICY_UPDATE_HELPER_SHA="f87760775a433c51e9b1ec0e03501e0ec67fefd5772bb586899ceccec98de522"
+POLICY_UPDATE_HELPER_SHA="5474a83a24578919e83a4743ea9f67be19d7abb561ee5a8cfc5d9788698a9f64"
 POLICY_UPDATE_UNITS={
     ("routine","prepare"):("xcache-os-policy-routine.service","d993c088984f948fb49043793bcb3d8f4c4326795c740b7e7b2cc12b574ac74d"),
     ("kernel","prepare"):("xcache-os-policy-kernel.service","e2ceaaa8f964b59e17fd6ac5b69de69bf1f33cab7d3a90d5043b3d58ef3b4df6"),

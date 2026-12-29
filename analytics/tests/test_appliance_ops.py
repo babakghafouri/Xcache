@@ -1140,5 +1140,33 @@ def test_apt3_policy_resolves_only_unambiguous_later_configured_annotation_group
     selected,deferred=w.plan_scope("routine","fixture",native_arch="amd64")
     assert [row["name"] for row in selected]==["standalone"] and deferred==3
     monkeypatch.setattr(w,"apt",lambda args,cfg:grouped)
+    selected,deferred=w.plan_scope("routine","fixture",native_arch="amd64")
+    assert selected==[] and deferred==4
+
+    # Cross-scope dependency introduced only by exact solve, not present in
+    # discovery's annotation graph: independently re-solve unrelated roots.
+    routine_broad = "\n".join([
+        "Inst tool-a [1] (2 Ubuntu [amd64])",
+        "Inst tool-b [1] (2 Ubuntu [amd64])",
+        "Inst standalone [1] (2 Ubuntu [amd64])",
+        "Conf tool-a (2 Ubuntu [amd64])","Conf tool-b (2 Ubuntu [amd64])",
+        "Conf standalone (2 Ubuntu [amd64])"])
+    calls=[]
+    def exact_solver(args,cfg):
+        if "upgrade" in args:return routine_broad
+        calls.append(args)
+        roots=[arg.split(":")[0] for arg in args[4:]]
+        installs=["Inst "+name+" [1] (2 Ubuntu [amd64])" for name in roots]
+        configs=["Conf "+name+" (2 Ubuntu [amd64])" for name in roots]
+        if "tool-b" in roots:
+            installs.append("Inst linux-image-test [1] (2 Ubuntu [amd64])")
+            configs.append("Conf linux-image-test (2 Ubuntu [amd64])")
+        return "\n".join(installs+configs)
+    monkeypatch.setattr(w,"apt",exact_solver)
+    selected,deferred=w.plan_scope("routine","fixture",native_arch="amd64")
+    assert [row["name"] for row in selected]==["tool-a","standalone"] and deferred==1
+    assert calls[-1][-2:]==("tool-a:amd64=2","standalone:amd64=2")
+    # Malformed output / changed roots are not treated as a scope conflict.
+    monkeypatch.setattr(w,"apt",lambda args,cfg:routine_broad if "upgrade" in args else "Inst bad")
     with pytest.raises(w.Refuse):
         w.plan_scope("routine","fixture",native_arch="amd64")
