@@ -454,10 +454,26 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
   disks:[{device:'/dev/sda',size_bytes:1000000000,role:'system',label:'System protected'},{device:'/dev/sdb',size_bytes:2000000000,role:'cache',label:'Cache'}],
   candidates:[{device:'/dev/sdc',size_bytes:3000000000,used_bytes:500000000,reserve_bytes:200000000}],preparation_candidates:[{device:'/dev/sdc',size_bytes:3000000000,identity:'wwn-0x1234'}],candidate_error:null,
   operations:Object.fromEntries(['grow','add','remove','shrink'].map(key=>[key,{supported:key==='grow',available:key==='grow',reason:key==='grow'?'Verified new backing capacity':'Unsupported independent action'}]))};
+ const preparationPosts=[];let preparationFixture={available:false,reason:'No reviewed remote-approved unused disk is ready.'};
+ const preparationNonce='a'.repeat(64),preparationConfirm='PREPARE wwn-0x1234';
  const netRecord={mode:'dhcp',address:'192.0.2.10/24',gateway:'192.0.2.1',dns:['192.0.2.53']};
  const networkFixture={interface:'ens192',current:netRecord,configured:{mode:'dhcp',address:null,gateway:null,dns:[]},desired:null,supported_apply:false,apply_reason:'Local trial gated',ipv6_preserved:true,web_apply:false};
  await page.route(/\/api\/appliance\/storage\/status(?:\?|$)/,route=>route.fulfill({json:storageFixture}));
  await page.route(/\/api\/appliance\/network\/status(?:\?|$)/,route=>route.fulfill({json:networkFixture}));
+ await page.route(/\/api\/appliance\/storage\/prepare\/status(?:\?|$)/,route=>route.fulfill({json:preparationFixture}));
+ await page.route('**/api/appliance/storage/prepare/preview',route=>{
+  assert.equal(route.request().headers()['x-xcache-operation'],'1');assert.deepEqual(route.request().postDataJSON(),{});
+  preparationPosts.push('preview');
+  return route.fulfill({json:{action:'prepare-disk',nonce:preparationNonce,confirmation:preparationConfirm,expires_in:120,device:'/dev/sdc',identity:'wwn-0x1234',size_bytes:3000000000,filesystem:'xfs'}});
+ });
+ await page.route('**/api/appliance/storage/prepare/execute',route=>{
+  assert.deepEqual(route.request().postDataJSON(),{nonce:preparationNonce,confirmation:preparationConfirm});
+  preparationPosts.push('execute');
+  const job={id:'a'.repeat(32),action:'prepare-disk',target:'storage',actor:'admin',state:'succeeded',created_at:Date.now()/1000,
+    result:{verified:true,cache_enrolled:false,filesystem:'xfs',mount:'/mnt/xcache-prepared/12345678-0000-0000-0000-000000000001'}};
+  opsJobs.push(job);preparationFixture={available:false,reason:'Preparation approval consumed.'};
+  return route.fulfill({status:202,json:job});
+ });
  await page.route('**/api/appliance/storage/preview',route=>{
   assert.equal(route.request().headers()['x-xcache-operation'],'1');assert.deepEqual(route.request().postDataJSON(),{});
   adminPosts.push('growth-preview');return route.fulfill({json:{action:'grow',nonce:growthNonce,confirmation:growConfirm,device:'/dev/sdb',
@@ -514,7 +530,8 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await inventory.getByText('System · protected',{exact:true}).waitFor();
  await maintenance.getByRole('list',{name:'Eligible independent disk candidates'}).getByText('/dev/sdc',{exact:true}).waitFor();
  await maintenance.getByRole('list',{name:'Detected preparation candidates'}).getByText('wwn-0x1234',{exact:true}).waitFor();
- await maintenance.getByText('Local only',{exact:true}).waitFor();
+ await maintenance.getByText('Root approval required',{exact:true}).waitFor();
+ assert.equal(await maintenance.getByRole('button',{name:'Preview disk preparation',exact:true}).isDisabled(),true);
  const growPreview=maintenance.getByRole('button',{name:'Preview cache growth',exact:true});
  await growPreview.click();
  const growButton=maintenance.getByRole('button',{name:'Expand cache filesystem',exact:true});
@@ -528,6 +545,21 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  page.once('dialog',dialog=>dialog.accept());await growButton.click();
  await maintenance.getByText('Last growth operation: succeeded',{exact:false}).waitFor();
  assert.deepEqual(adminPosts,['growth-preview','growth-execute']);
+ preparationFixture={available:true,reason:'Exact remote-approved spare verified.',device:'/dev/sdc',identity:'wwn-0x1234',size_bytes:3000000000,filesystem:'xfs'};
+ await maintenance.getByRole('button',{name:'Refresh storage',exact:true}).click();
+ await maintenance.getByText('Approved for preview',{exact:true}).waitFor();
+ await maintenance.getByRole('button',{name:'Preview disk preparation',exact:true}).click();
+ const prepareButton=maintenance.getByRole('button',{name:'Partition and format spare disk',exact:true});
+ await prepareButton.waitFor();
+ assert.equal(await prepareButton.isDisabled(),true);
+ await maintenance.getByLabel('Confirm disk preparation',{exact:true}).fill('WRONG');
+ assert.equal(await prepareButton.isDisabled(),true);
+ await maintenance.getByLabel('Confirm disk preparation',{exact:true}).fill(preparationConfirm);
+ page.once('dialog',dialog=>dialog.dismiss());await prepareButton.click();
+ assert.deepEqual(preparationPosts,['preview']);
+ page.once('dialog',dialog=>dialog.accept());await prepareButton.click();
+ await maintenance.getByText('Last disk preparation operation: succeeded',{exact:false}).waitFor();
+ assert.deepEqual(preparationPosts,['preview','execute']);
  await shot('maintenance-storage');
  await openMaintenance('Network Settings');
  assert.equal(await inventory.count(),0);

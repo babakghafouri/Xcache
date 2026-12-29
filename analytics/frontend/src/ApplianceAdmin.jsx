@@ -42,14 +42,18 @@ export function StoragePanel({supported,secure,disabled,refreshKey,job,post,onBu
  const state=useAdminStatus('storage',supported&&secure&&!growing,refreshKey+':'+localRefresh+':'+(job?.id||'')+':'+(job?.state||''));
  const data=state.data,volume=data?.volume,op=data?.operations?.grow;
  const previewRef=useRef(false);
- useEffect(()=>{if(!plan)return;const t=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(t)},[plan]);
- useEffect(()=>{setPlan(null);setTyped('')},[refreshKey]);
+ const [preparePlan,setPreparePlan]=useState(null),[prepareTyped,setPrepareTyped]=useState('');
+ const preparationState=useAdminStatus('storage/prepare',supported&&secure&&!growing,refreshKey+':'+localRefresh+':'+(job?.id||'')+':'+(job?.state||''));
+ const prepareStatus=preparationState.data;
+ useEffect(()=>{if(!plan&&!preparePlan)return;const t=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(t)},[plan,preparePlan]);
+ useEffect(()=>{setPlan(null);setTyped('');setPreparePlan(null);setPrepareTyped('')},[refreshKey]);
  const expired=plan&&now>=plan.expiry;
+ const prepareExpired=preparePlan&&now>=preparePlan.expiry;
  const pct=typeof volume?.used_bytes==='number'&&volume?.filesystem_bytes>0?Math.max(0,Math.min(100,100*volume.used_bytes/volume.filesystem_bytes)):null;
- function reset(){setPlan(null);setTyped('');setError('');setLocalRefresh(n=>n+1)}
+ function reset(){setPlan(null);setTyped('');setPreparePlan(null);setPrepareTyped('');setError('');setLocalRefresh(n=>n+1)}
  async function preview(){
   if(disabled||state.loading||op?.available!==true||previewRef.current)return;
-  previewRef.current=true;onBusy(true);setError('');setPlan(null);setTyped('');
+  previewRef.current=true;onBusy(true);setError('');setPlan(null);setTyped('');setPreparePlan(null);setPrepareTyped('');
   try{
    const p=await post('storage/preview',{});
    setNow(Date.now());setPlan({...p,expiry:Date.now()+1000*p.expires_in});
@@ -65,6 +69,25 @@ export function StoragePanel({supported,secure,disabled,refreshKey,job,post,onBu
    onAccepted(result,'Cache growth accepted. The dashboard may reconnect; check the verified result before repeating any operation.');
   }catch(e){setError('Growth request not confirmed. Inspect recent operations and storage capacity before retrying.')}
   finally{setPlan(null);setTyped('');previewRef.current=false;onBusy(false)}
+ }
+ async function previewPreparation(){
+  if(disabled||preparationState.loading||prepareStatus?.available!==true||previewRef.current)return;
+  previewRef.current=true;onBusy(true);setError('');setPlan(null);setTyped('');setPreparePlan(null);setPrepareTyped('');
+  try{
+   const p=await post('storage/prepare/preview',{});
+   setNow(Date.now());setPreparePlan({...p,expiry:Date.now()+1000*p.expires_in});
+  }catch(e){setError('Disk preparation preview refused. Recheck exact root approval and disk identity.')}
+  finally{previewRef.current=false;onBusy(false)}
+ }
+ async function prepareDisk(){
+  if(disabled||!preparePlan||prepareExpired||prepareTyped!==preparePlan.confirmation||previewRef.current)return;
+  if(!window.confirm('Partition and format the explicitly approved NEW disposable disk as '+preparePlan.filesystem.toUpperCase()+'? Any data on this disk will be lost. It will be mounted as a separate spare, NOT added to the active cache.'))return;
+  previewRef.current=true;onBusy(true);setError('');
+  try{
+   const result=await post('storage/prepare/execute',{nonce:preparePlan.nonce,confirmation:prepareTyped});
+   onAccepted(result,'Disk preparation accepted. Check the verified separate mount in Recent Operations. Do not retry if interrupted.');
+  }catch(e){setError('Preparation not confirmed. Inspect disk state and Recent Operations before retrying.')}
+  finally{setPreparePlan(null);setPrepareTyped('');previewRef.current=false;onBusy(false)}
  }
  return <section className="ops-admin-panel" aria-labelledby="ops-storage-title"><header className="ops-admin-head"><div><h3 id="ops-storage-title">Cache inventory</h3><span>Detected filesystem and protected devices</span></div><button type="button" disabled={!secure||!supported||state.loading||disabled} onClick={reset}>Refresh storage</button></header>
   <SectionState enabled={supported} secure={secure} state={state}/>
@@ -97,7 +120,15 @@ export function StoragePanel({supported,secure,disabled,refreshKey,job,post,onBu
     {(data.preparation_candidates||[]).map((disk,i)=><article role="listitem" key={disk.device+'-'+i}><div><strong>{disk.device}</strong><small>{disk.identity}</small></div><span>{capacity(disk.size_bytes)}</span><span className="ops-state ops-tone-neutral">Local inspection</span></article>)}
    </div>
    {!data.preparation_candidates?.length&&<p className="dash-note">No standalone disk with a verified stable device identity detected.</p>}
-   <div className="ops-admin-deferred"><div><strong>Prepare a new disk</strong><small>Use the reviewed local root console workflow to inspect, partition, format as XFS or ext4 and persist a separate mount. Remote formatting is not enabled. Preparation does not increase current cache capacity.</small><span className="ops-state ops-tone-neutral">Local only</span></div></div>
+   <div className="ops-admin-deferred"><div><strong>Prepare a separate spare disk</strong><small>{prepareStatus?.reason||'Root-approved preparation status unavailable.'} The selected disk is partitioned and formatted as the root-approved XFS or ext4 filesystem. Preparation does not increase current cache capacity.</small><span className={'ops-state ops-tone-'+(prepareStatus?.available?'running':'neutral')}>{prepareStatus?.available?'Approved for preview':'Root approval required'}</span></div></div>
+   {prepareStatus?.available===true&&<div className="ops-admin-stat-grid"><Stat label="Approved device" value={prepareStatus.device} detail={prepareStatus.identity}/><Stat label="Capacity" value={capacity(prepareStatus.size_bytes)}/><Stat label="Approved filesystem" value={prepareStatus.filesystem?.toUpperCase()}/></div>}
+   <button type="button" disabled={disabled||preparationState.loading||prepareStatus?.available!==true} onClick={previewPreparation}>Preview disk preparation</button>
+   {preparePlan&&<div className="ops-backup-ready ops-tone-transition"><strong>Verified preparation preview · {preparePlan.device}</strong>
+    <p>{preparePlan.identity} · {capacity(preparePlan.size_bytes)} · {preparePlan.filesystem?.toUpperCase()}</p>
+    <p>Data loss warning: this will partition and format the exact new disk. It will not enlarge the existing XFS cache.</p><small>{prepareExpired?'Preview expired; obtain a new one.':'Confirmation expires in '+Math.ceil(Math.max(0,preparePlan.expiry-now)/1000)+'s'}</small>
+    <label className="field"><span>Type {preparePlan.confirmation}</span><input aria-label="Confirm disk preparation" value={prepareTyped} onChange={event=>setPrepareTyped(event.target.value)} autoComplete="off" disabled={disabled||prepareExpired}/></label>
+    <button className="ops-danger-button" type="button" disabled={disabled||prepareExpired||prepareTyped!==preparePlan.confirmation} onClick={prepareDisk}>Partition and format spare disk</button>
+   </div>}
    <h4>Cache migration readiness</h4>
    {data.candidate_error&&<p className="dash-note">{data.candidate_error}</p>}
    <div className="ops-admin-disks" role="list" aria-label="Eligible independent disk candidates">
@@ -106,7 +137,7 @@ export function StoragePanel({supported,secure,disabled,refreshKey,job,post,onBu
    {!data.candidates?.length&&<p className="dash-note">No eligible independent disk candidates.</p>}
    <div className="ops-admin-deferred">{['add','remove','shrink'].map(key=><div key={key}><strong>{key==='add'?'Add independent disk':key==='remove'?'Remove disk':'Shrink XFS'}</strong><small>{data.operations?.[key]?.reason||'Not supported in this layout.'}</small><span className="ops-state ops-tone-neutral">Not available</span></div>)}</div>
   </>}
-  {job&&<p role="status" className="au-note">Last growth operation: {job.state}{job.result?.verified?' · verified filesystem '+capacity(job.result.filesystem_bytes):''}{['failed','interrupted'].includes(job.state)?' · Inspect capacity and service status before retrying; irreversible growth may already have occurred.':''}</p>}
+  {job&&<p role="status" className="au-note">Last {job.action==='prepare-disk'?'disk preparation':'growth'} operation: {job.state}{job.result?.verified?(job.action==='prepare-disk'?' · verified separate spare mount '+job.result.mount:' · verified filesystem '+capacity(job.result.filesystem_bytes)):''}{['failed','interrupted'].includes(job.state)?' · Inspect disk state and services before retrying; irreversible changes may already have occurred.':''}</p>}
   {error&&<p role="alert" className="error">{error}</p>}
  </section>;
 }

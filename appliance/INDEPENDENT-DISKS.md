@@ -4,9 +4,10 @@ The current legacy and adaptive XCache layouts use one standalone XFS filesystem
 at the cache mount. An independent ESXi VMDK cannot enlarge that filesystem.
 The new independent disk workflow prepares and mounts a **separate spare**.
 It does not enroll the spare into the cache, remove, shrink, or migrate any
-existing volume. The web panel discovers standalone disks and stable identities;
-the write path is intentionally local root console only pending an independently
-reviewed remote executor and isolated-host integration test.
+existing volume. The web panel discovers standalone disks and stable identities. A fixed
+administrator-only preparation job can be enabled only by separately reviewed
+installation of the root helper and an exact root-approved **remote** device.
+No remote formatting is enabled by default, including on legacy deployments.
 
 ## Review and rehearsal
 
@@ -29,19 +30,27 @@ production rollout or authorization to format any disk.
 2. A root administrator reviews and explicitly installs the helper from this
    pinned source with mode 0755, root ownership, and no web/container access.
    It is **not auto-installed** by the appliance installer or legacy
-   deployment. Create the root-owned, mode-0600 approval file
+   deployment. Create the approval in a root-owned, non-writable-to-others directory. The root-owned, mode-0600 file is
    `/etc/xcache/disk-preparation-approved.json` containing exactly the new
    by-id **basename**, size in bytes and chosen filesystem (XFS or ext4).
    For example, with deliberately illustrative values:
    ```json
    {"device_id":"wwn-0x1234567890","size_bytes":2147483648,"filesystem":"xfs"}
    ```
+   To explicitly enable the same exact-device preview and typed confirmation
+   in the web Maintenance panel, the root administrator must additionally add
+   `"remote": true` to this approval. This does not bypass guard/identity checks.
+   Omitting the flag allows only the local console workflow. The browser never
+   sends an arbitrary disk path, size, or filesystem to the privileged agent.
    The exact approved disk must be unused, independently confirmed disposable,
    non-removable, writable and without partitions, holders, mounts or detected
    signatures. Unknown system/cache ancestry or device identity is a hard
    refusal. Root and boot/EFI/cache disks are protected, including their
    ancestors. Blank probes are not proof that there is no valuable raw data.
-3. At the local root console, run `xcache-prepare-disk preview` to verify the
+3. Either open Disks & Storage, refresh, and preview the approved spare. The
+   administrator must type the complete displayed stable identity confirmation
+   and explicitly confirm destruction; the actor-bound one-use authorization
+   is revalidated by the helper. Or, at the local root console, run `xcache-prepare-disk preview` to verify the
    approval and get an expiring confirmation. Run `xcache-prepare-disk apply`
    within five minutes and type the complete displayed confirmation. This is
    irreversible partition/format, not a routine action. Only the exact fresh

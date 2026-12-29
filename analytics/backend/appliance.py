@@ -219,6 +219,27 @@ def storage_execute(request: Request, body: StorageExecution):
     return relay({"op":"storage_execute","actor":actor(request,mutate=True),**body.model_dump()})
 
 
+class StoragePreparationExecution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: str = Field(pattern=r"^PREPARE (?:wwn-|scsi-|nvme-|ata-|virtio-)[A-Za-z0-9._:+-]{1,120}$")
+
+
+@router.get("/storage/prepare/status")
+def storage_prepare_status(request: Request):
+    return relay({"op":"storage_prepare_status","actor":actor(request,sensitive=True)})
+
+
+@router.post("/storage/prepare/preview")
+def storage_prepare_preview(request: Request, body: EmptyAdminRequest):
+    return relay({"op":"storage_prepare_preview","actor":actor(request,mutate=True)})
+
+
+@router.post("/storage/prepare/execute",status_code=202)
+def storage_prepare_execute(request: Request, body: StoragePreparationExecution):
+    return relay({"op":"storage_prepare_execute","actor":actor(request,mutate=True),**body.model_dump()})
+
+
 @router.get("/updates/status")
 def updates_status(request: Request):
     # Inventory is management-only; no package installation or pull route.

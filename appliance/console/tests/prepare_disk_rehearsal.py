@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 
 here=Path(__file__).resolve().parents[1]
@@ -42,11 +43,19 @@ with tempfile.TemporaryDirectory(prefix="xcache-prepare-",dir=root) as work:
                 raise RuntimeError("Loop file identity changed")
             if not mod.blank(loop):
                 raise ValueError("Nonblank fixture")
-            return {"device_id":"test-loop","path":loop,"kernel_path":loop,
+            return {"device_id":"wwn-test-loop","path":loop,"kernel_path":loop,
                     "major":mod.number(loop),"size_bytes":image.stat().st_size,"filesystem":fs}
         try:
-            plan=planner()
-            result=mod.prepare(plan,planner=planner,fstab=fstab,mount_root=mount_root,reload_systemd=False)
+            consumed=[]
+            kwargs=dict(config=lambda remote: {"remote":remote},planner=lambda _:planner(),
+                        executor=lambda plan,planner:mod.prepare(plan,planner=planner,fstab=fstab,mount_root=mount_root,reload_systemd=False),
+                        locker=nullcontext,runtime=work,consume_approval=lambda:consumed.append(True))
+            status=mod.json_dispatch({"op":"status"},**kwargs)["status"]
+            assert status["available"] and status["filesystem"]==fs
+            preview=mod.json_dispatch({"op":"preview"},**kwargs)["preview"]
+            response=mod.json_dispatch({"op":"apply","token":preview["token"],"confirmation":preview["confirmation"]},**kwargs)
+            result=response["result"]
+            assert consumed==[True]
             assert result["verified"] and not result["cache_enrolled"]
             assert result["filesystem"]==fs
             target=Path(result["mount"])

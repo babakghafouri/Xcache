@@ -43,10 +43,12 @@ RESTORE_PATHS = (COMPOSE, STORAGE)
 PASSWORD_HELPER = "/usr/local/sbin/xcache-dashboard-password"
 ADMIN_HELPERS = {
     "storage": ("/usr/local/sbin/xcache-storage", b"XCache storage JSON protocol: 1"),
+    "prepare": ("/usr/local/sbin/xcache-prepare-disk", b"XCache disk preparation JSON protocol: 1"),
     "network": ("/usr/local/sbin/xcache-network", b"XCache managed network:"),
 }
 ADMIN_OUTPUT_LIMIT = 65536
 MAX_BYTES = (1 << 53) - 1
+PREPARE_ID = re.compile(r"(?:wwn-|scsi-|nvme-|ata-|virtio-)[A-Za-z0-9._:+-]{1,120}\Z")
 GROW_CONFIRMATION = re.compile(r"GROW [a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z")
 PASSWORD_ROLLBACK = "/opt/xcache-analytics/analytics/.env.password-rollback"
 PASSWORD_FORMAT = re.compile(r"[A-Za-z0-9._~!@%+=,:/-]{16,72}\Z")
@@ -361,6 +363,53 @@ def storage_status_data(reply):
                   "identity":admin_text(row["identity"],128)}
                  for row in admin_rows(s.get("preparation_candidates",[]))]
     return {"volume":volume,"disks":disks,"candidates":candidates,"preparation_candidates":preparation,"candidate_error":admin_text(s.get("candidate_error"),240,True),"operations":operations}
+
+
+def prepare_disk_fields(row):
+    identity=admin_text(row["identity"],128)
+    device=admin_text(row["device"],128)
+    filesystem=row["filesystem"]
+    if (not PREPARE_ID.fullmatch(identity) or re.search(r"-part\d+$",identity)
+            or not re.fullmatch(r"/dev/[A-Za-z0-9._-]+",device)
+            or filesystem not in ("xfs","ext4")):
+        raise ValueError("Invalid spare disk identity")
+    size=admin_bytes(row["size_bytes"])
+    if size < 512*1024**2:
+        raise ValueError("Invalid spare disk size")
+    return {"identity":identity,"device":device,"size_bytes":size,"filesystem":filesystem}
+
+
+def prepare_disk_status_data(reply):
+    if reply.get("schema")!=1 or reply.get("ok") is not True:
+        raise ValueError("Invalid preparation status")
+    row=reply["status"]
+    available=admin_bool(row["available"])
+    status={"available":available,"reason":admin_text(row["reason"],240)}
+    return status|prepare_disk_fields(row) if available else status
+
+
+def prepare_disk_preview_data(reply):
+    if reply.get("schema")!=1 or reply.get("ok") is not True:
+        raise ValueError("Invalid preparation preview")
+    row=reply["preview"]
+    fields=prepare_disk_fields(row)
+    if (row["action"]!="prepare-disk" or not isinstance(row.get("token"),str)
+            or not HEX64.fullmatch(row["token"]) or row["confirmation"]!="PREPARE "+fields["identity"]
+            or type(row["expires_in"]) is not int or not 1<=row["expires_in"]<=120):
+        raise ValueError("Invalid preparation confirmation")
+    return fields|{"action":"prepare-disk","token":row["token"],"confirmation":row["confirmation"],"expires_in":row["expires_in"]}
+
+
+def prepare_disk_result_data(reply,plan):
+    if reply.get("schema")!=1 or reply.get("ok") is not True:
+        raise ValueError("Invalid preparation result")
+    row=reply["result"]
+    uuid=row["uuid"]
+    if (not isinstance(uuid,str) or not UUID.fullmatch(uuid) or row["filesystem"]!=plan["filesystem"]
+            or row["mount"]!="/mnt/xcache-prepared/"+uuid
+            or row["verified"] is not True or row["cache_enrolled"] is not False):
+        raise ValueError("Separate mount was not verified")
+    return {"verified":True,"cache_enrolled":False,"filesystem":row["filesystem"],"mount":row["mount"]}
 
 
 def storage_preview_data(reply):
@@ -1031,7 +1080,7 @@ class Agent:
             self.expire()
             key=digest(nonce.encode())
             item=self.grow_plans.get(key)
-            if not item or item["actor"]!=actor or not hmac.compare_digest(item["plan"]["confirmation"],confirmation):
+            if not item or item["actor"]!=actor or item["plan"].get("action")!="grow" or not hmac.compare_digest(item["plan"]["confirmation"],confirmation):
                 raise Rejected(409,"Expired, used or mismatched storage confirmation")
             if not self.admin_ready("storage") or any(j["state"] not in TERMINAL for j in self.jobs):
                 raise Rejected(409,"Storage helper unavailable or another operation active")
@@ -1044,6 +1093,57 @@ class Agent:
             LOG.info("accepted storage growth id=%s actor=%s",job["id"],actor)
             threading.Thread(target=self.worker,args=(job,item["plan"]),daemon=True).start()
             return dict(job)
+
+    def storage_prepare_status(self):
+        if not self.admin_ready("prepare"):
+            return {"available":False,"reason":"Reviewed disk preparation helper is not installed."}
+        try:
+            return self.read_admin("prepare",{"op":"status"},prepare_disk_status_data)
+        except Rejected:
+            return {"available":False,"reason":"Reviewed disk preparation helper or approved disk is unavailable."}
+
+    def storage_prepare_preview(self,actor):
+        with self.lock:
+            self.expire()
+            if any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409,"Another host operation is active")
+            self.grow_plans={k:v for k,v in self.grow_plans.items() if v["actor"]!=actor}
+            if len(self.grow_plans)>=16:
+                raise Rejected(429,"Too many pending confirmations")
+            plan=self.read_admin("prepare",{"op":"preview"},prepare_disk_preview_data)
+            nonce=secrets.token_hex(32)
+            self.grow_plans[digest(nonce.encode())]={"actor":actor,"expires":self.now()+plan["expires_in"],"plan":plan}
+            return {k:v for k,v in plan.items() if k!="token"}|{"nonce":nonce}
+
+    def storage_prepare_submit(self,actor,nonce,confirmation):
+        if (not isinstance(nonce,str) or not HEX64.fullmatch(nonce)
+                or not isinstance(confirmation,str) or not confirmation.startswith("PREPARE ")
+                or not PREPARE_ID.fullmatch(confirmation[8:])):
+            raise Rejected(400,"Invalid preparation confirmation")
+        with self.lock:
+            self.expire()
+            key=digest(nonce.encode())
+            item=self.grow_plans.get(key)
+            if not item or item["actor"]!=actor or item["plan"].get("action")!="prepare-disk":
+                raise Rejected(409,"Expired, used or mismatched preparation confirmation")
+            del self.grow_plans[key]
+            if not hmac.compare_digest(item["plan"]["confirmation"],confirmation):
+                raise Rejected(409,"Preparation confirmation did not match")
+            if not self.admin_ready("prepare") or any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409,"Preparation helper unavailable or another operation active")
+            job={"id":secrets.token_hex(16),"actor":actor,"action":"prepare-disk","target":"storage",
+                 "state":"queued","created_at":self.now(),"boot_id":self.boot()}
+            self.jobs.append(job)
+            self.jobs=self.jobs[-30:]
+            self.persist()
+            LOG.info("accepted spare disk preparation id=%s actor=%s",job["id"],actor)
+            threading.Thread(target=self.worker,args=(job,item["plan"]),daemon=True).start()
+            return dict(job)
+
+    def storage_prepare_apply(self,plan):
+        reply=self.admin_runner("prepare",{"op":"apply","token":plan["token"],
+                                          "confirmation":plan["confirmation"]},timeout=520)
+        return prepare_disk_result_data(reply,plan)
 
     def storage_apply(self,plan):
         # The shared helper independently consumes its one-use token and
@@ -1066,6 +1166,8 @@ class Agent:
                 self.password_runner(*password)
             elif job["action"] == "grow":
                 job["result"]=self.storage_apply(plan)
+            elif job["action"] == "prepare-disk":
+                job["result"]=self.storage_prepare_apply(plan)
             elif job["action"] == "updates-refresh":
                 if not update_refresh_ready(self.runner):
                     raise RuntimeError("APT refresh worker unavailable")
@@ -1492,6 +1594,8 @@ class Agent:
                  "password_execute": {"op", "actor", "nonce", "confirmation", "current_password", "new_password"},
                  "storage_status":{"op","actor"}, "storage_preview":{"op","actor"},
                  "storage_execute":{"op","actor","nonce","confirmation"},
+                 "storage_prepare_status":{"op","actor"}, "storage_prepare_preview":{"op","actor"},
+                 "storage_prepare_execute":{"op","actor","nonce","confirmation"},
                  "network_status":{"op","actor"}, "network_preview":{"op","actor","fields"},
                  "updates_status":{"op","actor"}, "updates_preview":{"op","actor"},
                  "updates_challenge":{"op","actor"}, "updates_refresh":{"op","actor","nonce","confirmation"},
@@ -1536,6 +1640,12 @@ class Agent:
             return self.updates_challenge(actor)
         if op == "updates_refresh":
             return self.updates_submit(actor,data["nonce"],data["confirmation"])
+        if op == "storage_prepare_status":
+            return self.storage_prepare_status()
+        if op == "storage_prepare_preview":
+            return self.storage_prepare_preview(actor)
+        if op == "storage_prepare_execute":
+            return self.storage_prepare_submit(actor,data["nonce"],data["confirmation"])
         if op == "storage_status":
             return self.storage_status()
         if op == "storage_preview":
@@ -1616,7 +1726,7 @@ class LegacyAgent(Agent):
         super().__init__(state_dir, runner=self._run_legacy, reader=reader, writer=writer,
                          backup_paths=tuple(sorted(self.profile["approved"])),
                          password_ready=password_helper_ready, password_recovery=password_recovery_pending,
-                         admin_ready=lambda kind: kind == "network" and admin_helper_ready(kind), **kwargs)
+                         admin_ready=lambda kind: kind in ("network","prepare") and admin_helper_ready(kind), **kwargs)
 
     def approved_bytes(self, path):
         data = self.reader(Path(path))
@@ -1856,6 +1966,26 @@ class LegacyAgent(Agent):
                         "shrink":{"supported":False,"available":False,"reason":"XFS cannot shrink in place. A supervised migration to a smaller filesystem is required."}}}
         except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
             raise Rejected(409, "Legacy storage status unavailable") from None
+
+    def storage_prepare_status(self):
+        if not self.legacy_guard_ready():
+            return {"available":False,"reason":"Reviewed legacy cache guard is not active."}
+        return super().storage_prepare_status()
+
+    def storage_prepare_preview(self,actor):
+        if not self.legacy_guard_ready():
+            raise Rejected(409,"Reviewed legacy guard is not active")
+        return super().storage_prepare_preview(actor)
+
+    def storage_prepare_submit(self,actor,nonce,confirmation):
+        if not self.legacy_guard_ready():
+            raise Rejected(409,"Reviewed legacy guard is not active")
+        return super().storage_prepare_submit(actor,nonce,confirmation)
+
+    def storage_prepare_apply(self,plan):
+        if not self.legacy_guard_ready():
+            raise Rejected(409,"Reviewed legacy guard is not active")
+        return super().storage_prepare_apply(plan)
 
     def dispatch(self, data):
         if isinstance(data, dict) and data.get("op") in {"storage_preview", "storage_execute"}:

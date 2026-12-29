@@ -84,7 +84,7 @@ export function ApplianceOperations(){
  const latestBackupJob=snapshot?.jobs?.find(job=>job.id===latestBackup);
  const backupPending=snapshot?.jobs?.some(job=>job.action==='backup'&&['queued','running'].includes(job.state));
  const components=operationComponents(snapshot),summary=summarizeOperations(components),total=summary.reduce((n,row)=>n+row.count,0);
- const growth=(snapshot?.jobs||[]).filter(job=>job.action==='grow').at(-1);
+ const growth=(snapshot?.jobs||[]).filter(job=>['grow','prepare-disk'].includes(job.action)).at(-1);
  const attention=summary.find(row=>row.tone==='danger')?.count||0;
  const transitioning=summary.find(row=>row.tone==='transition')?.count||0;
  const unknown=summary.find(row=>row.tone==='neutral')?.count||0;
@@ -197,7 +197,7 @@ export function ApplianceOperations(){
      <MaintenanceSection {...disclosure('network','Network Settings','Interface, IPv4, gateway and DNS · validated preview','⇄',{tone:snapshot.network_supported?'active':'neutral',label:snapshot.network_supported?'Preview only':'Unavailable'})}>
       <NetworkPanel {...adminProps} supported={snapshot.network_supported===true}/>
      </MaintenanceSection>
-     <MaintenanceSection {...disclosure('storage','Disks & Storage','Cache capacity, protected disks and enrolled-volume growth','▤',{tone:snapshot.storage_supported?'running':'neutral',label:snapshot.storage_supported?(snapshot.profile==='legacy'?'Read only':'Managed'):'Unavailable'})}>
+     <MaintenanceSection {...disclosure('storage','Disks & Storage','Cache capacity, protected disks and enrolled-volume growth','▤',{tone:snapshot.storage_supported?'running':'neutral',label:snapshot.storage_supported?(snapshot.profile==='legacy'?'Reviewed':'Managed'):'Unavailable'})}>
       <StoragePanel {...adminProps} supported={snapshot.storage_supported===true} job={growth} onAccepted={(job,message)=>{setNotice(message);setSnapshot(s=>s?{...s,jobs:[...(s.jobs||[]),job]}:s)}}/>
      </MaintenanceSection>
      <MaintenanceSection {...disclosure('services','Services','Observed host services and container restarts','◉',{tone:attention?'danger':transitioning?'transition':unknown||!total?'neutral':'running',label:attention?attention+' need attention':transitioning?transitioning+' transitioning':unknown?unknown+' unknown':total?total+' observed':'No data'})}>
@@ -264,7 +264,7 @@ export function ApplianceOperations(){
     {!snapshot.jobs?.length&&<p className="dash-note">No operations recorded yet.</p>}
     <div className="ops-job-list" role="list" aria-label="Recent operations">
      {(snapshot.jobs||[]).slice().reverse().map(job=><article role="listitem" className="ops-job" key={job.id}>
-      <div><strong>{job.action} / {nameFor(job.target)}</strong><small>{new Date(job.created_at*1000).toLocaleString()} · {job.id.slice(0,8)}</small>{job.action==='password'&&['failed','interrupted'].includes(job.state)&&<small>Check local recovery status before retrying.</small>}{job.rollback_id&&<small>Rollback {job.rollback_id.slice(0,8)}{job.rollback_state?' · '+job.rollback_state.replaceAll('_',' '): ''}</small>}</div>
+      <div><strong>{job.action==='prepare-disk'?'Prepare spare disk':job.action} / {nameFor(job.target)}</strong><small>{new Date(job.created_at*1000).toLocaleString()} · {job.id.slice(0,8)}</small>{job.action==='password'&&['failed','interrupted'].includes(job.state)&&<small>Check local recovery status before retrying.</small>}{job.rollback_id&&<small>Rollback {job.rollback_id.slice(0,8)}{job.rollback_state?' · '+job.rollback_state.replaceAll('_',' '): ''}</small>}</div>
       <StateChip state={jobStatus(job.state)}/>
      </article>)}
     </div>

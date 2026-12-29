@@ -61,5 +61,54 @@ class PreparationTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     m.preflight(approved,inventory=lambda r:[(row,None)],**(args|unsafe))
 
+
+    def test_remote_requires_separate_approval(self):
+        valid={"device_id":"wwn-0x1234","size_bytes":m.MIN_SIZE,"filesystem":"xfs"}
+        with patch.object(m,"secure_json",return_value=valid):
+            with self.assertRaises(ValueError): m.approval(remote=True)
+        with patch.object(m,"secure_json",return_value=valid|{"remote":True}):
+            self.assertTrue(m.approval(remote=True)["remote"])
+
+    def test_remote_one_use_exact_scope(self):
+        from contextlib import nullcontext
+        import json
+        with TemporaryDirectory() as work:
+            runtime=Path(work)
+            plan={"device_id":"wwn-0x1234","kernel_path":"/dev/sdb","path":"/dev/disk/by-id/wwn-0x1234",
+                  "major":"8:16","filesystem":"xfs","size_bytes":m.MIN_SIZE}
+            ran=[]; approvals=[]; clock=[100]
+            def config(remote=False):
+                self.assertTrue(remote)
+                return {"remote":True}
+            def planner(_):
+                return plan.copy()
+            def executor(value,*,planner):
+                self.assertEqual(value,planner())
+                ran.append(value)
+                return {"verified":True,"cache_enrolled":False}
+            kw=dict(euid=0,config=config,planner=planner,executor=executor,locker=nullcontext,
+                    runtime=runtime,clock=lambda:clock[0],reader=lambda p:json.loads(p.read_text()),
+                    consume_approval=lambda:approvals.append(True))
+            def dispatch(request): return m.json_dispatch(request,**kw)
+            self.assertTrue(dispatch({"op":"status"})["status"]["available"])
+            with self.assertRaises(ValueError): dispatch({"op":"preview","device":"/dev/sda"})
+            preview=dispatch({"op":"preview"})["preview"]
+            with self.assertRaises(ValueError):
+                dispatch({"op":"apply","token":preview["token"],"confirmation":"WRONG"})
+            with self.assertRaises((ValueError,FileNotFoundError)):
+                dispatch({"op":"apply","token":preview["token"],"confirmation":preview["confirmation"]})
+            self.assertFalse(ran)
+            preview=dispatch({"op":"preview"})["preview"]
+            plan["size_bytes"]+=1
+            with self.assertRaises(ValueError):
+                dispatch({"op":"apply","token":preview["token"],"confirmation":preview["confirmation"]})
+            self.assertFalse(ran)
+            preview=dispatch({"op":"preview"})["preview"]
+            self.assertTrue(dispatch({"op":"apply","token":preview["token"],"confirmation":preview["confirmation"]})["result"]["verified"])
+            self.assertEqual(len(ran),1)
+            self.assertEqual(approvals,[True])
+            with self.assertRaises((ValueError,FileNotFoundError)):
+                dispatch({"op":"apply","token":preview["token"],"confirmation":preview["confirmation"]})
+
 if __name__=="__main__":
     unittest.main()
