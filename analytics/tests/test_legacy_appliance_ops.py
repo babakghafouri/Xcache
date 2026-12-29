@@ -21,7 +21,7 @@ class Runner:
             out = "active" if self.guard else "inactive"
         elif "is-enabled" in argv:
             out = "enabled" if self.guard else "disabled"
-        elif "show" in argv:
+        elif argv[0]=="/usr/bin/systemctl" and "show" in argv:
             out = "docker.service multi-user.target"
         elif "inspect" in argv:
             out = "always true" if self.boot else "no true"
