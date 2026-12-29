@@ -117,6 +117,26 @@ class RotationTests(unittest.TestCase):
         self.assertEqual(self.env.read_bytes(), RAW)
         self.assertEqual(self.up_count, 0)
 
+    def test_legacy_rotation_requires_explicit_profile_and_exact_overlay(self):
+        def runner(argv, **kwargs):
+            if argv[1:3] == ("inspect", "-f") and "Config.Labels" in argv[3]:
+                return 0, (f"{self.base}|{self.base}/docker-compose.yml,{self.base}/docker-compose.override.yml,"
+                           f"{self.base}/docker-compose.operations.yml|lancache-analytics|frontend").encode()
+            return self.run_command(argv, **kwargs)
+        self.rot = pw.Rotator(self.base, self.generated, owner=os.geteuid(),
+                              runner=runner, verify_paths=False, legacy_profile=False)
+        with self.assertRaises(pw.RotationError):
+            self.change()
+        self.assertEqual(self.env.read_bytes(), RAW)
+        self.rot = pw.Rotator(self.base, self.generated, owner=os.geteuid(),
+                              runner=runner, verify_paths=False, legacy_profile=True)
+        self.change()
+        command = next(args for args, _ in self.calls if "up" in args)
+        self.assertIn(str(self.base/"docker-compose.override.yml"), command)
+        self.assertIn(str(self.base/"docker-compose.operations.yml"), command)
+        self.assertNotIn(str(self.generated), command)
+        self.assertEqual(command[-1], "frontend")
+
     def test_unrecognized_compose_does_not_change_env(self):
         self.failure = "labels"
         with self.assertRaisesRegex(pw.RotationError, "Unsupported running"):
