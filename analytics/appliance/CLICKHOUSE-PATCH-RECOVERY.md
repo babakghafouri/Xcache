@@ -13,7 +13,12 @@ marks 25.x unsupported. The official
 exists; the upstream
 [25.8 EOL discussion](https://github.com/ClickHouse/ClickHouse/issues/128733)
 states that the 25.x line no longer receives the relevant security backports.
-No supported later patch in the running line is evidenced. The supported
+Official public registry inspection and the upstream source tag list in the
+historical CI confirmed the maximum 25.8 tag is 25.8.33.6. Its vendor registry
+digest is `sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77`,
+matching the observed deployed repository digest. The official image config
+ID (linux/amd64) is `sha256:7eab9ba1be84f152e812ce8f92276154906c89fa3eb347805c110ed2354f8e9c`.
+No supported later patch in the running line exists in that verified listing. The supported
 26.x lines require a separate release-line migration, not a same-line patch
 and not an image-only upgrade. No downgrade or unsupported jump is enabled.
 

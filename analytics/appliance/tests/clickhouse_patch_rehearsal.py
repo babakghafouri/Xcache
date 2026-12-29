@@ -220,7 +220,7 @@ def main():
             check_config(DB,files,ORIGINAL,old)
             if query("SELECT version()")!=OLD_VERSION:raise AssertionError("Wrong old exact server version")
             collector=inspected(COLLECTOR)["Id"]
-            collector_mounts=inspected(COLLECTOR)["Mounts"]
+            collector_mounts=sorted(inspected(COLLECTOR)["Mounts"],key=lambda m:m["Destination"])
             for i in range(1,4):append_log(access,i)
             wait_events(3)
             query("INSERT INTO analytics.alert_settings VALUES ('fixture', 5.0, 1, now64(3))")
@@ -250,8 +250,12 @@ def main():
             # Actual rollback switches to untouched original volume.
             start(old,ORIGINAL)
             if fingerprint()!=baseline:raise AssertionError("Old original data/config changed")
-            if inspected(COLLECTOR)["Id"]!=collector or inspected(COLLECTOR)["Mounts"]!=collector_mounts:
-                raise AssertionError("Collector container/state unexpectedly replaced")
+            observed_collector=inspected(COLLECTOR)
+            if observed_collector["Id"]!=collector:
+                raise AssertionError("Collector container identity unexpectedly changed")
+            if sorted(observed_collector["Mounts"],key=lambda m:m["Destination"])!=collector_mounts:
+                print("Fixture collector mount diagnostic",json.dumps({"before":collector_mounts,"after":observed_collector["Mounts"]}),flush=True)
+                raise AssertionError("Collector persistent mount identity unexpectedly changed")
             dc("start","collector")
             wait_events(4)
             print("HISTORICAL_PATCH_REHEARSAL: native BACKUP/RESTORE, full offline clone, actual forward vendor patch boot, exact row/schema/config verification, pre-write rollback to original image and untouched original volume, real Collector resumed without duplicate/lost event verified.",flush=True)
