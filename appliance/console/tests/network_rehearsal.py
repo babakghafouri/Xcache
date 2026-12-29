@@ -208,6 +208,26 @@ class NetplanOfflineRehearsal(unittest.TestCase):
         self.write(back)
         self.assertRegex(self.generate(), r"(?m)^DHCP=(?:yes|both)$")
 
+    @unittest.skipUnless(HELPER.is_file(), "network helper is not present")
+    def test_legacy_dhcp_overrides_preserved_with_real_generator(self):
+        helper=load_helper()
+        binding=b"      match: {macaddress: '02:00:00:00:00:34'}\n      set-name: ens192\n"
+        original=DHCP.encode().replace(b"      dhcp6: false\n", b"      dhcp6: true\n"+binding+
+                         b"      dhcp4-overrides: {use-dns: false}\n      dhcp6-overrides: {use-dns: false}\n      nameservers:\n        addresses: [192.0.2.53, 192.0.2.54]\n")
+        self.write(original)
+        self.assertRegex(self.generate(),r"(?m)^DHCP=(?:yes|both)$")
+        candidate=helper.render_yaml(original,INTERFACE,{"mode":"static","address":ADDRESS,"gateway":GATEWAY,"dns":[DNS]})
+        self.assertIn(binding,candidate)
+        self.write(candidate)
+        self.assert_static(self.generate())
+        self.assertIn(b"dhcp6-overrides: {use-dns: false}",candidate)
+        changed=helper.render_yaml(original,INTERFACE,{"mode":"dhcp","address":None,"gateway":None,"dns":["192.0.2.55"]})
+        self.write(changed)
+        net=self.generate()
+        self.assertRegex(net,r"(?m)^DHCP=(?:yes|both)$")
+        self.assertIn("DNS=192.0.2.55",net)
+        self.assertIn("UseDNS=false",net)
+
     def test_invalid_static_rejected_by_real_generator(self):
         self.write(STATIC.replace(ADDRESS, "192.0.2.999/24"))
         result = subprocess.run((NETPLAN, "generate", "--root-dir", str(self.root)),

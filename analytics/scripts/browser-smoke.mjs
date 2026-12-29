@@ -455,6 +455,7 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
   candidates:[{device:'/dev/sdc',size_bytes:3000000000,used_bytes:500000000,reserve_bytes:200000000}],candidate_error:null,
   operations:Object.fromEntries(['grow','add','remove','shrink'].map(key=>[key,{supported:key==='grow',available:key==='grow',reason:key==='grow'?'Verified new backing capacity':'Unsupported independent action'}]))};
  const netRecord={mode:'dhcp',address:'192.0.2.10/24',gateway:'192.0.2.1',dns:['192.0.2.53']};
+ let webTrialEnabled=false,trialFixture={state:'none'};
  const networkFixture={interface:'ens192',current:netRecord,configured:{mode:'dhcp',address:null,gateway:null,dns:[]},desired:null,supported_apply:false,apply_reason:'Local trial gated',ipv6_preserved:true,web_apply:false};
  await page.route(/\/api\/appliance\/storage\/status(?:\?|$)/,route=>route.fulfill({json:storageFixture}));
  await page.route(/\/api\/appliance\/network\/status(?:\?|$)/,route=>route.fulfill({json:networkFixture}));
@@ -473,7 +474,13 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  });
  await page.route('**/api/appliance/network/preview',route=>{
   const request=route.request().postDataJSON();assert.deepEqual(request,{mode:'static',address:'192.0.2.10/24',gateway:'192.0.2.1',dns:['192.0.2.53']});
-  adminPosts.push('network-preview');return route.fulfill({json:{...networkFixture,desired:request}});
+  adminPosts.push('network-preview');return route.fulfill({json:{...networkFixture,desired:request,...(webTrialEnabled?{web_apply:true,web_origin:'https://192.0.2.10:8443',nonce:fakeNonce}:{})}});
+ });
+ await page.route('**/api/appliance/network/trial',route=>route.fulfill({json:trialFixture}));
+ await page.route('**/api/appliance/network/execute',route=>{
+  assert.deepEqual(route.request().postDataJSON(),{nonce:fakeNonce,confirmation:'APPLY'});
+  trialFixture={state:'queued',origin:'https://192.0.2.10:8443',expires_in:180};
+  adminPosts.push('network-execute');return route.fulfill({status:202,json:trialFixture});
  });
  const maintenance=page.locator('.appliance-operations');
  const restartCollector=page.getByRole('button',{name:'Restart Collector',exact:true});
@@ -539,7 +546,17 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  assert.equal(await maintenance.getByRole('button',{name:'Apply network settings',exact:true}).count(),0);
  assert.deepEqual(adminPosts,['growth-preview','growth-execute','network-preview']);
  await shot('maintenance-network');
- await openMaintenance('Services');
+ webTrialEnabled=true;
+ await maintenance.getByRole('button',{name:'Preview network configuration',exact:true}).click();
+ const applyNetwork=maintenance.getByRole('button',{name:'Apply network settings',exact:true});
+ await applyNetwork.waitFor();assert.equal(await applyNetwork.isDisabled(),true);
+ await maintenance.getByLabel('Type APPLY to start the timed trial').fill('APPLY');
+ page.once('dialog',dialog=>dialog.accept());await applyNetwork.click();
+ await maintenance.getByText('Applying timed network trial…',{exact:true}).waitFor();
+ assert.equal(await maintenance.getByRole('link',{name:'Open reviewed HTTPS management address'}).getAttribute('href'),'https://192.0.2.10:8443');
+ assert.equal(await maintenance.getByRole('button',{name:'Keep network settings'}).count(),0);
+ assert.equal(adminPosts.at(-1),'network-execute');
+ await openMaintenance('Services');trialFixture={state:'none'};
 
  assert.match(await maintenance.locator('[data-component="lancache"]').getAttribute('class'),/ops-tone-running/);
  assert.match(await maintenance.locator('[data-component="xcache-lancache.service"]').getAttribute('class'),/ops-tone-active/);

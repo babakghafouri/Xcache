@@ -23,8 +23,8 @@ case "${1:-}" in
     --uninstall)
         [[ ! -e /etc/netplan/.xcache-network-rollback.json && ! -L /etc/netplan/.xcache-network-rollback.json ]] ||
             { echo 'Interrupted trial requires recovery first.' >&2; exit 1; }
-        [[ ! -e /etc/xcache/network-local-apply-approved && ! -L /etc/xcache/network-local-apply-approved ]] ||
-            { echo 'Revoke local network trial approval first.' >&2; exit 1; }
+        [[ ! -e /etc/xcache/network-local-apply-approved && ! -L /etc/xcache/network-local-apply-approved && ! -e /etc/xcache/network-web-apply-approved.json && ! -L /etc/xcache/network-web-apply-approved.json ]] ||
+            { echo 'Revoke local and web network trial approvals first.' >&2; exit 1; }
         systemctl disable xcache-network-recovery.service
         rm -f -- "$unit"
         systemctl daemon-reload

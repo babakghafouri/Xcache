@@ -1,4 +1,4 @@
-# XCache managed network boot recovery; only an interrupted local trial.
+# XCache managed network boot recovery; only an interrupted local or web trial.
 [Unit]
 Description=XCache network rollback before network startup
 DefaultDependencies=no
