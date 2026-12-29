@@ -772,7 +772,7 @@ def cached_package_index_timestamp():
         return None
     return max(times) if times else None
 
-KERNEL_PACKAGE=re.compile(r"^linux-(?:image(?:-|$)|headers(?:-|$)|modules(?:-|$)|generic(?:-|$)|virtual(?:-|$)|lowlatency(?:-|$)|aws(?:-|$)|azure(?:-|$)|gcp(?:-|$)|oracle(?:-|$)|kvm(?:-|$)|oem(?:-|$)|rt(?:-|$)|raspi(?:-|$)|tools(?:-|$)|cloud-tools(?:-|$))")
+KERNEL_PACKAGE=re.compile(r"^(?:linux-(?:image|modules|headers|generic|virtual|lowlatency|hwe|aws|azure|gcp|oracle|oem|restricted|signed|cloud-tools|tools|buildinfo|kvm|rt|raspi)(?:-|$)|(?:bpftool|linux-libc-dev|linux-perf)(?::[a-z0-9-]+)?$|linux-main-modules-(?:zfs|v4l2loopback)-[0-9][A-Za-z0-9.+-]{1,100}(?::[a-z0-9-]+)?$)")
 KERNEL_RELEASE=re.compile(r"[A-Za-z0-9._+~:-]{1,128}\Z")
 
 def kernel_inventory(runner):
@@ -1202,7 +1202,7 @@ def os_worker_status(runner):
 
 
 POLICY_UPDATE_HELPER="/usr/local/lib/xcache-ops/os-policy-update.py"
-POLICY_UPDATE_HELPER_SHA="9b0d1882f89b3116ddc684c7353f5481540d44889bc6620e5b0b3c323331839b"
+POLICY_UPDATE_HELPER_SHA="62f03a2bc8c56ba8cf8b3548088e0e4e151af71f84707835affe1fbd89fff843"
 POLICY_UPDATE_UNITS={
     ("routine","prepare"):("xcache-os-policy-routine.service","d993c088984f948fb49043793bcb3d8f4c4326795c740b7e7b2cc12b574ac74d"),
     ("kernel","prepare"):("xcache-os-policy-kernel.service","e2ceaaa8f964b59e17fd6ac5b69de69bf1f33cab7d3a90d5043b3d58ef3b4df6"),

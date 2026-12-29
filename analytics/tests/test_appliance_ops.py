@@ -1083,3 +1083,124 @@ def test_apt3_executable_workers_accept_empty_annotation_only_and_reject_removal
             policy.parse_plan(out)
         with pytest.raises(legacy.Refuse):
             legacy.verify_simulation(out, reviewed)
+
+
+def test_apt3_policy_resolves_only_unambiguous_later_configured_annotation_groups(monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    root = Path(h.__file__).parent
+    spec = importlib.util.spec_from_file_location("os-policy-closure", root / "os-policy-update.py")
+    w = importlib.util.module_from_spec(spec); spec.loader.exec_module(w)
+    for name in ("bpftool","linux-libc-dev","linux-perf",
+                 "linux-main-modules-zfs-7.0.0-56-generic",
+                 "linux-main-modules-v4l2loopback-7.0.0-56-generic",
+                 "linux-tools-common"):
+        assert w.KERNEL.match(name) and h.KERNEL_PACKAGE.match(name)
+    for name in ("bpftool-extra","linux-libc-dev-helper","linux-perf-helper","linux-base",
+                 "linux-main-modules-other-7.0.0-56-generic","curl"):
+        assert not w.KERNEL.match(name) and not h.KERNEL_PACKAGE.match(name)
+    inst1 = "Inst dirmngr [2.4.8-4ubuntu3.1] (2.4.8-4ubuntu3.2 Ubuntu:26.04/resolute-updates [amd64]) [gnupg:amd64 ]"
+    inst2 = "Inst gpgconf [2.4.8-4ubuntu3.1] (2.4.8-4ubuntu3.2 Ubuntu:26.04/resolute-updates [amd64]) [gnupg:amd64 gpgsm:amd64 ]"
+    inst3 = "Inst gnupg [2.4.8-4ubuntu3.1] (2.4.8-4ubuntu3.2 Ubuntu:26.04/resolute-updates [all]) [gpgsm:amd64 ]"
+    inst4 = "Inst gpgsm [2.4.8-4ubuntu3.1] (2.4.8-4ubuntu3.2 Ubuntu:26.04/resolute-updates [amd64]) []"
+    confs = ["Conf "+name+" (2.4.8-4ubuntu3.2 Ubuntu:26.04/resolute-updates ["+arch+"])"
+             for name,arch in [("dirmngr","amd64"),("gpgconf","amd64"),("gnupg","all"),("gpgsm","amd64")]]
+    lines = [inst1,inst2,inst3,inst4,*confs]
+    edges = []
+    plan = w.parse_plan("\n".join(lines),native_arch="amd64",annotation_edges=edges)
+    assert len(plan)==4 and (("dirmngr","amd64"),("gnupg","all")) in edges
+    assert (("gpgconf","amd64"),("gpgsm","amd64")) in edges
+    assert (("gnupg","all"),("gpgsm","amd64")) in edges
+    attempts = [
+        [inst1.replace("gnupg:amd64", "unknown:amd64"),*lines[1:]],
+        [inst1.replace("gnupg:amd64", "gnupg:arm64"),*lines[1:]],
+        [inst1.replace("gnupg:amd64 ", "gnupg:amd64 gnupg:amd64 "),*lines[1:]],
+        [inst1.replace("gnupg:amd64 ", "gnupg:amd64 ; "),*lines[1:]],
+        [inst1.replace("gnupg:amd64 ", "gnupg:amd64"),*lines[1:]],
+        [inst3,confs[2],inst1,inst2,inst4,confs[0],confs[1],confs[3]],
+        [*lines[:-1],confs[-1].replace("3.2","3.3")],
+        [*lines[:-1]],
+        [*lines,"Remv essential [1]"],
+        [*lines,"Purg essential [1]"],
+        [*lines,"Inst gnupg:amd64 [1] (2 Ubuntu [amd64])","Conf gnupg:amd64 (2 Ubuntu [amd64])"],
+    ]
+    for bad in attempts:
+        with pytest.raises(w.Refuse):
+            w.parse_plan("\n".join(bad),native_arch="amd64")
+    # Cross-scope transient groups are deferred as a unit; unrelated reviewed
+    # roots still enter the exact second simulation. Solver cannot reintroduce
+    # the deferred group via a hidden dependency.
+    grouped = "\n".join([
+        "Inst tool-a [1] (2 Ubuntu [amd64]) [linux-image-test:amd64 ]",
+        "Inst linux-image-test [1] (2 Ubuntu [amd64])",
+        "Inst tool-b [1] (2 Ubuntu [amd64]) [tool-a:amd64 ]",
+        "Inst standalone [1] (2 Ubuntu [amd64])",
+        "Conf tool-a (2 Ubuntu [amd64])",
+        "Conf linux-image-test (2 Ubuntu [amd64])",
+        "Conf tool-b (2 Ubuntu [amd64])",
+        "Conf standalone (2 Ubuntu [amd64])"])
+    isolated = "Inst standalone [1] (2 Ubuntu [amd64])\nConf standalone (2 Ubuntu [amd64])"
+    def solver(args,cfg):
+        if "upgrade" in args:return grouped
+        assert args[-1:]==("standalone:amd64=2",)
+        return isolated
+    monkeypatch.setattr(w,"apt",solver)
+    selected,deferred=w.plan_scope("routine","fixture",native_arch="amd64")
+    assert [row["name"] for row in selected]==["standalone"] and deferred==3
+    monkeypatch.setattr(w,"apt",lambda args,cfg:grouped)
+    selected,deferred=w.plan_scope("routine","fixture",native_arch="amd64")
+    assert selected==[] and deferred==4
+
+    # Cross-scope dependency introduced only by exact solve, not present in
+    # discovery's annotation graph: independently re-solve unrelated roots.
+    routine_broad = "\n".join([
+        "Inst tool-a [1] (2 Ubuntu [amd64])",
+        "Inst tool-b [1] (2 Ubuntu [amd64])",
+        "Inst standalone [1] (2 Ubuntu [amd64])",
+        "Conf tool-a (2 Ubuntu [amd64])","Conf tool-b (2 Ubuntu [amd64])",
+        "Conf standalone (2 Ubuntu [amd64])"])
+    calls=[]
+    def exact_solver(args,cfg):
+        if "upgrade" in args:return routine_broad
+        calls.append(args)
+        roots=[arg.split(":")[0] for arg in args[4:]]
+        installs=["Inst "+name+" [1] (2 Ubuntu [amd64])" for name in roots]
+        configs=["Conf "+name+" (2 Ubuntu [amd64])" for name in roots]
+        if "tool-b" in roots:
+            installs.append("Inst linux-image-test [1] (2 Ubuntu [amd64])")
+            configs.append("Conf linux-image-test (2 Ubuntu [amd64])")
+        return "\n".join(installs+configs)
+    monkeypatch.setattr(w,"apt",exact_solver)
+    selected,deferred=w.plan_scope("routine","fixture",native_arch="amd64")
+    assert [row["name"] for row in selected]==["tool-a","standalone"] and deferred==1
+    assert calls[-1][-2:]==("tool-a:amd64=2","standalone:amd64=2")
+    # Malformed output / changed roots are not treated as a scope conflict.
+    monkeypatch.setattr(w,"apt",lambda args,cfg:routine_broad if "upgrade" in args else "Inst bad")
+    with pytest.raises(w.Refuse):
+        w.plan_scope("routine","fixture",native_arch="amd64")
+
+
+def test_ubuntu26_kernel_adjacent_packages_are_reviewed_separately(monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    root = Path(h.__file__).parent
+    spec = importlib.util.spec_from_file_location("os-policy-ubuntu26", root / "os-policy-update.py")
+    w = importlib.util.module_from_spec(spec); spec.loader.exec_module(w)
+    kernel_names = [
+        "bpftool","linux-libc-dev","linux-perf","linux-tools-common",
+        "linux-main-modules-zfs-7.0.0-56-generic",
+        "linux-main-modules-v4l2loopback-7.0.0-56-generic","linux-image-generic"]
+    routine_names = ["curl","gnupg"]
+    def simulation(names):
+        return "\n".join(["Inst "+name+" [1] (2 Ubuntu [amd64])" for name in names] +
+                         ["Conf "+name+" (2 Ubuntu [amd64])" for name in names])
+    def solver(args,cfg):
+        if "upgrade" in args:return simulation(kernel_names+routine_names)
+        roots=[arg.split(":")[0] for arg in args[4:]]
+        assert roots==kernel_names or roots==routine_names
+        return simulation(roots)
+    monkeypatch.setattr(w,"apt",solver)
+    routine,rd=w.plan_scope("routine","fixture",native_arch="amd64")
+    kernel,kd=w.plan_scope("kernel","fixture",native_arch="amd64")
+    assert [row["name"] for row in routine]==routine_names and rd==len(kernel_names)
+    assert [row["name"] for row in kernel]==kernel_names and kd==len(routine_names)

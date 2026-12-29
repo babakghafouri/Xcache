@@ -8,13 +8,17 @@ permissions:
 jobs:
   signed-routine-kernel-fixture:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["24.04", "26.04"]
     steps:
       - uses: actions/checkout@v7.0.1
       - run: |
           bash -n analytics/appliance/install-os-policy-worker.sh
           python3 -m py_compile analytics/appliance/os-policy-update.py analytics/appliance/tests/os_policy_rehearsal.py
-          docker run --rm -v "$PWD/analytics/appliance:/source:ro" ubuntu:24.04 bash -euc '
+          docker run --rm -v "$PWD/analytics/appliance:/source:ro" ubuntu:${{ matrix.image }} bash -euc '
             apt-get update -qq
             DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 gnupg
             python3 /source/tests/os_policy_rehearsal.py

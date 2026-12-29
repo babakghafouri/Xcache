@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 import hashlib
+import re
 
 assert Path("/.dockerenv").exists() and os.geteuid()==0
 root=Path("/var/lib/xcache-policy-update");root.mkdir(mode=0o700)
@@ -87,13 +88,17 @@ with tempfile.TemporaryDirectory() as td:
     old_kernel="9.9.8-fixture";new_kernel="9.9.9-fixture"
     w.running_release=lambda:old_kernel
 
-    old,_=build(tmp,"reviewed-routine","1.0")
+    old_peer,_=build(tmp,"reviewed-peer","1.0")
+    blocked_old,_=build(tmp,"reviewed-blocked","1.0")
+    old,_=build(tmp,"reviewed-routine","1.0","reviewed-peer (= 1.0)")
     old_img,_=build(tmp,"linux-image-"+old_kernel,"1.0",kernel=old_kernel)
     old_meta,_=build(tmp,"linux-generic-fixture","1.0","linux-image-"+old_kernel+" (= 1.0)")
-    run(["dpkg","-i",str(old),str(old_img),str(old_meta)])
+    run(["dpkg","-i",str(old_peer),str(old),str(blocked_old),str(old_img),str(old_meta)])
     old_finger=w.boot_artifacts(old_kernel)
     packages=[
-        build(tmp,"reviewed-routine","2.0","reviewed-dependency (= 1.0)"),
+        build(tmp,"reviewed-routine","2.0","reviewed-peer (= 2.0), reviewed-dependency (= 1.0)"),
+        build(tmp,"reviewed-peer","2.0"),
+        build(tmp,"reviewed-blocked","2.0","linux-generic-fixture (= 2.0)"),
         build(tmp,"reviewed-dependency","1.0"),
         build(tmp,"linux-generic-fixture","2.0","linux-image-"+new_kernel+" (= 1.0)"),
         build(tmp,"linux-image-"+new_kernel,"1.0",kernel=new_kernel),
@@ -108,14 +113,15 @@ with tempfile.TemporaryDirectory() as td:
         shutil.copyfile(deb,file)
         package_data.append(ctl+f"Filename: pool/{file.name}\nSize: {file.stat().st_size}\nSHA256: {sha(file)}\nInstalled-Size: 1\n\n")
     now=dt.datetime.now(dt.timezone.utc)
-    for suite in ("noble","noble-updates","noble-security"):
+    codename=w.base.release_os()[1]
+    for suite in (codename,codename+"-updates",codename+"-security"):
         d=repo/"dists"/suite;idx=d/"main"/("binary-"+arch)/"Packages"
         idx.parent.mkdir(parents=True);idx.write_text("".join(package_data))
         release=d/"Release"
         release.write_text(f"""Origin: Ubuntu
 Label: Ubuntu
 Suite: {suite}
-Codename: noble
+Codename: {codename}
 Date: {email.utils.format_datetime(now-dt.timedelta(minutes=1))}
 Valid-Until: {email.utils.format_datetime(now+dt.timedelta(hours=1))}
 Architectures: {arch}
@@ -124,22 +130,35 @@ SHA256:
  {sha(idx)} {idx.stat().st_size} main/binary-{arch}/Packages
 """)
         run(gargs+["--clearsign","--output",str(d/"InRelease"),str(release)])
-    p={"machine_id":"b"*32,"codename":"noble","arch":arch,"archive":uri,"security":uri,
+    p={"machine_id":"b"*32,"codename":codename,"arch":arch,"archive":uri,"security":uri,
        "components":["main"],"keyring_sha256":sha(w.KEYRING),
        "recovery":{"independent_console_verified":True,"matching_vm_rehearsed":True,"restore_tested":True},
        "kernel":{"enabled":False,"boot_rollback_rehearsed":False}}
     w.json_write(w.POLICY,p)
+    native_simulations=[]
+    apt=w.apt
+    def trace_apt(args,config,**kwargs):
+        out=apt(args,config,**kwargs)
+        if "-s" in args:native_simulations.append(out)
+        return out
+    w.apt=trace_apt
     before=w.inventory()
     stage("routine","prepare")
     assert w.inventory()==before
     plan=w.plan_record("routine")
-    assert {x["name"] for x in plan["packages"]}=={"reviewed-routine","reviewed-dependency"}
-    assert w.status()["plans"]["routine"]["count"]==2
+    assert {x["name"] for x in plan["packages"]}=={"reviewed-routine","reviewed-dependency","reviewed-peer"}
+    assert w.status()["plans"]["routine"]["count"]==3
     stage("routine","apply",bad=True)
     assert w.inventory()==before
     stage("routine","apply")
-    assert ver("reviewed-routine")=="2.0" and ver("reviewed-dependency")=="1.0"
-    assert ver("linux-generic-fixture")=="1.0" and w.boot_artifacts(old_kernel)==old_finger
+    assert ver("reviewed-routine")=="2.0" and ver("reviewed-dependency")=="1.0" and ver("reviewed-peer")=="2.0"
+    # Record actual native solver annotations and ensure review AND offline
+    # replay ran. The unit test covers APT3 tails regardless of APT minor build.
+    assert len(native_simulations)>=3
+    tails=[line for out in native_simulations for line in out.splitlines() if line.startswith("Inst ") and re.search(r"\) \[[^]]*\]$",line)]
+    print("Native APT",run(["apt-get","--version"]).splitlines()[0],"annotated Inst lines",len(tails),flush=True)
+    for line in tails:print(line,flush=True)
+    assert ver("linux-generic-fixture")=="1.0" and ver("reviewed-blocked")=="1.0" and w.boot_artifacts(old_kernel)==old_finger
     assert w.status()["job"]["phase"]=="completed"
     # Separate kernel policy is genuinely unavailable until matching boot rollback
     # rehearsal is attested. CI enables it only for isolated synthetic fixtures.
@@ -160,7 +179,12 @@ SHA256:
     assert ver("linux-image-"+old_kernel)=="1.0" and w.boot_artifacts(old_kernel)==old_finger
     assert w.status()["job"]["reboot_required"] and w.status()["job"]["percent"]==100
     assert w.running_release()==old_kernel,"must not reboot"
-    # One-time policy still exists; prepare is available without root re-enroll.
+    # Once the separate kernel package dependency is satisfied, the blocked
+    # routine root can be reviewed and installed without a new root enrollment.
+    stage("routine","prepare")
+    assert {x["name"] for x in w.plan_record("routine")["packages"]}=={"reviewed-blocked"}
+    stage("routine","apply")
+    assert ver("reviewed-blocked")=="2.0"
     stage("routine","prepare")
     assert w.status()["job"]["package_count"]==0 and sha(w.POLICY)==w.policy_pin()[1]
     print("Signed native APT preparation, routine dependency closure, one-time policy, independent synthetic kernel installation and old boot artifacts retained: PASS")
