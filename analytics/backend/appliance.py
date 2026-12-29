@@ -219,6 +219,12 @@ def storage_execute(request: Request, body: StorageExecution):
     return relay({"op":"storage_execute","actor":actor(request,mutate=True),**body.model_dump()})
 
 
+@router.get("/updates/status")
+def updates_status(request: Request):
+    # Inventory is management-only. No application, refresh-index or pull route.
+    return relay({"op":"updates_status","actor":actor(request,sensitive=True)})
+
+
 @router.get("/network/status")
 def network_status(request: Request):
     return relay({"op":"network_status","actor":actor(request,sensitive=True)})

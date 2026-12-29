@@ -511,6 +511,118 @@ def validate_archive(raw, job_id, key, paths=BACKUP_PATHS):
     return {known[name]: data for name, data in entries.items()}, signed
 
 
+# Read-only update inventory, based exclusively on local host information.
+# Never refresh apt indexes, resolve registry tags remotely, pull or apply updates.
+UPDATE_IMAGE_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,255}\Z")
+UPDATE_IMAGE_ID = re.compile(r"sha256:[a-f0-9]{64}\Z")
+UPDATE_PACKAGE = re.compile(r"([a-z0-9][a-z0-9+.-]{0,127})/[^\s]+(?:\s+)(\S+)\s+(\S+)\s+\[upgradable from: (\S+)\]\s*\Z")
+UPDATE_REVISION = re.compile(r"[a-f0-9]{7,64}\Z")
+UPDATE_DIGEST = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/+-]{0,255}@sha256:[a-f0-9]{64}\Z")
+
+def cached_package_index_timestamp():
+    # mtime of the most recently stored package list, not proof of freshness.
+    times = []
+    try:
+        for path in Path("/var/lib/apt/lists").glob("*_Packages*"):
+            if path.is_file() and not path.is_symlink():
+                times.append(path.stat().st_mtime)
+    except OSError:
+        return None
+    return max(times) if times else None
+
+def update_inventory(runner, now=time.time, index_timestamp=cached_package_index_timestamp):
+    # Stay below the relay socket timeout even if all local probes hang.
+    deadline = time.monotonic() + 16
+    original_runner = runner
+    def runner(argv, timeout):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Update inventory deadline")
+        return original_runner(argv, timeout=min(timeout, remaining))
+    os_release = None
+    try:
+        result = runner(("/usr/bin/cat", "/etc/os-release"), timeout=1)
+        if result.returncode == 0:
+            fields = {}
+            for line in result.stdout.splitlines():
+                key, sep, value = line.partition("=")
+                if sep and key in ("PRETTY_NAME", "VERSION_ID", "ID"):
+                    clean = value.strip().strip('"').strip("'")
+                    if len(clean) <= 120 and clean.isprintable():
+                        fields[key] = clean
+            if fields.get("ID"):
+                os_release = fields
+    except Exception:
+        pass
+    packages = {"state": "unavailable", "count": None, "items": [], "index_timestamp": None}
+    try:
+        stamp = index_timestamp()
+        packages["index_timestamp"] = stamp
+        if stamp is not None:
+            result = runner(("/usr/bin/apt", "list", "--upgradable"), timeout=4)
+            if result.returncode == 0:
+                rows = []
+                unparsed = False
+                for line in result.stdout.splitlines():
+                    if not line.strip() or line.startswith("Listing"):
+                        continue
+                    m = UPDATE_PACKAGE.fullmatch(line)
+                    if m is None or any(len(v) > 160 or not v.isprintable() for v in m.groups()):
+                        unparsed = True
+                        continue
+                    name, candidate, arch, installed = m.groups()
+                    rows.append({"package": name, "installed": installed, "candidate": candidate, "architecture": arch})
+                packages.update(state="partial" if unparsed else "cached", count=len(rows),
+                                items=rows[:100])
+    except Exception:
+        pass
+    containers = []
+    def inspect_image(ref):
+        # The reference was either a validated local image ID or a validated
+        # Config.Image from Docker; inspect does not pull missing images.
+        r = runner(("/usr/bin/docker", "image", "inspect", "--format",
+                    '{{json .Id}}\t{{json .RepoDigests}}\t{{json (index .Config.Labels "org.opencontainers.image.revision")}}',
+                    ref), timeout=1)
+        if r.returncode:
+            return None
+        values = [json.loads(part) for part in r.stdout.strip().split("\t")]
+        if len(values) != 3 or not isinstance(values[0], str) or not UPDATE_IMAGE_ID.fullmatch(values[0]):
+            return None
+        digests = values[1] if isinstance(values[1], list) else []
+        revision = values[2]
+        return {"id": values[0], "digests": [x for x in digests if isinstance(x,str) and UPDATE_DIGEST.fullmatch(x)][:8],
+                "revision": revision if isinstance(revision,str) and UPDATE_REVISION.fullmatch(revision) else None}
+    for name in CONTAINERS:
+        row = {"name": name, "state": "unavailable", "configured": None, "running": None,
+               "local_candidate": None}
+        try:
+            result = runner(("/usr/bin/docker", "container", "inspect", "--format",
+                             '{{json .Config.Image}}\t{{json .Image}}', name), timeout=1)
+            if result.returncode == 0:
+                ref, current = [json.loads(part) for part in result.stdout.strip().split("\t")]
+                if (isinstance(ref,str) and UPDATE_IMAGE_REF.fullmatch(ref)
+                        and isinstance(current,str) and UPDATE_IMAGE_ID.fullmatch(current)):
+                    row.update(configured=ref, running={"id": current, "digests": [], "revision": None})
+                    # The immutable current ID is useful even if image metadata
+                    # has disappeared; the mutable tag is only a local candidate.
+                    try:
+                        observed = inspect_image(current)
+                        if observed and observed["id"] == current:
+                            row["running"] = observed
+                    except Exception:
+                        pass
+                    try:
+                        row["local_candidate"] = inspect_image(ref)
+                    except Exception:
+                        pass
+                    row["state"] = ("local-different" if row["local_candidate"]["id"] != current else "local-same"
+                                    ) if row["local_candidate"] else "local-unknown"
+        except Exception:
+            pass
+        containers.append(row)
+    return {"observed_at": now(), "os": os_release, "packages": packages, "containers": containers,
+            "remote_images_checked": False, "release_checked": False, "apply_supported": False}
+
 class Agent:
     def __init__(self, state_dir, runner=command, boot=boot_id, now=time.time,
                  delay=time.sleep, backup_paths=BACKUP_PATHS, reader=safe_read, writer=trusted_restore_write,
@@ -533,6 +645,9 @@ class Agent:
             if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid() or st.st_mode & 0o077:
                 raise OSError("Untrusted maintenance state directory")
         self.lock = threading.RLock()
+        self.update_lock = threading.Lock()
+        self.update_snapshot = None
+        self.update_cached_at = None
         self.pending = {}
         self.jobs = []
         p = self.state / "jobs.json"
@@ -997,6 +1112,18 @@ class Agent:
                     j["id"] for j in jobs if j["action"] == "backup" and j["state"] == "succeeded" and
                     (self.backups / (j["id"] + ".zip")).is_file()]}
 
+    def updates_status(self):
+        # Avoid concurrent or repeated expensive inventory checks.
+        if not self.update_lock.acquire(blocking=False):
+            raise Rejected(409, "Update inventory busy")
+        try:
+            if self.update_snapshot is None or time.monotonic() - self.update_cached_at >= 30:
+                self.update_snapshot = update_inventory(self.runner, self.now)
+                self.update_cached_at = time.monotonic()
+            return self.update_snapshot
+        finally:
+            self.update_lock.release()
+
     def dispatch(self, data):
         if not isinstance(data, dict):
             raise Rejected(400, "Invalid request")
@@ -1013,7 +1140,8 @@ class Agent:
                  "password_execute": {"op", "actor", "nonce", "confirmation", "current_password", "new_password"},
                  "storage_status":{"op","actor"}, "storage_preview":{"op","actor"},
                  "storage_execute":{"op","actor","nonce","confirmation"},
-                 "network_status":{"op","actor"}, "network_preview":{"op","actor","fields"}}
+                 "network_status":{"op","actor"}, "network_preview":{"op","actor","fields"},
+                 "updates_status":{"op","actor"}}
         if not isinstance(op, str) or op not in valid or set(data) != valid[op]:
             raise Rejected(400, "Invalid operation")
         if op == "status":
@@ -1029,6 +1157,8 @@ class Agent:
         if op == "password_execute":
             return self.password_submit(actor, data["nonce"], data["confirmation"],
                                         data["current_password"], data["new_password"])
+        if op == "updates_status":
+            return self.updates_status()
         if op == "storage_status":
             return self.storage_status()
         if op == "storage_preview":

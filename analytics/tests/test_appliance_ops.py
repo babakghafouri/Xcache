@@ -286,3 +286,85 @@ def test_actual_asgi_routes_with_mocked_transport(agent, runner, ops_env, monkey
     status,_=asyncio.run(call(app,"POST","/api/appliance/challenge",wrong_origin,
                               {"action":"reboot","target":"host"}))
     assert status==403
+
+
+def test_update_inventory_independent_cached_sources_and_local_images():
+    current = "sha256:" + "1"*64
+    candidate = "sha256:" + "2"*64
+    digest = "example/xcache@sha256:" + "3"*64
+    calls=[]
+    def run(argv, timeout):
+        calls.append(argv)
+        assert 0 < timeout <= 4
+        if argv == ("/usr/bin/cat","/etc/os-release"):
+            return SimpleNamespace(returncode=0,stdout='ID=ubuntu\nPRETTY_NAME="Ubuntu 24.04 LTS"\nVERSION_ID="24.04"\nSECRET=not-exposed\n')
+        if argv == ("/usr/bin/apt","list","--upgradable"):
+            return SimpleNamespace(returncode=0,stdout='Listing...\ncurl/noble-updates 2 amd64 [upgradable from: 1]\n')
+        if argv[:3] == ("/usr/bin/docker","container","inspect"):
+            if argv[-1] == "lancache":
+                return SimpleNamespace(returncode=0,stdout=json.dumps("example/xcache:stable")+"\t"+json.dumps(current)+"\n")
+            return SimpleNamespace(returncode=1,stdout="")
+        assert argv[:3] == ("/usr/bin/docker","image","inspect")
+        assert argv[-1] in (current,"example/xcache:stable")
+        ident = current if argv[-1] == current else candidate
+        return SimpleNamespace(returncode=0,stdout="\t".join(json.dumps(x) for x in (ident,[digest],"abc1234"))+"\n")
+    result=h.update_inventory(run,now=lambda:123,index_timestamp=lambda:120)
+    assert result["observed_at"]==123
+    assert result["os"]=={"ID":"ubuntu","PRETTY_NAME":"Ubuntu 24.04 LTS","VERSION_ID":"24.04"}
+    assert result["packages"]["count"]==1
+    assert result["packages"]["items"][0]=={"package":"curl","installed":"1","candidate":"2","architecture":"amd64"}
+    assert result["containers"][0]["running"]["id"]==current
+    assert result["containers"][0]["running"]["revision"]=="abc1234"
+    assert result["containers"][0]["local_candidate"]["id"]==candidate
+    assert result["containers"][0]["state"]=="local-different"
+    assert result["containers"][1]["state"]=="unavailable"
+    assert not result["remote_images_checked"] and not result["release_checked"] and not result["apply_supported"]
+    assert all("pull" not in argv and "upgrade" not in argv and "update" not in argv for argv in calls)
+
+
+def test_update_inventory_absent_indexes_invalid_refs_and_probe_failures():
+    calls=[]
+    def run(argv,timeout):
+        calls.append(argv)
+        if argv[:3]==("/usr/bin/docker","container","inspect"):
+            return SimpleNamespace(returncode=0,stdout=json.dumps("--flag")+"\t"+json.dumps("sha256:"+"1"*64)+"\n")
+        raise OSError("unavailable")
+    result=h.update_inventory(run,index_timestamp=lambda:None)
+    assert result["packages"]["state"]=="unavailable" and result["packages"]["count"] is None
+    assert all(row["state"]=="unavailable" for row in result["containers"])
+    assert result["os"] is None
+    assert not any(argv[0]=="/usr/bin/apt" or "image" in argv for argv in calls)
+
+
+def test_update_inventory_agent_cache_and_fixed_request(agent,monkeypatch):
+    calls=[]
+    def fake(*args):
+        calls.append(args)
+        return {"apply_supported":False}
+    monkeypatch.setattr(h,"update_inventory",fake)
+    assert agent.dispatch({"op":"updates_status","actor":"admin"})=={"apply_supported":False}
+    assert agent.dispatch({"op":"updates_status","actor":"admin"})=={"apply_supported":False}
+    assert len(calls)==1
+    with pytest.raises(h.Rejected):
+        agent.dispatch({"op":"updates_status","actor":"admin","command":"apt upgrade"})
+    with pytest.raises(h.Rejected):
+        agent.dispatch({"op":"updates_execute","actor":"admin"})
+
+
+def test_update_inventory_route_auth_and_read_only(ops_env,monkeypatch):
+    app=FastAPI()
+    app.include_router(appliance.router)
+    calls=[]
+    def relay(data):
+        calls.append(data)
+        return {"apply_supported":False}
+    monkeypatch.setattr(appliance,"relay",relay)
+    path="/api/appliance/updates/status"
+    invalid={**ops_env,"X-XCache-Relay":"b"*64}
+    status,_=asyncio.run(call(app,"GET",path,invalid))
+    assert status==403 and not calls
+    status,data=asyncio.run(call(app,"GET",path,ops_env))
+    assert status==200 and json.loads(data)=={"apply_supported":False}
+    assert calls==[{"op":"updates_status","actor":"admin"}]
+    status,_=asyncio.run(call(app,"POST","/api/appliance/updates/execute",ops_env,{}))
+    assert status==404 and len(calls)==1
