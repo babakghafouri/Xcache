@@ -266,19 +266,33 @@ def verify_inventory(p, after=False):
         require(installed(x["name"]) == (x["to"] if after else x["from"], x["arch"]),
                 "installed package version/architecture changed")
 
-def prepare_config():
-    for path in (ROOT / "archives", ROOT / "archives" / "partial", ROOT / "lists", ROOT / "lists" / "partial"):
-        path.mkdir(mode=0o700, exist_ok=True)
-        secure_dir(path)
+def prepare_config(job):
+    work = ROOT / ("apt-" + job)
+    work.mkdir(mode=0o700)
+    for path in (work / "archives", work / "archives" / "partial", work / "lists", work / "lists" / "partial",
+                 work / "empty", work / "methods"):
+        path.mkdir(mode=0o700)
+    for filename in ("empty.conf", "empty.sources"):
+        write_atomic(work / filename, b"")
+    # apt needs its local file/copy acquisition path even for local .debs.
+    # Only these fixed installed transport methods are exposed: HTTP/HTTPS,
+    # FTP, mirrors, and other remote acquisition methods cannot be launched.
+    for name in ("file", "copy", "store"):
+        target = Path("/usr/lib/apt/methods") / name
+        st = target.stat()
+        require(stat.S_ISREG(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022 and st.st_mode & 0o111,
+                "untrusted APT local transport")
+        (work / "methods" / name).symlink_to(target)
     # APT_CONFIG is read before apt.conf.d; these fixed paths prevent importing
     # global hooks, sources, caches, downloaded dependency candidates or network.
     config = f'''
-Dir::Etc::parts "-";
-Dir::Etc::main "-";
-Dir::Etc::sourcelist "/dev/null";
-Dir::Etc::sourceparts "-";
-Dir::State::lists "{ROOT}/lists/";
-Dir::Cache::archives "{ROOT}/archives/";
+Dir::Etc::parts "{work}/empty";
+Dir::Etc::main "{work}/empty.conf";
+Dir::Etc::sourcelist "{work}/empty.sources";
+Dir::Etc::sourceparts "{work}/empty";
+Dir::State::lists "{work}/lists/";
+Dir::Cache::archives "{work}/archives/";
+Dir::Bin::methods "{work}/methods/";
 Dir::Cache::pkgcache "";
 Dir::Cache::srcpkgcache "";
 Acquire::AllowInsecureRepositories "false";
@@ -300,7 +314,7 @@ DPkg::Pre-Invoke {{ "/usr/bin/python3 -I {HELPER} --precheck"; }};
 
 def apt_argv(files, simulation=False):
     return ["/usr/bin/apt-get", *(["-s"] if simulation else ["-y"]),
-            "--no-download", "--no-install-recommends", "--no-remove", "install", *files]
+            "--no-install-recommends", "--no-remove", "install", *files]
 
 def verify_simulation(output, p):
     expected = {x["name"]: (x["from"], x["to"]) for x in p["packages"]}
@@ -366,7 +380,7 @@ def apply():
                 keys = [k for k in expected if k in (x["name"], x["name"] + ":" + x["arch"])]
                 require(len(keys) == 1, "ambiguous package inventory")
                 expected[keys[0]] = ("ii ", x["to"], x["arch"])
-            prepare_config()
+            prepare_config(job)
             stage(job, "simulating")
             verify_simulation(run(apt_argv(files, True), timeout=120, apt=True), p)
             require(time.time() < p["expires"] and sha(STATUS, 64*1024*1024) == p["status_sha256"],

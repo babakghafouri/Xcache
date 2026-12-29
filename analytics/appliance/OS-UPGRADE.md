@@ -30,7 +30,7 @@ observed. The existing `xcache-apt-refresh.service` remains index-only.
   outside the disposable fixture. Review the trusted publisher key fingerprint,
   archive scope, exact contents and signatures independently.
 - Fixed offline APT_CONFIG, empty package index/cache, local signed-pinned .deb
-  files, no downloads, no removals, no global APT hooks, no automatic reboot.
+  files, no remote downloads (only fixed local file/copy/store methods; private network in systemd), no removals, no global APT hooks, no automatic reboot.
   A simulation must match every reviewed upgrade and configuration exactly.
   The dpkg status digest is checked immediately before committing and again
   under APT's transaction lock in a fixed pre-invoke hook.
