@@ -342,8 +342,8 @@ def test_update_inventory_agent_cache_and_fixed_request(agent,monkeypatch):
         calls.append(args)
         return {"apply_supported":False}
     monkeypatch.setattr(h,"update_inventory",fake)
-    assert agent.dispatch({"op":"updates_status","actor":"admin"})=={"apply_supported":False}
-    assert agent.dispatch({"op":"updates_status","actor":"admin"})=={"apply_supported":False}
+    assert agent.dispatch({"op":"updates_status","actor":"admin"})["apply_supported"] is False
+    assert agent.dispatch({"op":"updates_status","actor":"admin"})["apply_supported"] is False
     assert len(calls)==1
     with pytest.raises(h.Rejected):
         agent.dispatch({"op":"updates_status","actor":"admin","command":"apt upgrade"})
@@ -368,3 +368,63 @@ def test_update_inventory_route_auth_and_read_only(ops_env,monkeypatch):
     assert calls==[{"op":"updates_status","actor":"admin"}]
     status,_=asyncio.run(call(app,"POST","/api/appliance/updates/execute",ops_env,{}))
     assert status==404 and len(calls)==1
+
+def test_update_refresh_is_explicit_actor_bound_and_serialized(agent,runner,monkeypatch):
+    monkeypatch.setattr(h,"update_refresh_ready",lambda runner:True)
+    actor="admin"
+    nonce=agent.dispatch({"op":"updates_challenge","actor":actor})["nonce"]
+    assert runner.calls==[]
+    request={"op":"updates_refresh","actor":actor,"nonce":nonce,"confirmation":"REFRESH"}
+    for illegal in ({**request,"actor":"other"},{**request,"confirmation":"UPGRADE"},{**request,"command":"apt upgrade"}):
+        with pytest.raises(h.Rejected):
+            agent.dispatch(illegal)
+    job=agent.dispatch(request)
+    assert wait_job(agent,"succeeded")["id"]==job["id"]
+    assert runner.calls==[h.UPDATE_REFRESH]
+    with pytest.raises(h.Rejected):
+        agent.dispatch(request)
+    assert agent.update_snapshot is None
+
+
+def test_update_refresh_worker_absent_and_simulation_do_not_apply(agent,runner,monkeypatch):
+    monkeypatch.setattr(h,"update_refresh_ready",lambda runner:False)
+    with pytest.raises(h.Rejected):
+        agent.dispatch({"op":"updates_challenge","actor":"admin"})
+    assert not runner.calls
+    calls=[]
+    def run(argv,timeout):
+        calls.append(argv)
+        return SimpleNamespace(returncode=0,stdout="Inst curl [1] (2 Ubuntu:24.04 [amd64])\nInst linux-image-generic [1] (2 Ubuntu:24.04 [amd64])\n")
+    plan=h.update_upgrade_preview(run)
+    assert plan["state"]=="simulated" and plan["count"]==2 and plan["protected_count"]==1
+    assert not plan["apply_supported"] and calls==[h.UPDATE_SIMULATE]
+    rejected=h.update_upgrade_preview(lambda *a,**kw:SimpleNamespace(returncode=0,stdout="Remv essential [1]\n"))
+    assert rejected["state"]=="unavailable" and not rejected["apply_supported"]
+
+
+def test_update_worker_whitelisted_source_files():
+    from pathlib import Path
+    root=Path(h.__file__).parent
+    assert (root/"xcache-apt-refresh.service").read_bytes()==h.UPDATE_UNIT_BYTES
+    assert (root/"apt-refresh.conf").read_bytes()==h.UPDATE_CONF_BYTES
+    assert h.UPDATE_REFRESH==("/usr/bin/systemctl","start","xcache-apt-refresh.service")
+    assert b"ProtectSystem=strict" in h.UPDATE_UNIT_BYTES
+    assert b"update\n" in h.UPDATE_UNIT_BYTES
+    assert b"upgrade" not in h.UPDATE_UNIT_BYTES
+
+
+def test_update_routes_require_admin_origin_and_only_fixed_action(ops_env,monkeypatch):
+    app=FastAPI();app.include_router(appliance.router)
+    calls=[]
+    def relay(data):
+        calls.append(data);return {"nonce":"a"*64}
+    monkeypatch.setattr(appliance,"relay",relay)
+    base="/api/appliance/updates/"
+    status,_=asyncio.run(call(app,"POST",base+"challenge",{**ops_env,"Origin":"https://other.example"},{}))
+    assert status==403 and not calls
+    status,_=asyncio.run(call(app,"POST",base+"challenge",ops_env,{}))
+    assert status==200 and calls[-1]=={"op":"updates_challenge","actor":"admin"}
+    status,_=asyncio.run(call(app,"POST",base+"refresh",ops_env,{"nonce":"a"*64,"confirmation":"REFRESH","command":"apt upgrade"}))
+    assert status==422 and len(calls)==1
+    status,_=asyncio.run(call(app,"POST",base+"refresh",ops_env,{"nonce":"a"*64,"confirmation":"REFRESH"}))
+    assert status==202 and calls[-1]=={"op":"updates_refresh","actor":"admin","nonce":"a"*64,"confirmation":"REFRESH"}

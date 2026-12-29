@@ -221,8 +221,29 @@ def storage_execute(request: Request, body: StorageExecution):
 
 @router.get("/updates/status")
 def updates_status(request: Request):
-    # Inventory is management-only. No application, refresh-index or pull route.
+    # Inventory is management-only; no package installation or pull route.
     return relay({"op":"updates_status","actor":actor(request,sensitive=True)})
+
+
+class UpdateRefresh(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: Literal["REFRESH"]
+
+
+@router.post("/updates/preview")
+def updates_preview(request: Request, body: EmptyAdminRequest):
+    return relay({"op":"updates_preview","actor":actor(request,mutate=True)})
+
+
+@router.post("/updates/challenge")
+def updates_challenge(request: Request, body: EmptyAdminRequest):
+    return relay({"op":"updates_challenge","actor":actor(request,mutate=True)})
+
+
+@router.post("/updates/refresh",status_code=202)
+def updates_refresh(request: Request, body: UpdateRefresh):
+    return relay({"op":"updates_refresh","actor":actor(request,mutate=True),**body.model_dump()})
 
 
 @router.get("/network/status")
