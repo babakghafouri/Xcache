@@ -337,6 +337,31 @@ def os_upgrade_execute(request: Request, body: OSUpgradeExecution):
     return relay({"op":"os_upgrade_execute","actor":actor(request,mutate=True),**body.model_dump()})
 
 
+
+class PolicyUpdateSelection(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    kind: Literal["routine","kernel"]
+    action: Literal["prepare","apply"]
+
+class PolicyUpdateExecution(PolicyUpdateSelection):
+    nonce: str=Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: Literal["REVIEW","UPDATE"]
+    out_of_band: StrictBool
+
+@router.get("/updates/policy/status")
+def policy_update_status(request: Request):
+    return relay({"op":"policy_update_status","actor":actor(request,sensitive=True)})
+
+@router.post("/updates/policy/challenge")
+def policy_update_challenge(request: Request, body: PolicyUpdateSelection):
+    return relay({"op":"policy_update_challenge","actor":actor(request,mutate=True),**body.model_dump()})
+
+@router.post("/updates/policy/execute",status_code=202)
+def policy_update_execute(request: Request, body: PolicyUpdateExecution):
+    if (body.action=="apply" and (body.confirmation!="UPDATE" or not body.out_of_band)) or (body.action=="prepare" and (body.confirmation!="REVIEW" or body.out_of_band)):
+        raise HTTPException(400,"Review update scope and recovery confirmation")
+    return relay({"op":"policy_update_execute","actor":actor(request,mutate=True),**body.model_dump()})
+
 class ShutdownExecution(BaseModel):
     model_config = ConfigDict(extra="forbid")
     nonce: str = Field(pattern=r"^[a-f0-9]{64}$")

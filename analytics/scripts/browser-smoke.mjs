@@ -485,6 +485,53 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await page.unroute(/\/api\/appliance\/updates\/os\/status(?:\?|$)/);
  await page.unroute(/\/api\/appliance\/updates\/os\/challenge$/);
  await page.unroute(/\/api\/appliance\/updates\/os\/execute$/);
+ // Once-enrolled policy: actual backend remains disabled in this browser fixture.
+ let policyJob=null,policyPlan=null,policyPolls=0,policyCalls=[];
+ const policyItems=[{name:'curl',from:'1',to:'2',arch:'amd64'}];
+ await page.route(/\/api\/appliance\/updates\/policy\/status(?:\?|$)/,route=>{
+  if(policyJob?.state==='running'&&++policyPolls>=2){
+   policyJob={...policyJob,state:'succeeded',phase:'completed',percent:100};
+   if(policyJob.operation==='prepare')policyPlan={count:1,deferred:2,items:policyItems,expires:1700000060};
+   else policyPlan=null;
+  }
+  return route.fulfill({json:{supported:true,kernel_supported:true,plans:policyPlan?{routine:policyPlan}:{},
+   operation_busy:policyJob?.state==='running',recovery_required:false,job:policyJob}});
+ });
+ await page.route(/\/api\/appliance\/updates\/policy\/challenge$/,route=>{
+  const data=route.request().postDataJSON();assert.equal(data.kind,'routine');policyCalls.push(data.action);
+  return route.fulfill({json:{nonce:'f'.repeat(64),expires_in:60,plan:data.action==='apply'?policyPlan:null}});
+ });
+ await page.route(/\/api\/appliance\/updates\/policy\/execute$/,route=>{
+  const data=route.request().postDataJSON();assert.equal(data.kind,'routine');assert.equal(data.nonce,'f'.repeat(64));
+  assert.equal(data.confirmation,data.action==='prepare'?'REVIEW':'UPDATE');
+  assert.equal(data.out_of_band,data.action==='apply');
+  policyCalls.push(data.action+'-execute');policyPolls=0;
+  policyJob={id:'policy-'+data.action,state:'running',kind:'routine',operation:data.action,
+             phase:data.action==='prepare'?'downloading':'applying',percent:null};
+  return route.fulfill({json:{...policyJob,state:'queued'}});
+ });
+ await page.getByRole('button',{name:'Check now',exact:true}).click();
+ const policyPanel=page.getByRole('group',{name:'Routine and kernel updates'});
+ await policyPanel.getByRole('button',{name:'Review system updates'}).click();
+ await policyPanel.getByText('Preparing verified software',{exact:true}).first().waitFor();
+ assert.equal(await policyPanel.getByRole('progressbar',{name:'Policy update progress bar'}).getAttribute('value'),null);
+ await policyPanel.getByText('Signed update plan ready',{exact:true}).waitFor();
+ await policyPanel.getByRole('button',{name:'Install system updates'}).click();
+ const policyConfirm=policyPanel.getByRole('group',{name:'Confirm policy update'});
+ assert.equal(await policyConfirm.getByRole('button',{name:'Confirm policy installation'}).isEnabled(),false);
+ await policyConfirm.getByRole('textbox',{name:'Policy installation confirmation'}).fill('UPDATE');
+ assert.equal(await policyConfirm.getByRole('button',{name:'Confirm policy installation'}).isEnabled(),false);
+ await policyConfirm.getByRole('checkbox').check();
+ await policyConfirm.getByRole('button',{name:'Confirm policy installation'}).click();
+ await policyPanel.getByText('Installing reviewed update',{exact:true}).first().waitFor();
+ await policyPanel.getByText('System update installed',{exact:true}).waitFor();
+ assert.equal(await policyPanel.getByRole('progressbar',{name:'Policy update progress bar'}).getAttribute('value'),'100');
+ assert.deepEqual(policyCalls,['prepare','prepare-execute','apply','apply-execute']);
+ assert.equal(await policyPanel.getByRole('button',{name:'Review kernel update'}).isEnabled(),true);
+ assert.equal(await policyPanel.getByRole('button',{name:'Install kernel update'}).isEnabled(),false);
+ await page.unroute(/\/api\/appliance\/updates\/policy\/status(?:\?|$)/);
+ await page.unroute(/\/api\/appliance\/updates\/policy\/challenge$/);
+ await page.unroute(/\/api\/appliance\/updates\/policy\/execute$/);
  await go('Information');
  await page.getByRole('status',{name:'XCache release notification'}).getByText('New XCache version available',{exact:true}).waitFor();
  await page.unroute(/\/api\/appliance\/product-release\/check$/);

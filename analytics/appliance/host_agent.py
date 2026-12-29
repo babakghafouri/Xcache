@@ -1044,6 +1044,97 @@ def os_worker_status(runner):
     except Exception:
         return unavailable
 
+
+POLICY_UPDATE_HELPER="/usr/local/lib/xcache-ops/os-policy-update.py"
+POLICY_UPDATE_HELPER_SHA="cfa5879f5e805176d57e731ee6313cd109f63b6afa8e941cb653a760c1c6d2bb"
+POLICY_UPDATE_UNITS={
+    ("routine","prepare"):("xcache-os-policy-routine.service","d993c088984f948fb49043793bcb3d8f4c4326795c740b7e7b2cc12b574ac74d"),
+    ("kernel","prepare"):("xcache-os-policy-kernel.service","e2ceaaa8f964b59e17fd6ac5b69de69bf1f33cab7d3a90d5043b3d58ef3b4df6"),
+    ("routine","apply"):("xcache-os-policy-apply.service","e18fcfe4507f23cf1e14a48e18b4a154fb5ce77394fd306f76ade505701682bd"),
+    ("kernel","apply"):("xcache-os-policy-apply.service","e18fcfe4507f23cf1e14a48e18b4a154fb5ce77394fd306f76ade505701682bd")}
+POLICY_PHASES={"checking","reviewing","downloading","verifying","simulating","applying",
+               "verifying-result","completed","refused","recovery-required"}
+POLICY_ACTIVE=POLICY_PHASES-{"completed","refused","recovery-required"}
+
+def policy_worker_status(runner):
+    marker=os.path.lexists("/var/lib/xcache-policy-update/active.json")
+    activation=Path("/var/lib/xcache-ops/os-policy-activation.json")
+    try:
+        age=time.time()-activation.lstat().st_mtime
+        pending=True;stale=age>120 or age<0
+    except FileNotFoundError:
+        pending=stale=False
+    except OSError:
+        pending=stale=True
+    unavailable={"supported":False,"kernel_supported":False,"policy_sha":None,"plans":{},
+                 "job":None,"busy":marker or pending,"recovery_required":marker or stale}
+    busy=False
+    try:
+        if (digest(safe_read(Path(POLICY_UPDATE_HELPER)))!=POLICY_UPDATE_HELPER_SHA or
+                digest(safe_read(Path(OS_UPGRADE_HELPER)))!=OS_UPGRADE_HELPER_SHA):
+            return unavailable
+        busy=False;loaded=True
+        for unit,pin in set(POLICY_UPDATE_UNITS.values()):
+            path="/etc/systemd/system/"+unit
+            if digest(safe_read(Path(path)))!=pin:
+                return unavailable
+            r=runner(("/usr/bin/systemctl","show",unit,"-p","LoadState","-p","FragmentPath",
+                      "-p","DropInPaths","-p","NeedDaemonReload","-p","ActiveState"),timeout=2)
+            fields=dict(line.split("=",1) for line in r.stdout.splitlines())
+            if (r.returncode or set(fields)!={"LoadState","FragmentPath","DropInPaths","NeedDaemonReload","ActiveState"}
+                    or fields["LoadState"]!="loaded" or fields["FragmentPath"]!=path
+                    or fields["DropInPaths"]!="" or fields["NeedDaemonReload"]!="no"):
+                return unavailable
+            busy|=fields["ActiveState"] in {"activating","active","deactivating","reloading"}
+            loaded &= fields["ActiveState"] in {"inactive","failed","active","activating","deactivating","reloading"}
+        r=runner(("/usr/bin/python3","-I",POLICY_UPDATE_HELPER,"--status"),timeout=3)
+        if r.returncode or len(r.stdout)>512*1024:
+            return {**unavailable,"busy":busy or pending,"recovery_required":True}
+        d=json.loads(r.stdout)
+        if not isinstance(d,dict) or set(d)!={"supported","kernel_supported","policy_sha","plans","job","recovery_required"}:
+            return {**unavailable,"busy":busy or pending,"recovery_required":True}
+        job=d["job"]; recovery=d["recovery_required"] is True and not busy or stale or (marker and not busy)
+        if job is not None:
+            if (not isinstance(job,dict) or not isinstance(job.get("id"),str) or not IDENT.fullmatch(job["id"])
+                    or job.get("kind") not in {"routine","kernel"} or job.get("action") not in {"prepare","apply"}
+                    or job.get("phase") not in POLICY_PHASES or type(job.get("updated_at")) is not int):
+                return {**unavailable,"busy":busy or pending,"recovery_required":True}
+            phase=job["phase"]
+            if phase=="completed" and not(job.get("verified") is True and job.get("percent")==100):
+                phase="recovery-required"
+            if phase in POLICY_ACTIVE and not busy:
+                phase="recovery-required" if job["action"]=="apply" else "refused"
+            recovery|=phase=="recovery-required"
+            safe={"id":job["id"],"kind":job["kind"],"action":job["action"],"phase":phase,
+                  "percent":100 if phase=="completed" else None,"updated_at":job["updated_at"],
+                  "reboot_required":phase=="completed" and job["action"]=="apply" and job["kind"]=="kernel" and job.get("reboot_required") is True}
+            for k in ("package_count","deferred"):
+                if type(job.get(k)) is int and 0<=job[k]<=10000:safe[k]=job[k]
+            job=safe
+        plans=d["plans"]
+        if not isinstance(plans,dict) or not set(plans)<={"routine","kernel"}:
+            return {**unavailable,"busy":busy or pending,"recovery_required":recovery}
+        for kind,p in plans.items():
+            if (not isinstance(p,dict) or set(p)!={"pin","count","expires","items","deferred"}
+                    or not isinstance(p["pin"],str) or not HEX64.fullmatch(p["pin"]) or
+                    type(p["count"]) is not int or not 1<=p["count"]<=1000 or
+                    type(p["deferred"]) is not int or not 0<=p["deferred"]<=10000 or type(p["expires"]) is not int
+                    or not isinstance(p["items"],list) or len(p["items"])!=p["count"]):
+                return {**unavailable,"busy":busy or pending,"recovery_required":recovery}
+            for item in p["items"]:
+                if (not isinstance(item,dict) or set(item)!={"name","arch","from","to"} or
+                        not all(isinstance(item[k],str) for k in ("name","arch","to")) or
+                        not OS_PACKAGE.fullmatch(item["name"]) or not OS_ARCH.fullmatch(item["arch"]) or
+                        not OS_VERSION.fullmatch(item["to"]) or
+                        (item["from"] is not None and (not isinstance(item["from"],str) or not OS_VERSION.fullmatch(item["from"])))):
+                    return {**unavailable,"busy":busy or pending,"recovery_required":recovery}
+        supported=(loaded and d["supported"] is True and isinstance(d["policy_sha"],str) and HEX64.fullmatch(d["policy_sha"]))
+        return {"supported":bool(supported),"kernel_supported":bool(supported and d["kernel_supported"] is True),
+                "policy_sha":d["policy_sha"] if supported else None,"plans":plans if supported else {},
+                "job":job,"busy":busy or pending,"recovery_required":bool(recovery)}
+    except Exception:
+        return {**unavailable,"busy":busy or marker or pending}
+
 PROTECTED_PACKAGE = re.compile(r"^(?:linux(?:-|$)|docker(?:-|\.)|containerd|runc(?:-|$)|systemd|libsystemd|libc6|libc-bin|dbus|iptables|nftables|netplan|openssh|nginx|clickhouse|unbound|xcache|lancache)", re.I)
 UPDATE_INST = re.compile(r"Inst ([a-z0-9][a-z0-9+.:\-]{0,159})(?: \[([^\s\]]+)\])? \(([^\s()]+)(?: [^\r\n]*)?\)\Z")
 
@@ -1573,6 +1664,22 @@ class Agent:
                     with self.update_lock:
                         self.update_snapshot=None
 
+            elif job["action"] == "updates-policy":
+                observed=policy_worker_status(self.runner)
+                kind,action=plan["kind"],plan["action"]
+                selected=observed["policy_sha"] if action=="prepare" else observed["plans"].get(kind,{}).get("pin")
+                if (not self.power_profile_ready() or not observed["supported"] or observed["busy"] or
+                        observed["recovery_required"] or selected!=plan["pin"] or
+                        (kind=="kernel" and not observed["kernel_supported"])):
+                    raise RuntimeError("Reviewed update policy changed")
+                self.policy_activate(job,plan)
+                result=self.runner(("/usr/bin/systemctl","start",POLICY_UPDATE_UNITS[(kind,action)][0]),timeout=1450)
+                verified=policy_worker_status(self.runner).get("job")
+                if result.returncode or not verified or verified["id"]!=job["id"] or verified["phase"]!="completed":
+                    raise RuntimeError("Policy update operation not verified")
+                job["result"]={"verified":True,"reboot_required":verified["reboot_required"]}
+                with self.update_lock:
+                    self.update_snapshot=None
             elif job["action"] == "updates-os":
                 approved=os_worker_status(self.runner)
                 if (not self.power_profile_ready() or not approved["supported"] or approved["plan_sha"]!=plan
@@ -1892,9 +1999,10 @@ class Agent:
         if front and approved.get("job") and approved["job"]["id"]==front["id"]:
             front["phase"]=approved["job"]["phase"]
         os_state=os_worker_status(self.runner)
+        policy_state=policy_worker_status(self.runner)
         return {**snapshot, "refresh_supported": update_refresh_ready(self.runner), "refresh_job":latest, "last_refresh":success,
                 "frontend_update_supported":bool(approved["supported"]), "frontend_update_job":front,
-                "operation_busy":active or os_state["busy"] or os_state["recovery_required"]}
+                "operation_busy":active or os_state["busy"] or os_state["recovery_required"] or policy_state["busy"] or policy_state["recovery_required"]}
 
     def frontend_update_challenge(self,actor):
         with self.lock:
@@ -2083,6 +2191,81 @@ class Agent:
             return dict(job)
 
 
+
+    def policy_activate(self,job,plan):
+        path=self.state/"os-policy-activation.json"
+        fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,"w") as f:
+            json.dump({"id":job["id"],"kind":plan["kind"],"action":plan["action"],
+                       "pin":plan["pin"],"expires":int(self.now())+90},f)
+            f.flush();os.fsync(f.fileno())
+        fd=os.open(self.state,os.O_DIRECTORY)
+        try:os.fsync(fd)
+        finally:os.close(fd)
+
+    def policy_status(self,actor):
+        observed=policy_worker_status(self.runner)
+        with self.lock:
+            saved=next((j for j in reversed(self.jobs) if j["action"]=="updates-policy" and j["actor"]==actor),None)
+            latest=dict(saved) if saved else None
+            actual=observed.get("job")
+            if latest and actual and latest["id"]==actual["id"]:
+                latest.update(phase=actual["phase"],percent=actual["percent"],kind=actual["kind"],operation=actual["action"],
+                              reboot_required=actual["reboot_required"],package_count=actual.get("package_count"),deferred=actual.get("deferred"))
+                if actual["phase"]=="completed":latest.update(state="succeeded",result={"verified":True,"reboot_required":actual["reboot_required"]})
+                elif actual["phase"] in {"refused","recovery-required"}:latest["state"]="failed"
+                elif observed["busy"]:latest["state"]="running"
+                if latest["state"] in TERMINAL and (saved["state"]!=latest["state"] or saved.get("phase")!=latest["phase"]):
+                    saved.update({k:v for k,v in latest.items() if k not in {"finished_at"}})
+                    saved["finished_at"]=actual["updated_at"];self.persist()
+            ready=bool(observed["supported"] and self.power_profile_ready())
+            return {"supported":ready,"kernel_supported":ready and observed["kernel_supported"],
+                    "plans":{k:{n:v for n,v in p.items() if n!="pin"} for k,p in observed["plans"].items()} if ready else {},
+                    "job":latest,"operation_busy":observed["busy"] or any(j["state"] not in TERMINAL for j in self.jobs),
+                    "recovery_required":observed["recovery_required"]}
+
+    def policy_select(self,kind,action):
+        if not isinstance(kind,str) or not isinstance(action,str) or kind not in {"routine","kernel"} or action not in {"prepare","apply"}:
+            raise Rejected(400,"Invalid update scope or operation")
+        observed=policy_worker_status(self.runner)
+        if (not observed["supported"] or observed["busy"] or observed["recovery_required"] or
+                not self.power_profile_ready() or (kind=="kernel" and not observed["kernel_supported"]) or
+                any(j["state"] not in TERMINAL for j in self.jobs)):
+            raise Rejected(409,"Reviewed update policy unavailable or another operation active")
+        plan=observed["plans"].get(kind)
+        if action=="apply" and (not plan or self.now()>=plan["expires"]):
+            raise Rejected(409,"Prepare a fresh signed update plan")
+        return {"kind":kind,"action":action,"pin":observed["policy_sha"] if action=="prepare" else plan["pin"],
+                "plan":plan}
+
+    def policy_challenge(self,actor,kind,action):
+        with self.lock:
+            self.expire();selected=self.policy_select(kind,action)
+            if len(self.pending)>=128:raise Rejected(429,"Too many pending confirmations")
+            nonce=secrets.token_hex(32)
+            expires=min(self.now()+60,selected["plan"]["expires"]) if action=="apply" else self.now()+60
+            self.pending[digest(nonce.encode())]=(expires,actor,"updates-policy",kind,action,selected["pin"])
+            return {"nonce":nonce,"expires_in":max(0,int(expires-self.now())),
+                    "plan":{k:v for k,v in selected["plan"].items() if k!="pin"} if action=="apply" else None}
+
+    def policy_submit(self,actor,kind,action,nonce,confirmation,out_of_band):
+        if (not isinstance(nonce,str) or not HEX64.fullmatch(nonce) or
+                (action=="prepare" and (confirmation!="REVIEW" or out_of_band is not False)) or
+                (action=="apply" and (confirmation!="UPDATE" or out_of_band is not True))):
+            raise Rejected(400,"Invalid approved update confirmation")
+        with self.lock:
+            self.expire();key=digest(nonce.encode());selected=self.policy_select(kind,action)
+            if self.pending.get(key,(0,))[1:]!=(actor,"updates-policy",kind,action,selected["pin"]):
+                raise Rejected(409,"Expired or changed update policy confirmation")
+            del self.pending[key]
+            self.pending={k:v for k,v in self.pending.items() if v[2]!="updates-policy"}
+            job={"id":secrets.token_hex(16),"actor":actor,"action":"updates-policy","target":kind+"-"+action,
+                 "kind":kind,"operation":action,"state":"queued","created_at":self.now(),"boot_id":self.boot()}
+            self.jobs.append(job);self.jobs=self.jobs[-30:];self.persist()
+            LOG.info("accepted policy update id=%s actor=%s scope=%s operation=%s",job["id"],actor,kind,action)
+            threading.Thread(target=self.worker,args=(job,selected),daemon=True).start()
+            return dict(job)
+
     def os_upgrade_activate(self,job,plan):
         # The separate unit consumes the exact digest + matching persisted job
         # ID. This is inside the existing root-only agent StateDirectory, not
@@ -2176,7 +2359,7 @@ class Agent:
         # Serialize mutations against network trial enrollment to avoid racing
         # service restart, password, restore, update or power actions with it.
         safe={"status","download","storage_status","network_status","network_trial","network_confirm",
-              "updates_status","information","shutdown_status","os_upgrade_status","timezone_status","storage_prepare_status"}
+              "updates_status","information","shutdown_status","os_upgrade_status","policy_update_status","timezone_status","storage_prepare_status"}
         if isinstance(data,dict) and isinstance(data.get("op"),str) and data["op"] in safe:
             return self._dispatch(data)
         with self.lock:
@@ -2215,17 +2398,26 @@ class Agent:
 
                  "os_upgrade_status":{"op","actor"}, "os_upgrade_challenge":{"op","actor"},
                  "os_upgrade_execute":{"op","actor","nonce","confirmation","out_of_band"},
+                 "policy_update_status":{"op","actor"}, "policy_update_challenge":{"op","actor","kind","action"},
+                 "policy_update_execute":{"op","actor","kind","action","nonce","confirmation","out_of_band"},
                  "information":{"op","actor"}, "shutdown_status":{"op","actor"},
                  "shutdown_challenge":{"op","actor"}, "shutdown_execute":{"op","actor","nonce","confirmation","out_of_band"}}
         if not isinstance(op, str) or op not in valid or set(data) != valid[op]:
             raise Rejected(400, "Invalid operation")
         # Durable separate worker may outlive this agent. Never permit another
         # mutating host operation during its transaction or unresolved recovery.
-        if op not in {"status","download","storage_status","network_status","information","updates_status",
+        if op not in {"status","download","storage_status","network_status","information","updates_status","policy_update_status",
                       "shutdown_status","os_upgrade_status","timezone_status","network_trial","storage_prepare_status"}:
             os_state=os_worker_status(self.runner)
-            if os_state["busy"] or os_state["recovery_required"]:
+            policy_state=policy_worker_status(self.runner)
+            if os_state["busy"] or os_state["recovery_required"] or policy_state["busy"] or policy_state["recovery_required"]:
                 raise Rejected(409,"System update active or local recovery required")
+        if op == "policy_update_status":
+            return self.policy_status(actor)
+        if op == "policy_update_challenge":
+            return self.policy_challenge(actor,data["kind"],data["action"])
+        if op == "policy_update_execute":
+            return self.policy_submit(actor,data["kind"],data["action"],data["nonce"],data["confirmation"],data["out_of_band"])
         if op == "os_upgrade_status":
             return self.os_upgrade_status(actor)
         if op == "os_upgrade_challenge":

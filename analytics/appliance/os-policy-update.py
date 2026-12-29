@@ -7,6 +7,7 @@ uses exact verified local .debs with no network, no removal, no auto reboot.
 No production setup or activation is performed by this source.
 """
 import contextlib
+import fcntl
 import hashlib
 import importlib.util
 import json
