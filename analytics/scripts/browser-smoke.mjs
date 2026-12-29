@@ -316,7 +316,7 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  assert.equal(await page.getByRole('button',{name:'Review system update',exact:true}).isEnabled(),false);
  const updateCalls=[],releaseCalls=[];
  let productReady=false,productJob=null,productPolls=0;
- await page.route(/\/api\/appliance\/product-release\/install\/status$/,route=>{
+ await page.route(/\/api\/appliance\/product-release\/install\/status(?:\?|$)/,route=>{
   const observed=productJob;
   if(productJob?.state==='running'&&++productPolls>=1)productJob={id:'productmock',state:'succeeded',phase:'completed'};
   return route.fulfill({json:{supported:productReady&&!productJob,job:observed}});
