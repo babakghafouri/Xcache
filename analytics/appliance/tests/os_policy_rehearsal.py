@@ -65,7 +65,7 @@ def build(root,name,version,depends="",kernel=None):
         (d/"lib/modules"/kernel).mkdir(parents=True)
         (d/"lib/modules"/kernel/"fixture").write_text("NOT A REAL KERNEL")
         script=d/"DEBIAN/postinst"
-        script.write_text("#!/bin/sh\nset -eu\nmkdir -p /boot/grub\nprintf '%s\\n' 'menuentry "+kernel+" {}' >> /boot/grub/grub.cfg\n")
+        script.write_text("#!/bin/sh\nset -eu\nmkdir -p /boot/grub\nprintf '%s\\n' 'menuentry "+kernel+" {}' 'linux /boot/vmlinuz-"+kernel+"' 'initrd /boot/initrd.img-"+kernel+"' >> /boot/grub/grub.cfg\n")
         script.chmod(0o755)
     deb=root/(name+"_"+version+"_all.deb")
     run(["dpkg-deb","--build",str(d),str(deb)])

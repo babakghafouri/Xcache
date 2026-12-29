@@ -223,7 +223,7 @@ def verify_indexes(cfg,p):
         seen.add(suite)
     require(seen==suites,"missing verified Ubuntu release pocket")
 
-def parse_plan(out):
+def parse_plan(out,discovery=False):
     installs,configs={},{}
     for line in out.splitlines():
         require(not line.startswith(("Remv ","Purg ")),"plan contains removals")
@@ -237,8 +237,11 @@ def parse_plan(out):
             k=(name,arch)
             require(k not in installs,"duplicate package plan")
             if old:
-                require(subprocess.run(("/usr/bin/dpkg","--compare-versions",new,"gt",old),env=ENV,
-                                       check=False).returncode==0,"downgrade/reinstall not permitted")
+                if discovery and old==new:
+                    pass  # Discovery may report a same-version reinstall; never select it.
+                else:
+                    require(subprocess.run(("/usr/bin/dpkg","--compare-versions",new,"gt",old),env=ENV,
+                                           check=False).returncode==0,"downgrade/reinstall not permitted")
             installs[k]={"name":name,"arch":arch,"from":old,"to":new}
         elif line.startswith("Conf "):
             m=re.fullmatch(r"Conf ([a-z0-9][a-z0-9+.-]+)(?::([a-z0-9-]+))? \((\S+).* \[([a-z0-9-]+)\]\)",line)
@@ -254,21 +257,26 @@ def package_arg(x):
     return x["name"]+(":"+x["arch"] if x["arch"]!="all" else "")+"="+x["to"]
 
 def plan_scope(kind,config):
-    broad=parse_plan(apt(("-s","--with-new-pkgs","upgrade"),config))
+    broad_output=apt(("-s","--with-new-pkgs","upgrade"),config)
+    try:broad=parse_plan(broad_output,discovery=True)
+    except Refuse:
+        write_atomic(ROOT/"diagnostic.log",broad_output[-16384:].encode());raise
+    held=re.search(r"([0-9]+) not upgraded\.",broad_output)
+    held_count=int(held[1]) if held else 0
     if kind=="routine":
         # Explicit installed non-kernel roots; new dependencies are determined
         # by a second exact simulation, not accidentally pulled from kernel changes.
-        targets=[x for x in broad if x["from"] is not None and not KERNEL.match(x["name"]) and x["name"] not in TRUST_PACKAGES]
+        targets=[x for x in broad if x["from"] is not None and x["from"]!=x["to"] and not KERNEL.match(x["name"]) and x["name"] not in TRUST_PACKAGES]
     else:
-        targets=[x for x in broad if KERNEL.match(x["name"])]
-    if not targets:return [],len(broad)
+        targets=[x for x in broad if KERNEL.match(x["name"]) and x["from"]!=x["to"]]
+    if not targets:return [],len(broad)+held_count
     plan=parse_plan(apt(("-s","--no-remove","--no-install-recommends","install",*(package_arg(x) for x in targets)),config))
     wanted={(x["name"],x["arch"],x["to"]) for x in targets}
     got={(x["name"],x["arch"],x["to"]) for x in plan}
     require(wanted<=got,"APT changed explicitly reviewed targets")
     require(all(bool(KERNEL.match(x["name"]))==(kind=="kernel") and x["name"] not in TRUST_PACKAGES for x in plan),
             "cross-scope dependency: review the other update first")
-    return plan,len([x for x in broad if (x["name"],x["arch"],x["to"]) not in got])
+    return plan,held_count+len([x for x in broad if (x["name"],x["arch"],x["to"]) not in got])
 
 def signed_pin(x,config):
     data=run(("/usr/bin/apt-cache","show",package_arg(x)),config=config,timeout=30)
@@ -344,21 +352,32 @@ def boot_artifacts(release):
 def kernel_preflight(p,plan):
     require(p["kernel"]["enabled"],"kernel updates require separate boot/recovery enrollment")
     running=running_release()
-    current=boot_artifacts(running)
-    current_packages=[k for k in inventory() if k[0] in ("linux-image-"+running,"linux-image-unsigned-"+running)]
-    require(len(current_packages)==1,"running bootable kernel package not verified")
+    installed=inventory()
     grub=BOOT/"grub/grub.cfg"
-    require(grub.is_file() and running in grub.read_text(),"existing boot selection cannot be verified")
+    require(grub.is_file(),"existing boot selection cannot be verified")
+    grub_text=grub.read_text()
+    candidates=sorted(BOOT.glob("vmlinuz-*"))
+    require(1<=len(candidates)<=16,"unexpected number of existing kernel images")
+    protected={}
+    for image in candidates:
+        release=image.name.removeprefix("vmlinuz-")
+        require(RELEASE.fullmatch(release),"unknown boot artifact")
+        pkgs=[k for k,v in installed.items() if k[0] in ("linux-image-"+release,"linux-image-unsigned-"+release) and v[0]=="ii "]
+        require(len(pkgs)==1 and "vmlinuz-"+release in grub_text and "initrd.img-"+release in grub_text,
+                "existing kernel package/boot entries cannot be verified")
+        protected[release]=boot_artifacts(release)
+    require(running in protected,"running bootable kernel package not verified")
     targets=[m[1] for x in plan if (m:=VERSIONED_IMAGE.fullmatch(x["name"])) and x["from"] is None]
-    require(targets and running not in targets and len(set(targets))==len(targets),"no new separate bootable kernel")
-    require(not any(x["name"].endswith("-"+running) for x in plan),"running kernel would be modified")
+    require(targets and not set(targets)&set(protected) and len(set(targets))==len(targets),"no new separate bootable kernel")
+    require(not any(x["name"].endswith("-"+release) for x in plan for release in protected),
+            "existing bootable kernel would be modified")
     root_need=sum(x.get("installed_size",0) for x in plan)+512*1024**2
     boot_need=sum(x.get("installed_size",0) for x in plan if VERSIONED_IMAGE.fullmatch(x["name"]))+256*1024**2
     require(free_bytes(Path("/"))>=root_need and free_bytes(BOOT)>=boot_need,"insufficient kernel staging/boot space")
     if Path("/sys/firmware/efi").exists():
         require(run(("/usr/bin/findmnt","-n","-M","/boot/efi")).strip() and free_bytes(BOOT/"efi")>=32*1024**2,
                 "EFI mount/space unavailable")
-    return {"running":running,"artifacts":current,"targets":targets}
+    return {"running":running,"artifacts":protected,"targets":targets}
 
 def plan_record(kind):
     raw=json_read(prepared_path(kind))
@@ -483,11 +502,13 @@ def apply():
         stage(job,kind,"apply","verifying-result",package_count=len(paths))
         require(inventory()==expected and not run(("/usr/bin/dpkg","--audit")).strip(),"installed inventory differs")
         if kind=="kernel":
-            old=record["boot"]["running"];require(boot_artifacts(old)==record["boot"]["artifacts"],"running kernel recovery artifact changed")
             grub=(BOOT/"grub/grub.cfg").read_text()
-            require(old in grub,"running kernel boot entry lost")
+            for old,artifacts in record["boot"]["artifacts"].items():
+                require(boot_artifacts(old)==artifacts and "vmlinuz-"+old in grub and "initrd.img-"+old in grub,
+                        "existing kernel recovery artifact or boot entry changed")
             for target in record["boot"]["targets"]:
-                boot_artifacts(target);require(target in grub,"new kernel boot entry missing")
+                boot_artifacts(target)
+                require("vmlinuz-"+target in grub and "initrd.img-"+target in grub,"new kernel boot entry missing")
         ACTIVE.unlink()
         stage(job,kind,"apply","completed",verified=True,package_count=len(paths),reboot_required=kind=="kernel")
         # Never turn an already verified operation into a failure because

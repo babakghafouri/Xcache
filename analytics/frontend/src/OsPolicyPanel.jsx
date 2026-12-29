@@ -98,6 +98,7 @@ export function OsPolicyPanel({blocked=false,refreshKey=0,children}){
     </div>
    </div>
   })}
+  {snapshot?.history?.length>0&&<details><summary>Recent update operations</summary><ul>{snapshot.history.map(j=><li key={j.id}>{labels[j.kind]} · {j.operation==='prepare'?'Review':'Install'} · {j.state}{Number.isFinite(j.finished_at)?' · '+new Date(j.finished_at*1000).toLocaleString():''}</li>)}</ul></details>}
   {challenge&&<section className="xc-update-confirm" role="group" aria-label="Confirm policy update">
    <strong>Confirm {challenge.kind==='kernel'?'kernel':'system'} update</strong>
    <p>Install only the exact signed plan shown below. This may interrupt services. No automatic reboot is requested.</p>

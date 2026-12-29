@@ -1046,7 +1046,7 @@ def os_worker_status(runner):
 
 
 POLICY_UPDATE_HELPER="/usr/local/lib/xcache-ops/os-policy-update.py"
-POLICY_UPDATE_HELPER_SHA="cfa5879f5e805176d57e731ee6313cd109f63b6afa8e941cb653a760c1c6d2bb"
+POLICY_UPDATE_HELPER_SHA="e19345f48753e06006b0dad4a2edff9e024c23ac415673d9335e645ab37bb92b"
 POLICY_UPDATE_UNITS={
     ("routine","prepare"):("xcache-os-policy-routine.service","d993c088984f948fb49043793bcb3d8f4c4326795c740b7e7b2cc12b574ac74d"),
     ("kernel","prepare"):("xcache-os-policy-kernel.service","e2ceaaa8f964b59e17fd6ac5b69de69bf1f33cab7d3a90d5043b3d58ef3b4df6"),
@@ -2219,7 +2219,9 @@ class Agent:
                     saved.update({k:v for k,v in latest.items() if k not in {"finished_at"}})
                     saved["finished_at"]=actual["updated_at"];self.persist()
             ready=bool(observed["supported"] and self.power_profile_ready())
-            return {"supported":ready,"kernel_supported":ready and observed["kernel_supported"],
+            history=[{k:j[k] for k in ("id","kind","operation","state","created_at","finished_at","phase","result") if k in j}
+                     for j in reversed(self.jobs) if j["action"]=="updates-policy" and j["actor"]==actor][:10]
+            return {"supported":ready,"kernel_supported":ready and observed["kernel_supported"],"history":history,
                     "plans":{k:{n:v for n,v in p.items() if n!="pin"} for k,p in observed["plans"].items()} if ready else {},
                     "job":latest,"operation_busy":observed["busy"] or any(j["state"] not in TERMINAL for j in self.jobs),
                     "recovery_required":observed["recovery_required"]}
