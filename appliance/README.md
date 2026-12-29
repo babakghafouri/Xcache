@@ -45,7 +45,7 @@ No credentials, host SSH keys, network or machine identities, storage UUIDs, cus
    ssh -N -L 18088:127.0.0.1:8088 <ssh-user>@<new-appliance>
    ```
 
-   Open `http://127.0.0.1:18088` in the workstation browser. A private administrator HTTPS endpoint is an alternative; do not expose this single-admin dashboard to subscribers or the public Internet. See [analytics/README.md](../analytics/README.md) for dashboard setup, metrics and the optional local GeoLite2 / DB-IP Lite files. DB-IP Lite attribution is retained in the dashboard. Missing databases or private/unmapped source addresses truthfully display Unknown, not invented ASN values; installing a database does not fabricate traffic or retroactively rewrite historical rows.
+   Before opening the normal dashboard, complete the local initial setup below. Then open `http://127.0.0.1:18088` in the workstation browser. A private administrator HTTPS endpoint is an alternative; do not expose this single-admin dashboard to subscribers or the public Internet. See [analytics/README.md](../analytics/README.md) for dashboard setup, metrics and the optional local GeoLite2 / DB-IP Lite files. DB-IP Lite attribution is retained in the dashboard. Missing databases or private/unmapped source addresses truthfully display Unknown, not invented ASN values; installing a database does not fabricate traffic or retroactively rewrite historical rows.
 
 ## Optional XCache Maintenance enablement
 
@@ -198,3 +198,54 @@ template is restorable only with the reviewed active guard dependency; the
 agent repeats checks before writing. Guard networking, aliases, service
 definitions, and runtime cache data are not reconstructed by this limited
 configuration restore.
+
+
+## Local initial dashboard setup (fresh appliance installs only)
+
+A fresh `install.sh --analytics` provisions the known initial `admin / xcache`
+credential **only in a locked, loopback-bound dashboard**. It cannot grant a
+normal browser session, Basic CLI authentication, data API, WebSocket, or host
+operation. Existing installs and manual analytics setups retain their current
+credentials; only the clean installer sets the root-owned initial marker.
+Do not enable a management proxy, expose dashboard ports or use default
+credentials on the Internet.
+
+From the authenticated local root administrator console, run:
+
+```bash
+sudo /usr/local/sbin/xcache-initial-setup
+```
+
+Open the indicated **http://127.0.0.1:18089/** address on the same host, or use
+an SSH local forward to the same loopback port (e.g. `ssh -L 18089:127.0.0.1:18089 root@<private-host>`
+from the authorized workstation). This temporary graphical setup page uses the
+same XCache login design. Open the one-time URL printed in the root terminal (the proof stays in the
+URL fragment and is immediately removed from browser history by the page),
+then enter `admin` and `xcache` only. If the fragment is lost, the page also
+accepts the same console code in a fallback field. Even a forwarded or spoofed browser
+Host cannot turn the public default password into a setup session. The
+setup-only cookie authorizes only the mandatory new-password form. Choose
+16–72 ASCII characters from letters, digits and `._~!@%+=,:/-` and repeat it.
+No ordinary dashboard access is allowed during setup. The temporary root
+listener is bound only to IPv4 loopback, expires in ten minutes, closes after
+one attempt to rotate, never shares the normal dashboard session, and is
+never installed as an unattended service. No persistent bootstrap socket or
+web-container Docker privilege is added.
+
+Rotation uses the existing root-only audited password helper: a durable
+private rollback marker, locked candidate verification first, then unlock
+and reverify through frontend-only recreation. ClickHouse, collector, backend,
+cache and Linux/SSH credentials are unaffected. A failed operation restores
+the prior locked configuration where possible, or keeps a root-only recovery
+marker and requires local review. Do not retry until local state is clear.
+After success, open the normal dashboard and sign in with the new password.
+Only then may a reviewed private HTTPS management proxy be installed.
+
+If the setup browser cannot be reached securely, the local root-console fallback is:
+
+```bash
+sudo /usr/local/sbin/xcache-dashboard-password --initial-setup
+```
+
+Both flows require the original root-owned first-install marker and exact
+loopback dashboard bind. Neither supports public Internet initial setup.

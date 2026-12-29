@@ -35,6 +35,12 @@ class ProxyTests(unittest.TestCase):
               "NetworkSettings":{"Ports":{"8080/tcp":[{"HostIp":"127.0.0.1","HostPort":"8088"}]}}}
         runner=lambda argv, **kwargs:result(json.dumps([data]).encode())
         self.assertEqual(p.frontend_image(runner), IMAGE)
+        for marker in ("1","2","invalid"):
+            data["Config"]={"Env":["DASHBOARD_SETUP_REQUIRED="+marker]}
+            with self.assertRaisesRegex(p.Failure,"Finish local initial"):
+                p.frontend_image(runner)
+        data["Config"]={"Env":["DASHBOARD_SETUP_REQUIRED=0"]}
+        self.assertEqual(p.frontend_image(runner),IMAGE)
         for ip in ("0.0.0.0","::","192.168.10.50"):
             data["NetworkSettings"]["Ports"]["8080/tcp"][0]["HostIp"]=ip
             with self.assertRaises(p.Failure):

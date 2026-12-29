@@ -132,6 +132,22 @@ class AuthTests(unittest.TestCase):
             self.assertIsNone(auth.matching_origin(origin,host))
         self.assertEqual(auth.matching_origin("https://x.example","x.example:443"),("https","x.example",443))
 
+    def test_initial_setup_never_grants_dashboard_or_cli_session(self):
+        self.gate.setup_required = True
+        self.gate.verifier=lambda u,p:(u,p)==("admin","xcache")
+        code,headers,_=self.login(password="xcache")
+        self.assertEqual(code,423)
+        self.assertNotIn("Set-Cookie",headers)
+        pair="Basic "+base64.b64encode(b"admin:xcache").decode()
+        for request_headers in ({"Authorization":pair},
+                                {"Authorization":pair,"X-XCache-Upgrade":"websocket"},
+                                {"Authorization":pair,"X-XCache-Operator":"admin","X-XCache-Relay":"1"*64}):
+            self.assertEqual(self.request("GET","/check",headers=request_headers)[0],401)
+        self.assertEqual(json.loads(self.request("GET","/setup-state")[2]),{"required":True})
+        with self.assertRaises(RuntimeError):
+            self.gate.issue("admin",auth.matching_origin(ORIGIN,HOST))
+        self.assertEqual(self.login(host=HTTPS_HOST,origin=HTTPS_ORIGIN,password="xcache")[0],423)
+
 
 if __name__ == "__main__":
     unittest.main()

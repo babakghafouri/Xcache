@@ -7,6 +7,7 @@ import base64
 import binascii
 import ipaddress
 import json
+import os
 import re
 import secrets
 import subprocess
@@ -115,8 +116,9 @@ class Session:
 
 
 class Gateway:
-    def __init__(self, verifier=verify_htpasswd, clock=time.monotonic):
+    def __init__(self, verifier=verify_htpasswd, clock=time.monotonic, setup_required=False):
         self.verifier, self.clock = verifier, clock
+        self.setup_required = setup_required
         self.lock = threading.RLock()
         self.verify_slots = threading.BoundedSemaphore(4)
         self.sessions = OrderedDict()
@@ -124,6 +126,8 @@ class Gateway:
 
     def verify(self, client, user, password):
         """Return (valid, limited). Bound failed attempts, memory and bcrypt concurrency."""
+        if self.setup_required:
+            return False, False
         now = self.clock()
         with self.lock:
             failures = self.failures.get(client)
@@ -160,6 +164,8 @@ class Gateway:
                 del self.sessions[token]
 
     def issue(self, user, authority):
+        if self.setup_required:
+            raise RuntimeError("Initial setup cannot issue a dashboard session")
         now = self.clock()
         with self.lock:
             self._prune(now)
@@ -170,7 +176,7 @@ class Gateway:
             return token
 
     def lookup(self, token, host, origin="", *, unsafe=False, websocket=False, fetch_site=""):
-        if not TOKEN_RE.fullmatch(token or "") or fetch_site not in ("", "same-origin", "none"):
+        if self.setup_required or not TOKEN_RE.fullmatch(token or "") or fetch_site not in ("", "same-origin", "none"):
             return None
         now = self.clock()
         with self.lock:
@@ -261,7 +267,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/health":
             self.send(200)
+        elif self.path == "/setup-state":
+            self.send(200, {"required": self.gate.setup_required})
         elif self.path == "/check":
+            if self.gate.setup_required:
+                self.send(401)
+                return
             host, origin, client, token = self.fields()
             method = self.headers.get("X-XCache-Request-Method", "")
             websocket = self.headers.get("X-XCache-Upgrade", "").lower() == "websocket"
@@ -294,6 +305,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path != "/login":
             self.send(404)
+            return
+        if self.gate.setup_required:
+            self.send(423, {"error": "Initial setup required on the local administrator console."})
             return
         try:
             if (self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json"
@@ -328,5 +342,8 @@ class Server(ThreadingHTTPServer):
 if __name__ == "__main__":
     active_user()  # fail closed if startup password file is invalid
     server = Server(("127.0.0.1", 8090), Handler)
-    server.gateway = Gateway()
+    flag = os.environ.get("DASHBOARD_SETUP_REQUIRED", "0")
+    if flag not in ("0", "1", "2"):
+        raise RuntimeError("Invalid first-install setup state")
+    server.gateway = Gateway(setup_required=flag != "0")
     server.serve_forever()
