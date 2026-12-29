@@ -1,0 +1,31 @@
+name: XCache ClickHouse historical patch recovery rehearsal
+on:
+  pull_request:
+    paths:
+      - analytics/appliance/tests/clickhouse_patch_rehearsal.py
+      - .github/workflows/xcache-clickhouse-historical-rehearsal.yml
+      - analytics/clickhouse/init.sql
+      - analytics/collector/**
+  push:
+    branches:
+      - feature/xcache-clickhouse-patch-evidence
+    paths:
+      - analytics/appliance/tests/clickhouse_patch_rehearsal.py
+      - .github/workflows/xcache-clickhouse-historical-rehearsal.yml
+      - analytics/clickhouse/init.sql
+      - analytics/collector/**
+permissions:
+  contents: read
+jobs:
+  historical-pair:
+    if: github.repository == 'babakghafouri/Xcache'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify public official releases and actual historical patch recovery
+        run: |
+          sudo -n env GITHUB_ACTIONS=true GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
+            python3 -B analytics/appliance/tests/clickhouse_patch_rehearsal.py
