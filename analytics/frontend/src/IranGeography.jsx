@@ -42,7 +42,7 @@ export function IranGeography({rows,selected,onSelect}){
   <div className="iran-geo-grid">
    <div className="iran-geo-map">
     <svg viewBox={iranViewBox} role="group" aria-label="Iran province traffic map">
-     {entries.map(p=><path key={p.id} data-province={p.name} d={iranProvincePaths[p.id]} className={'iran-geo-shape heat-'+intensity(p[metric],peak)+(p.id===selected?' is-selected':'')} role="button" tabIndex={0} aria-pressed={p.id===selected} aria-label={label(p)} onClick={()=>select(p.id)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(p.id);}}}><title>{p.name} · {p.fa} · {bytes(p.total_bytes)} · {numeric(p.unique_ips)} unique IPs</title></path>)}
+     {entries.map(p=><path key={p.id} data-province={p.name} d={iranProvincePaths[p.id]} className={'iran-geo-shape heat-'+intensity(p[metric],peak)+(p.id===selected?' is-selected':'')} role="button" tabIndex={0} aria-pressed={p.id===selected} aria-label={label(p)} onClick={()=>select(p.id)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(p.id);}}}><title>{p.name+' · '+p.fa+' · '+bytes(p.total_bytes)+' · '+numeric(p.unique_ips)+' unique IPs'}</title></path>)}
      <g className="iran-geo-labels" aria-hidden="true">{labels.map(({p,x,y})=><text key={p.id} x={x} y={y}>{p.name}</text>)}</g>
     </svg>
     <div className="iran-geo-legend"><span>Relative intensity · {metric==='unique_ips'?'Unique IPs':'Traffic'}</span><span className="iran-geo-swatches">{[0,1,2,3,4,5].map(level=><i key={level} className={'heat-'+level} />)}</span><span>0 → {peak?display({total_bytes:peak,unique_ips:peak},metric):'No observations'}</span></div>
