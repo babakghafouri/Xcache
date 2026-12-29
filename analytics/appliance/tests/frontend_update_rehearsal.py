@@ -21,11 +21,16 @@ worker_module=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(worker_module)
 w=worker_module
 assert not subprocess.check_output(["docker","ps","-aq","--filter","label=com.docker.compose.project="+w.PROJECT],text=True).strip(), "Isolated runner required"
-root=Path(tempfile.mkdtemp(prefix="xcache-test-frontend-",dir="/opt"))
+# GitHub runner's /opt may be writable by its setup user; do not loosen
+# production trusted-parent validation just for the fixture.
+root=Path(tempfile.mkdtemp(prefix="xcache-test-frontend-",dir="/var/lib"))
 work=root/"analytics"
-state=root/"state"
+state=Path("/var/lib/xcache-update-ci-state-"+str(os.getpid()))
 work.mkdir(mode=0o700)
 state.mkdir(mode=0o700)
+sandbox_helper=root/"frontend-update.py"
+shutil.copyfile(source,sandbox_helper)
+sandbox_helper.chmod(0o644)
 planfile=root/"plan.json"
 registry="xcache-update-fixture-registry"
 repository="127.0.0.1:5000/xcache/frontend"
@@ -51,6 +56,32 @@ def make_image(tag, ready):
     cli("docker","push",ref)
     digests=json.loads(cli("docker","image","inspect","--format","{{json .RepoDigests}}",ref))
     return next(d for d in digests if d.startswith(repository+"@sha256:"))
+
+def sandbox_apply(token,job,expected):
+    # Exercise the actual xcache-ops.service restrictions; only substitute
+    # fixture path/state-directory names and omit unrelated writable paths.
+    # No CAP_NET_ADMIN/RAW or AF_INET privileges are added.
+    unit=(source.parent/"xcache-ops.service").read_text()
+    required={"User","Group","UMask","StateDirectoryMode","NoNewPrivileges","ProtectSystem",
+              "ProtectHome","PrivateTmp","ProtectKernelTunables","ProtectKernelModules",
+              "ProtectControlGroups","RestrictAddressFamilies","CapabilityBoundingSet","LockPersonality"}
+    properties=[line for line in unit.splitlines() if "=" in line and line.split("=",1)[0] in required]
+    assert {line.split("=",1)[0] for line in properties}==required
+    properties+=["ReadWritePaths="+str(work),"StateDirectory="+state.name]
+    program="""import importlib.util,sys
+from pathlib import Path
+spec=importlib.util.spec_from_file_location('frontend_update',sys.argv[1])
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+worker=m.Worker(Path(sys.argv[2]),Path(sys.argv[3]),Path(sys.argv[4]),health_timeout=15)
+raise SystemExit(worker.apply(sys.argv[5],sys.argv[6]))
+"""
+    cmd=["systemd-run","--wait","--pipe","--collect","--quiet",
+         "--unit=xcache-update-ci-"+str(os.getpid())+"-"+job[:8]]+["--property="+prop for prop in properties]+[
+         "/usr/bin/python3","-I","-B","-c",program,str(sandbox_helper),str(work),str(planfile),str(state),token,job]
+    result=subprocess.run(cmd,check=False)
+    if result.returncode!=expected:
+        print("Sandbox operation failed at confirmed stage:",worker.status().get("job"))
+        raise AssertionError("Unexpected sandbox worker exit result")
 
 def approve(previous,candidate):
     # These are generated, reviewed fixtures, not a way to enroll the live stack.
@@ -89,7 +120,7 @@ try:
     assert worker.status()["supported"] is False
     env.write_text("")
     assert worker.status()["plan_sha"]==token
-    assert worker.apply(token,"1"*32)==0
+    sandbox_apply(token,"1"*32,0)
     assert worker.status()["job"]["phase"]=="completed"
     assert worker.healthy(fixture,good,worker.inspected_image(good))
     assert worker.siblings()==sibling_before
@@ -98,14 +129,15 @@ try:
     assert worker.status()["supported"] is False
     token2=approve(good,bad)
     assert worker.status()["supported"] is True
-    assert worker.apply(token2,"2"*32)==1
+    sandbox_apply(token2,"2"*32,1)
     assert worker.status()["job"]["phase"]=="rolled_back"
     assert worker.healthy(fixture,good,worker.inspected_image(good))
     assert worker.siblings()==sibling_before
     assert override.read_bytes()==w.override_bytes(good)
     assert worker.status()["supported"] is False
-    print("Synthetic healthy pinned update and unhealthy health-check rollback verified; sibling not recreated.")
+    print("Synthetic healthy pinned update and unhealthy health-check rollback verified under host-agent sandbox; sibling not recreated.")
 finally:
     subprocess.run(stack+["down","--remove-orphans"],check=False)
     subprocess.run(["docker","rm","-f",registry],check=False)
     shutil.rmtree(root,ignore_errors=True)
+    shutil.rmtree(state,ignore_errors=True)
