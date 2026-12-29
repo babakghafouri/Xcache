@@ -1,0 +1,60 @@
+name: XCache explicitly publish tested product release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Stable release tag (vMAJOR.MINOR.PATCH)'
+        required: true
+      commit:
+        description: 'Exact tested current main commit from successful stage'
+        required: true
+      stage_run:
+        description: 'Successful XCache stage workflow run ID'
+        required: true
+      artifact_id:
+        description: 'Immutable staged artifact ID from stage summary'
+        required: true
+      confirmation:
+        description: 'Type PUBLISH TESTED XCACHE RELEASE to authorize publication'
+        required: true
+permissions:
+  contents: write
+  packages: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'babakghafouri/Xcache' && github.ref == 'refs/heads/main' && inputs.confirmation == 'PUBLISH TESTED XCACHE RELEASE'
+    # Repository administrator must configure required reviewers, main-only
+    # environment protection and the release signing secret before enabling.
+    environment: xcache-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: xcache-official-release-publication
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8.0.0
+        with:
+          github-token: ${{ github.token }}
+          repository: babakghafouri/Xcache
+          run-id: ${{ inputs.stage_run }}
+          artifact-ids: ${{ inputs.artifact_id }}
+          path: ${{ runner.temp }}/xcache-product-release
+          digest-mismatch: error
+      - name: Authenticate official release registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Verify, sign and publish only the approved exact staged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_COMMIT: ${{ inputs.commit }}
+          STAGE_RUN: ${{ inputs.stage_run }}
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+          XCACHE_PUBLISH_CONFIRM: ${{ inputs.confirmation }}
+          XCACHE_RELEASE_SIGNING_KEY_B64: ${{ secrets.XCACHE_RELEASE_SIGNING_KEY_B64 }}
+        run: python3 analytics/scripts/product-release.py publish --version "$RELEASE_VERSION" --commit "$RELEASE_COMMIT" --directory "$RUNNER_TEMP/xcache-product-release" --stage-run "$STAGE_RUN" --artifact-id "$ARTIFACT_ID"

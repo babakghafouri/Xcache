@@ -13,7 +13,21 @@ mkdir -p "$LANCACHE_LOG_DIR" "$GEOIP_DIR" "$CACHE_CAPACITY_PATH"
 chmod 755 "$CACHE_CAPACITY_PATH"
 chmod 755 "$root" "$LANCACHE_LOG_DIR" "$GEOIP_DIR"
 touch "$LANCACHE_LOG_DIR/access.log"; chmod 644 "$LANCACHE_LOG_DIR/access.log"
-compose(){ docker compose --env-file /dev/null -p "$project" "$@"; }
+
+release_pair=()
+if [[ -n ${XCACHE_STAGE_BACKEND_IMAGE:-} || -n ${XCACHE_STAGE_FRONTEND_IMAGE:-} ]]; then
+    [[ ${XCACHE_STAGE_BACKEND_IMAGE:-} =~ ^xcache-release-stage-backend:[a-f0-9]{40}$ &&
+       ${XCACHE_STAGE_FRONTEND_IMAGE:-} =~ ^xcache-release-stage-frontend:[a-f0-9]{40}$ ]]
+    cat > "$root/release-pair.yml" <<EOF
+services:
+  backend:
+    image: $XCACHE_STAGE_BACKEND_IMAGE
+  frontend:
+    image: $XCACHE_STAGE_FRONTEND_IMAGE
+EOF
+    release_pair=(-f docker-compose.yml -f "$root/release-pair.yml")
+fi
+compose(){ docker compose --env-file /dev/null -p "$project" "${release_pair[@]}" "$@"; }
 cleanup(){ compose down -v --remove-orphans >/dev/null 2>&1 || true; rm -rf "$root"; }
 trap cleanup EXIT
 append(){ printf '[steam] 192.0.2.10 / - - - [%s] "GET /depot/%s HTTP/1.1" 206 %s "-" "test" "%s" "cache.steamcontent.com" "-"\n' "$(LC_ALL=C date -u '+%d/%b/%Y:%H:%M:%S +0000')" "$2" "$2" "$1" >> "$LANCACHE_LOG_DIR/access.log"; }
@@ -21,7 +35,15 @@ base="http://127.0.0.1:$DASHBOARD_PORT"
 api(){ curl -fsS --max-time 30 -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" "$base/api/$1"; }
 wait_count(){ for _ in $(seq 1 60); do if api 'kpi?period=15m' 2>/dev/null | python -c "import json,sys; sys.exit(0 if json.load(sys.stdin)['requests']==$1 else 1)" 2>/dev/null; then return; fi; sleep 2; done; compose logs --tail 60; return 1; }
 append HIT 1000; append MISS 500
-compose up -d --build --wait --wait-timeout 240
+
+if (("${#release_pair[@]}")); then
+    compose build collector
+    compose up -d --no-build --wait --wait-timeout 240
+    [[ "$(docker inspect -f '{{.Image}}' "$(compose ps -q backend)")" = "$(docker image inspect -f '{{.Id}}' "$XCACHE_STAGE_BACKEND_IMAGE")" ]]
+    [[ "$(docker inspect -f '{{.Image}}' "$(compose ps -q frontend)")" = "$(docker image inspect -f '{{.Id}}' "$XCACHE_STAGE_FRONTEND_IMAGE")" ]]
+else
+    compose up -d --build --wait --wait-timeout 240
+fi
 wait_count 2
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$base/")" = 302 ]
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$base/login")" = 200 ]

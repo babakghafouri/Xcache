@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 from backend.ops_origins import management_origins, policy_for_headers
+from backend.product_release import release_cache
 
 router = APIRouter(prefix="/api/appliance")
 HEX = re.compile(r"[0-9a-f]{64}\Z")
@@ -252,6 +253,25 @@ def storage_prepare_execute(request: Request, body: StoragePreparationExecution)
     return relay({"op":"storage_prepare_execute","actor":actor(request,mutate=True),**body.model_dump()})
 
 
+def product_release_inventory(operator):
+    try:
+        return relay({"op":"product_release_identity","actor":operator})
+    except HTTPException:
+        return None
+
+
+@router.get("/product-release/status")
+def product_release_status(request: Request):
+    operator=actor(request,sensitive=True)
+    return release_cache.check(product_release_inventory(operator))
+
+
+@router.post("/product-release/check")
+def product_release_check(request: Request, body: EmptyAdminRequest):
+    operator=actor(request,mutate=True)
+    return release_cache.check(product_release_inventory(operator),force=True)
+
+
 @router.get("/updates/status")
 def updates_status(request: Request):
     # Inventory is management-only; OS package installation is not exposed.
@@ -296,6 +316,34 @@ def frontend_update_execute(request: Request, body: FrontendUpdateExecution):
     if not body.out_of_band:
         raise HTTPException(400,"Confirm independent recovery access")
     return relay({"op":"frontend_update_execute","actor":actor(request,mutate=True),**body.model_dump()})
+
+def product_candidate():
+    bundle=release_cache.approved_bundle()
+    if not bundle:
+        raise HTTPException(409,"No fresh verified newer release available")
+    return bundle["sha256"]
+
+
+@router.get("/product-release/install/status")
+def product_install_status(request: Request):
+    operator=actor(request,sensitive=True)
+    bundle=release_cache.approved_bundle()
+    return relay({"op":"product_update_status","actor":operator,"candidate":bundle["sha256"] if bundle else None})
+
+
+@router.post("/product-release/install/challenge")
+def product_install_challenge(request: Request, body: EmptyAdminRequest):
+    operator=actor(request,mutate=True)
+    return relay({"op":"product_update_challenge","actor":operator,"candidate":product_candidate()})
+
+
+@router.post("/product-release/install/execute",status_code=202)
+def product_install_execute(request: Request, body: FrontendUpdateExecution):
+    operator=actor(request,mutate=True)
+    if not body.out_of_band:
+        raise HTTPException(400,"Confirm independent recovery access")
+    return relay({"op":"product_update_execute","actor":operator,"candidate":product_candidate(),**body.model_dump()})
+
 
 class OSUpgradeExecution(FrontendUpdateExecution):
     pass
