@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Real paired Docker update and rollback on isolated CI, not production."""
 import importlib.util
+import base64
 import grp
 import json
 import os
@@ -71,7 +72,7 @@ def approve(old,new):
     w.atomic(planfile,w.canonical(plan))
     return w.sha(w.read(planfile,private=True))
 
-def sandbox_apply(token,job,expected):
+def sandbox_apply(token,job,expected,channel_policy=None):
     unit=(source.parent/"xcache-ops.service").read_text()
     required={"User","Group","UMask","StateDirectoryMode","NoNewPrivileges","ProtectSystem",
               "ProtectHome","PrivateTmp","ProtectKernelTunables","ProtectKernelModules",
@@ -86,6 +87,8 @@ def load(name,path):
 w=load('product_update',sys.argv[1]);p=load('release_protocol',sys.argv[2])
 repos={k:'127.0.0.1:5000/xcache/'+k for k in w.KINDS}
 worker=w.Worker(*sys.argv[3:7],protocol=p,repos=repos,health_timeout=15)
+if len(sys.argv)>9:
+    worker=w.Channel(sys.argv[3],sys.argv[5],sys.argv[6],sys.argv[9],protocol=p,repos=repos,health_timeout=15)
 raise SystemExit(worker.apply(sys.argv[7],sys.argv[8]))
 """
     # Real exact service protection (fixture paths only); network pulls are
@@ -93,7 +96,7 @@ raise SystemExit(worker.apply(sys.argv[7],sys.argv[8]))
     unitname="xcache-pair-ci-"+str(os.getpid())+"-"+job[:8]+".service"
     result=subprocess.run(["systemd-run","--wait","--pipe","--service-type=exec","--unit="+unitname]+
         ["--property="+prop for prop in properties]+["/usr/bin/python3","-I","-B","-c",program,
-          str(sandbox_source),str(sandbox_protocol),str(work),str(planfile),str(state),str(public),token,job],check=False)
+          str(sandbox_source),str(sandbox_protocol),str(work),str(planfile),str(state),str(public),token,job]+([str(channel_policy)] if channel_policy else []),check=False)
     if result.returncode!=expected:
         print("Unexpected paired transaction stage:",worker.status(),flush=True)
         subprocess.run(["journalctl","-u",unitname,"--no-pager","-n","40"],check=False)
@@ -165,7 +168,40 @@ try:
     assert override.read_bytes()==w.override_bytes(good["images"])
     assert worker.siblings()==siblings and db.read_bytes()==before
     worker.wait({"files":[{"name":base.name},{"name":override.name}]},good)
-    print("Signed same-schema pair replaced, unhealthy pair rolled back; synthetic database bytes and sibling IDs unchanged.")
+    # One root enrollment, then two successive signed releases without
+    # editing the root policy or creating any per-release root plan.
+    channel_dir=state/"product-channel";channel_dir.mkdir(mode=0o700)
+    policyfile=root/"product-channel-policy.json"
+    baseline_sha=signed("channel-baseline",good)
+    policy={"schema":1,"profile":"reviewed-stable-web-v1","public_sha":w.sha(public.read_bytes()),
+            "baseline_sha":baseline_sha,"schema_fingerprint":good["schema_fingerprint"],
+            "files":[{"name":base.name,"sha256":w.sha(w.read(base))}],
+            "env_sha":w.sha(w.read(env,private=True)),
+            "scope_sha":w.Channel.scope_hash(worker.config({"files":[{"name":base.name},{"name":override.name}]})),
+            "recovery":"LEGACY VM AND SNAPSHOT RECOVERY REHEARSED"}
+    w.atomic(policyfile,w.canonical(policy));fixed_policy=policyfile.read_bytes()
+    channel=w.Channel(work,state,public,policyfile,protocol=p,repos=repos,health_timeout=15)
+    for version,commit,number in (("v1.0.3","5"*40,"3"),("v1.0.4","6"*40,"4")):
+        next_release=make_release(version,commit)
+        raw64=base64.b64encode(p.canonical(next_release)).decode()
+        signed("channel-candidate-test",next_release)
+        sig64=base64.b64encode((root/"channel-candidate-test.sig").read_bytes()).decode()
+        checked=channel.review(raw64,sig64)
+        assert checked["supported"] and checked["plan_sha"] is None
+        prepared=channel.review(raw64,sig64,write=True)
+        assert prepared["supported"] and prepared["candidate_sha"]==w.sha(p.canonical(next_release))
+        sandbox_apply(prepared["plan_sha"],number*32,0,policyfile)
+        assert channel.worker.status()["job"]["phase"]=="completed"
+        assert policyfile.read_bytes()==fixed_policy and db.read_bytes()==before and worker.siblings()==siblings
+        assert override.read_bytes()==w.override_bytes(next_release["images"])
+    changed={**next_release,"version":"v1.0.5","commit":"7"*40,"schema_fingerprint":"9"*64}
+    signed("channel-candidate-test",changed)
+    try:
+        channel.review(base64.b64encode(p.canonical(changed)).decode(),
+                       base64.b64encode((root/"channel-candidate-test.sig").read_bytes()).decode(),write=True)
+    except w.Refused:pass
+    else:raise AssertionError("Changed schema accepted in routine channel")
+    print("Signed same-schema pair replacement and rollback, then two stable-channel releases from one enrollment; synthetic DB and siblings unchanged.")
 finally:
     subprocess.run(stack+["down","--remove-orphans"],check=False)
     subprocess.run(["docker","rm","-f",registry],check=False)

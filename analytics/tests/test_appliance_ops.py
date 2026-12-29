@@ -888,7 +888,8 @@ def test_product_helper_hash_and_actor_bound_approved_release(agent,runner,monke
 
 def test_product_install_routes_fixed_cached_candidate(ops_env,monkeypatch):
     app=FastAPI();app.include_router(appliance.router)
-    calls=[];bundle={"sha256":"a"*64}
+    calls=[];bundle={"raw":b"manifest","signature":b"s"*64,"sha256":h.digest(b"manifest")}
+    expected={"candidate":bundle["sha256"],"manifest":base64.b64encode(bundle["raw"]).decode(),"signature":base64.b64encode(bundle["signature"]).decode()}
     monkeypatch.setattr(appliance.release_cache,"approved_bundle",lambda:bundle)
     monkeypatch.setattr(appliance,"relay",lambda data:calls.append(data) or {"supported":False,"job":None})
     path="/api/appliance/product-release/install/"
@@ -897,12 +898,32 @@ def test_product_install_routes_fixed_cached_candidate(ops_env,monkeypatch):
     status,_=asyncio.run(call(app,"POST",path+"challenge",ops_env,{"candidate":"b"*64}))
     assert status==422 and not calls
     status,_=asyncio.run(call(app,"GET",path+"status",ops_env))
-    assert status==200 and calls[-1]=={"op":"product_update_status","actor":"admin","candidate":"a"*64}
+    assert status==200 and calls[-1]=={"op":"product_update_status","actor":"admin",**expected}
     status,_=asyncio.run(call(app,"POST",path+"challenge",ops_env,{}))
-    assert status==200 and calls[-1]=={"op":"product_update_challenge","actor":"admin","candidate":"a"*64}
+    assert status==200 and calls[-1]=={"op":"product_update_challenge","actor":"admin",**expected}
     body={"nonce":"c"*64,"confirmation":"UPDATE","out_of_band":True}
     status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,body))
-    assert status==202 and calls[-1]=={"op":"product_update_execute","actor":"admin","candidate":"a"*64,**body}
+    assert status==202 and calls[-1]=={"op":"product_update_execute","actor":"admin","candidate":expected["candidate"],**body}
     bundle=None
     status,_=asyncio.run(call(app,"POST",path+"challenge",ops_env,{}))
     assert status==409 and len(calls)==3
+
+def test_stable_channel_bundle_bound_to_digest_and_never_caller_commands(agent,monkeypatch):
+    raw=b"canonical bytes";sig=b"s"*64;candidate=h.digest(raw)
+    manifest=base64.b64encode(raw).decode();signature=base64.b64encode(sig).decode()
+    assert agent.product_bundle(candidate,manifest,signature)==(manifest,signature)
+    for wrong in ("0"*64,None):
+        with pytest.raises(h.Rejected):agent.product_bundle(wrong,manifest,signature)
+    agent.product_update_supported=True
+    monkeypatch.setattr(agent,"power_profile_ready",lambda:True)
+    calls=[]
+    def status(runner,bundle=None,prepare=False):
+        calls.append((bundle,prepare))
+        if bundle:
+            return {"supported":True,"plan_sha":"b"*64 if prepare else None,"candidate_sha":candidate,"job":None}
+        return {"supported":False,"plan_sha":None,"candidate_sha":None,"job":None}
+    monkeypatch.setattr(h,"product_worker_status",status)
+    assert agent.product_update_status("admin",candidate,manifest,signature)["supported"]
+    assert calls[-1]==((manifest,signature),False)
+    challenge=agent.product_update_challenge("admin",candidate,manifest,signature)
+    assert challenge["nonce"] and calls[-1]==((manifest,signature),True)
