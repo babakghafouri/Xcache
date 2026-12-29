@@ -69,3 +69,16 @@ def test_trial_response_rejects_non_ipv4_https_origin():
 
 def test_dhcp_dns_payload():
     assert h.network_preview_request({"mode":"dhcp","dns":["192.0.2.53"]})=={"op":"preview","mode":"dhcp","dns":["192.0.2.53"]}
+
+
+def test_only_exact_web_transitions_use_constrained_root_service():
+    for op in ("status","preview","web_status","unrecognized"):
+        assert h.admin_helper_argv("network",{"op":op})==("/usr/local/sbin/xcache-network","--stdin")
+    a=h.admin_helper_argv("network",{"op":"web_begin","fields":{"bad":"; reboot"}})
+    b=h.admin_helper_argv("network",{"op":"web_confirm","token":"test"})
+    assert a==b
+    assert a[0]=="/usr/bin/systemd-run" and a[-3:]==("--","/usr/local/sbin/xcache-network","--stdin")
+    assert "--property=ProtectSystem=strict" in a
+    assert "--property=ReadWritePaths=/etc/netplan" in a
+    assert all("reboot" not in v and "CAP_NET_ADMIN" not in v for v in a)
+    assert h.admin_helper_argv("storage",{"op":"web_begin"})==("/usr/local/sbin/xcache-storage","--stdin")

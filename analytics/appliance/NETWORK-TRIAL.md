@@ -44,6 +44,12 @@ bindings or production credentials.
 
 Preview validates using Netplan generation in a disposable root. The host
 agent issues a one-use actor-bound nonce; applying requires typed APPLY.
+The host agent's existing sandbox is unchanged. For the two reviewed web
+transitions only, PID 1 starts the fixed root helper as a short constrained
+one-shot service with a writable `/etc/netplan`, private temporary directory,
+no NET_ADMIN capability, and bounded stdin/stdout. Read-only status/preview
+still run inside the ordinary agent sandbox. Root helper deployment and boot
+recovery unit installation are required; never relax the main agent sandbox.
 The helper rechecks exact source bytes, candidate fingerprint and live
 network, writes a durable original-config marker, and arms an independent
 180-second rollback timer before scheduling the worker. The worker applies

@@ -217,6 +217,28 @@ def admin_helper_ready(kind):
         return False
 
 
+def admin_helper_argv(kind,payload):
+    # The long-running host agent remains read-only for /etc and has no
+    # INET/CAP_NET_ADMIN access. Only the two exact web-trial transitions
+    # need the root helper to write/verify the private Netplan transaction.
+    # PID 1 starts a short, separately constrained one-shot helper. No
+    # request fields become command-line arguments, paths or unit properties.
+    args=(ADMIN_HELPERS[kind][0],"--stdin")
+    if kind=="network" and payload.get("op") in ("web_begin","web_confirm"):
+        return ("/usr/bin/systemd-run","--quiet","--wait","--pipe","--collect",
+                "--service-type=oneshot","--working-directory=/",
+                "--property=TimeoutStartSec=45s","--property=UMask=0077",
+                "--property=NoNewPrivileges=yes","--property=ProtectSystem=strict",
+                "--property=ReadWritePaths=/etc/netplan",
+                "--property=ProtectHome=yes","--property=PrivateTmp=yes",
+                "--property=ProtectKernelTunables=yes","--property=ProtectKernelModules=yes",
+                "--property=ProtectControlGroups=yes","--property=LockPersonality=yes",
+                "--property=RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6",
+                "--property=CapabilityBoundingSet=CAP_NET_RAW CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_CHOWN",
+                "--",*args)
+    return args
+
+
 def admin_helper(kind, payload, timeout=16):
     # Fixed executable and argument, bounded stdin/stdout, no arbitrary paths
     # or unfiltered diagnostics from a privileged subprocess.
@@ -227,8 +249,8 @@ def admin_helper(kind, payload, timeout=16):
         raise Rejected(400, "Invalid administration request")
     data = bytearray()
     deadline = time.monotonic() + timeout
-    path = ADMIN_HELPERS[kind][0]
-    with subprocess.Popen((path, "--stdin"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    argv = admin_helper_argv(kind,payload)
+    with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, cwd="/", start_new_session=True,
                           env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root",
                                "LANG": "C", "DOCKER_HOST": "unix:///var/run/docker.sock"}) as proc:
