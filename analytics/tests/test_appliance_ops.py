@@ -528,3 +528,58 @@ def test_shutdown_api_secure_and_two_confirmations(ops_env,monkeypatch):
     body["out_of_band"]=True
     status,_=asyncio.run(call(app,"POST",base+"shutdown",ops_env,body))
     assert status==202 and calls[-1]=={"op":"shutdown_execute","actor":"admin",**body}
+
+
+def test_timezone_change_uses_host_list_nonce_and_verified_result(tmp_path):
+    current=["UTC"]; writes=[]
+    def runner(argv,timeout):
+        if argv==h.TZ_LIST: return SimpleNamespace(returncode=0,stdout="UTC\nAsia/Tehran\nEurope/Berlin\n")
+        if argv==h.TZ_CURRENT: return SimpleNamespace(returncode=0,stdout=current[0]+"\n")
+        if argv[:2]==h.TZ_SET:
+            writes.append(argv); current[0]=argv[2]
+            return SimpleNamespace(returncode=0,stdout="")
+        raise AssertionError(argv)
+    a=h.Agent(tmp_path,runner=runner,boot=lambda:"boot-1",delay=lambda _:None)
+    assert a.dispatch({"op":"timezone_status","actor":"admin"})["zones"]==["Asia/Tehran","Europe/Berlin","UTC"]
+    for zone in ("../../etc/passwd","--help","Asia/Tehran; reboot","Fake/Zone","UTC"):
+        with pytest.raises(h.Rejected):
+            a.dispatch({"op":"timezone_challenge","actor":"admin","timezone":zone})
+    plan=a.dispatch({"op":"timezone_challenge","actor":"admin","timezone":"Asia/Tehran"})
+    req={"op":"timezone_execute","actor":"admin","timezone":"Asia/Tehran","nonce":plan["nonce"],"confirmation":"CHANGE"}
+    for bad in ({**req,"actor":"other"},{**req,"timezone":"Europe/Berlin"},{**req,"confirmation":"SHUTDOWN"},{**req,"command":"date -s"}):
+        with pytest.raises(h.Rejected):a.dispatch(bad)
+    assert not writes
+    a.dispatch(req)
+    job=wait_job(a,"succeeded")
+    assert job["previous_timezone"]=="UTC" and job["result"]=={"verified":True,"timezone":"Asia/Tehran"}
+    assert writes==[(*h.TZ_SET,"Asia/Tehran")]
+    with pytest.raises(h.Rejected):a.dispatch(req)
+    plan=a.timezone_challenge("admin","Europe/Berlin")
+    current[0]="UTC" # Out-of-band change invalidates the preview.
+    a.timezone_submit("admin","Europe/Berlin",plan["nonce"],"CHANGE")
+    wait_job(a,"failed")
+    assert writes==[(*h.TZ_SET,"Asia/Tehran")]
+    assert a.timezone_status("another")["job"] is None
+
+
+def test_timezone_api_same_origin_and_strict_body(ops_env,monkeypatch):
+    app=FastAPI();app.include_router(appliance.router)
+    calls=[]
+    def relay(data):
+        calls.append(data);return {"nonce":"a"*64}
+    monkeypatch.setattr(appliance,"relay",relay)
+    base="/api/appliance/information/"
+    status,_=asyncio.run(call(app,"GET",base+"timezones",{**ops_env,"X-XCache-Relay":"b"*64}))
+    assert status==403 and not calls
+    status,_=asyncio.run(call(app,"GET",base+"timezones",ops_env))
+    assert status==200 and calls[-1]=={"op":"timezone_status","actor":"admin"}
+    body={"timezone":"Asia/Tehran"}
+    status,_=asyncio.run(call(app,"POST",base+"timezone/challenge",{**ops_env,"Origin":"https://other.example"},body))
+    assert status==403 and len(calls)==1
+    status,_=asyncio.run(call(app,"POST",base+"timezone/challenge",ops_env,body))
+    assert status==200 and calls[-1]=={"op":"timezone_challenge","actor":"admin",**body}
+    req={**body,"nonce":"a"*64,"confirmation":"CHANGE"}
+    status,_=asyncio.run(call(app,"POST",base+"timezone/execute",ops_env,{**req,"command":"date -s"}))
+    assert status==422 and len(calls)==2
+    status,_=asyncio.run(call(app,"POST",base+"timezone/execute",ops_env,req))
+    assert status==202 and calls[-1]=={"op":"timezone_execute","actor":"admin",**req}

@@ -54,6 +54,11 @@ TERMINAL = {"succeeded", "failed", "interrupted"}
 POWEROFF_APPROVAL = "/etc/xcache/remote-poweroff-approved"
 POWEROFF_MARKER = b"XCACHE REMOTE POWEROFF: OOB RECOVERY VERIFIED\n"
 POWEROFF = ("/usr/bin/systemctl", "--no-block", "poweroff")
+# A timezone identifier is a single argv value and must also occur in the host list.
+TIMEZONE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_+\-]*(?:/[A-Za-z0-9][A-Za-z0-9_+\-]*){0,3}\Z")
+TZ_LIST = ("/usr/bin/timedatectl", "--no-pager", "list-timezones")
+TZ_CURRENT = ("/usr/bin/timedatectl", "show", "-p", "Timezone", "--value")
+TZ_SET = ("/usr/bin/timedatectl", "set-timezone")
 ACTOR = re.compile(r"[A-Za-z0-9_.-]{1,72}\Z")
 IDENT = re.compile(r"[a-f0-9]{32}\Z")
 UNITS = ("xcache-autotune.service", "xcache-lancache.service", "xcache-analytics.service")
@@ -692,6 +697,23 @@ def update_upgrade_preview(runner):
                 "apply_supported":False,"reason":"APT simulation unavailable; no upgrade applied."}
 
 
+def timezone_inventory(runner):
+    """Use only the actual host's installed timezone database."""
+    try:
+        listed = runner(TZ_LIST, timeout=4)
+        current = runner(TZ_CURRENT, timeout=3)
+        if listed.returncode or current.returncode or len(listed.stdout)>65536:
+            raise ValueError()
+        zones = sorted({line for line in listed.stdout.splitlines()
+                        if len(line)<=96 and TIMEZONE.fullmatch(line)})
+        zone = current.stdout.strip()
+        if not zones or len(zones)>2048 or len(zone)>96 or not TIMEZONE.fullmatch(zone):
+            raise ValueError()
+        return {"supported":True,"current":zone,"zones":zones}
+    except Exception:
+        return {"supported":False,"current":None,"zones":[]}
+
+
 def host_information(runner, now=time.time):
     """Bounded read-only host configuration, no guessed public WAN address."""
     deadline = time.monotonic() + 13
@@ -1038,6 +1060,18 @@ class Agent:
                 finally:
                     with self.update_lock:
                         self.update_snapshot = None
+            elif job["action"] == "timezone":
+                before = timezone_inventory(self.runner)
+                if (not before["supported"] or before["current"] != job["previous_timezone"]
+                        or job["target"] not in before["zones"]):
+                    raise RuntimeError("Timezone preview changed")
+                result = self.runner((*TZ_SET, job["target"]), timeout=8)
+                if result.returncode:
+                    raise RuntimeError("Timezone update failed")
+                observed = self.runner(TZ_CURRENT, timeout=3)
+                if observed.returncode or observed.stdout.strip() != job["target"]:
+                    raise RuntimeError("Timezone update not verified")
+                job["result"] = {"verified":True,"timezone":job["target"]}
             elif job["action"] == "shutdown":
                 if not self.shutdown_ready():
                     raise RuntimeError("Poweroff approval or guard changed")
@@ -1359,6 +1393,54 @@ class Agent:
         except Exception:
             return False
 
+    def timezone_status(self,actor):
+        inventory=timezone_inventory(self.runner)
+        with self.lock:
+            self.expire()
+            busy=any(j["state"] not in TERMINAL for j in self.jobs)
+            latest=next((dict(j) for j in reversed(self.jobs) if j["action"]=="timezone" and j["actor"]==actor),None)
+        return {**inventory,"busy":busy,"job":latest}
+
+    def timezone_challenge(self,actor,zone):
+        if not isinstance(zone,str) or len(zone)>96 or not TIMEZONE.fullmatch(zone):
+            raise Rejected(400,"Invalid timezone")
+        inventory=timezone_inventory(self.runner)
+        if not inventory["supported"]:
+            raise Rejected(409,"Host timezone configuration unavailable")
+        if zone not in inventory["zones"] or zone==inventory["current"]:
+            raise Rejected(400,"Unknown or unchanged timezone")
+        with self.lock:
+            self.expire()
+            if any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409,"Another host operation is active")
+            if len(self.pending)>=128:
+                raise Rejected(429,"Too many pending confirmations")
+            nonce=secrets.token_hex(32)
+            self.pending[digest(nonce.encode())]=(self.now()+60,actor,"timezone",zone,inventory["current"])
+            return {"nonce":nonce,"expires_in":60,"current":inventory["current"],"timezone":zone}
+
+    def timezone_submit(self,actor,zone,nonce,confirmation):
+        if (not isinstance(zone,str) or len(zone)>96 or not TIMEZONE.fullmatch(zone)
+                or not isinstance(nonce,str) or not HEX64.fullmatch(nonce) or confirmation!="CHANGE"):
+            raise Rejected(400,"Invalid timezone confirmation")
+        with self.lock:
+            self.expire()
+            key=digest(nonce.encode())
+            preview=self.pending.get(key)
+            if not preview or len(preview)!=5 or preview[1:4]!=(actor,"timezone",zone):
+                raise Rejected(409,"Confirmation expired, used or mismatched")
+            if any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409,"Another host operation is active")
+            del self.pending[key]
+            job={"id":secrets.token_hex(16),"actor":actor,"action":"timezone","target":zone,
+                 "previous_timezone":preview[4],"state":"queued","created_at":self.now(),"boot_id":self.boot()}
+            self.jobs.append(job)
+            self.jobs=self.jobs[-30:]
+            self.persist()
+            LOG.info("accepted timezone change id=%s actor=%s previous=%s target=%s",job["id"],actor,preview[4],zone)
+            threading.Thread(target=self.worker,args=(job,),daemon=True).start()
+            return dict(job)
+
     def shutdown_ready(self):
         try:
             # Root opt-in after verifying ESXi/iLO/physical console can power on
@@ -1457,6 +1539,8 @@ class Agent:
                  "network_status":{"op","actor"}, "network_preview":{"op","actor","fields"},
                  "updates_status":{"op","actor"}, "updates_preview":{"op","actor"},
                  "updates_challenge":{"op","actor"}, "updates_refresh":{"op","actor","nonce","confirmation"},
+                 "timezone_status":{"op","actor"}, "timezone_challenge":{"op","actor","timezone"},
+                 "timezone_execute":{"op","actor","timezone","nonce","confirmation"},
                  "information":{"op","actor"}, "shutdown_status":{"op","actor"},
                  "shutdown_challenge":{"op","actor"}, "shutdown_execute":{"op","actor","nonce","confirmation","out_of_band"}}
         if not isinstance(op, str) or op not in valid or set(data) != valid[op]:
@@ -1480,6 +1564,12 @@ class Agent:
             return self.shutdown_challenge(actor)
         if op == "shutdown_execute":
             return self.shutdown_submit(actor,data["nonce"],data["confirmation"],data["out_of_band"])
+        if op == "timezone_status":
+            return self.timezone_status(actor)
+        if op == "timezone_challenge":
+            return self.timezone_challenge(actor,data["timezone"])
+        if op == "timezone_execute":
+            return self.timezone_submit(actor,data["timezone"],data["nonce"],data["confirmation"])
         if op == "information":
             if not self.update_lock.acquire(blocking=False):
                 raise Rejected(409,"Host inventory busy")
