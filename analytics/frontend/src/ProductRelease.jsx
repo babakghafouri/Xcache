@@ -38,10 +38,10 @@ export function useProductRelease(){
 export function ProductReleaseNotice({release,onNavigate}){
  const value=release?.state;
  if(value?.state!=='new-version'||!value?.release?.tested)return null;
- return <aside className="xc-product-release-notice" role="status" aria-label="XCache release notification">
+ return <div className="xc-product-release-notice" role="status" aria-label="XCache release notification">
   <span><strong>New XCache version available</strong> · {value.release.version}</span>
   <button type="button" onClick={()=>onNavigate('updates')}>Review update</button>
- </aside>;
+ </div>;
 }
 
 export function ProductVersionCard({release,revision,onCheck,disabled,children}){
