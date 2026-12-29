@@ -124,7 +124,7 @@ export function NetworkPanel({supported,secure,disabled,refreshKey,post,onBusy})
  useEffect(()=>{
   if(!supported||!secure)return;
   let alive=true;
-  async function check(){try{const next=await post('network/trial',{});if(alive)setTrial(prev=>next.state==='none'&&prev?.state==='confirmed'?prev:next)}catch{ /* A disconnected trial is automatically rolled back; never claim confirmation. */ }}
+  async function check(){try{const next=await post('network/trial',{});if(alive){if(activeTrial&&next.state==='none'){setTrialNotice('No timed trial remains pending. Unconfirmed trials roll back; refresh the actual network status before making another change.');setLocalRefresh(x=>x+1)}setTrial(prev=>next.state==='none'&&prev?.state==='confirmed'?prev:next)}}catch{ /* A disconnected trial is automatically rolled back; never claim confirmation. */ }}
   check();const timer=setInterval(check,activeTrial?2500:8000);return()=>{alive=false;clearInterval(timer)};
  },[supported,secure,post,activeTrial]);
  async function beginTrial(){
