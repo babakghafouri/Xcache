@@ -317,6 +317,34 @@ def frontend_update_execute(request: Request, body: FrontendUpdateExecution):
         raise HTTPException(400,"Confirm independent recovery access")
     return relay({"op":"frontend_update_execute","actor":actor(request,mutate=True),**body.model_dump()})
 
+def product_candidate():
+    bundle=release_cache.approved_bundle()
+    if not bundle:
+        raise HTTPException(409,"No fresh verified newer release available")
+    return bundle["sha256"]
+
+
+@router.get("/product-release/install/status")
+def product_install_status(request: Request):
+    operator=actor(request,sensitive=True)
+    bundle=release_cache.approved_bundle()
+    return relay({"op":"product_update_status","actor":operator,"candidate":bundle["sha256"] if bundle else None})
+
+
+@router.post("/product-release/install/challenge")
+def product_install_challenge(request: Request, body: EmptyAdminRequest):
+    operator=actor(request,mutate=True)
+    return relay({"op":"product_update_challenge","actor":operator,"candidate":product_candidate()})
+
+
+@router.post("/product-release/install/execute",status_code=202)
+def product_install_execute(request: Request, body: FrontendUpdateExecution):
+    operator=actor(request,mutate=True)
+    if not body.out_of_band:
+        raise HTTPException(400,"Confirm independent recovery access")
+    return relay({"op":"product_update_execute","actor":operator,"candidate":product_candidate(),**body.model_dump()})
+
+
 class OSUpgradeExecution(FrontendUpdateExecution):
     pass
 

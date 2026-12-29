@@ -853,3 +853,56 @@ def test_product_release_match_only_authenticated_operator(ops_env,monkeypatch):
     assert status==200 and calls[-1]=={"op":"product_release_identity","actor":"admin"}
     status,_=asyncio.run(call(app,"POST",path+"check",ops_env,{}))
     assert status==200 and calls[-1]=={"op":"product_release_identity","actor":"admin"}
+
+def test_product_helper_hash_and_actor_bound_approved_release(agent,runner,monkeypatch):
+    from pathlib import Path
+    root=Path(__file__).resolve().parents[1]
+    assert h.digest((root/"appliance"/"product-update.py").read_bytes())==h.PRODUCT_UPDATE_SHA
+    assert h.digest((root/"common"/"release_protocol.py").read_bytes())==h.PRODUCT_PROTOCOL_SHA
+    candidate="a"*64;token="b"*64
+    approval={"supported":True,"plan_sha":token,"candidate_sha":candidate,"job":None}
+    monkeypatch.setattr(h,"product_worker_status",lambda runner:approval)
+    with pytest.raises(h.Rejected):
+        agent.product_update_challenge("admin",candidate)
+    agent.product_update_supported=True
+    monkeypatch.setattr(agent,"power_profile_ready",lambda:True)
+    with pytest.raises(h.Rejected):
+        agent.product_update_challenge("admin","c"*64)
+    nonce=agent.product_update_challenge("admin",candidate)["nonce"]
+    for actor,sha in (("other",candidate),("admin","c"*64)):
+        with pytest.raises(h.Rejected):
+            agent.product_update_submit(actor,sha,nonce,"UPDATE",True)
+    def mock_worker(job,plan):
+        assert plan==token
+        with agent.lock:
+            job["state"]="succeeded"
+            approval["job"]={"id":job["id"],"phase":"completed"}
+    monkeypatch.setattr(agent,"worker",mock_worker)
+    job=agent.product_update_submit("admin",candidate,nonce,"UPDATE",True)
+    wait_job(agent,"succeeded")
+    assert agent.product_update_status("admin",candidate)["job"]["phase"]=="completed"
+    assert agent.product_update_status("other",candidate)["job"] is None
+    with pytest.raises(h.Rejected):
+        agent.product_update_submit("admin",candidate,nonce,"UPDATE",True)
+
+
+def test_product_install_routes_fixed_cached_candidate(ops_env,monkeypatch):
+    app=FastAPI();app.include_router(appliance.router)
+    calls=[];bundle={"sha256":"a"*64}
+    monkeypatch.setattr(appliance.release_cache,"approved_bundle",lambda:bundle)
+    monkeypatch.setattr(appliance,"relay",lambda data:calls.append(data) or {"supported":False,"job":None})
+    path="/api/appliance/product-release/install/"
+    status,_=asyncio.run(call(app,"POST",path+"challenge",{**ops_env,"Origin":"https://other.example"},{}))
+    assert status==403 and not calls
+    status,_=asyncio.run(call(app,"POST",path+"challenge",ops_env,{"candidate":"b"*64}))
+    assert status==422 and not calls
+    status,_=asyncio.run(call(app,"GET",path+"status",ops_env))
+    assert status==200 and calls[-1]=={"op":"product_update_status","actor":"admin","candidate":"a"*64}
+    status,_=asyncio.run(call(app,"POST",path+"challenge",ops_env,{}))
+    assert status==200 and calls[-1]=={"op":"product_update_challenge","actor":"admin","candidate":"a"*64}
+    body={"nonce":"c"*64,"confirmation":"UPDATE","out_of_band":True}
+    status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,body))
+    assert status==202 and calls[-1]=={"op":"product_update_execute","actor":"admin","candidate":"a"*64,**body}
+    bundle=None
+    status,_=asyncio.run(call(app,"POST",path+"challenge",ops_env,{}))
+    assert status==409 and len(calls)==3

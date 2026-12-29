@@ -100,7 +100,7 @@ def run(argv, timeout):
 def protocol_source():
     # Source use in isolated CI only. No installation or API registration
     # until a root-owned separately pinned helper/protocol has been reviewed.
-    path=Path(__file__).resolve().parents[1]/"common"/"release_protocol.py"
+    path=Path("/usr/local/lib/xcache-ops/release_protocol.py") if Path(__file__).resolve()==Path("/usr/local/lib/xcache-ops/product-update.py") else Path(__file__).resolve().parents[1]/"common"/"release_protocol.py"
     spec=importlib.util.spec_from_file_location("release_protocol",path)
     module=importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -208,12 +208,12 @@ class Worker:
             existing=self.state_value()
             if existing and existing.get("phase") not in TERMINAL-{"recovery_required"}:
                 raise Refused("Previous operation needs recovery")
-            _,_,_,token=self.plan()
+            _,_,candidate,token=self.plan()
             safe=not existing or existing.get("plan_sha")!=token
-            return {"supported":safe,"plan_sha":token if safe else None,
+            return {"supported":safe,"plan_sha":token if safe else None,"candidate_sha":sha(self.p.canonical(candidate)) if safe else None,
                     "job":existing and {"id":existing["job"],"phase":existing.get("phase")}}
         except Exception:
-            return {"supported":False,"plan_sha":None,"job":existing and {"id":existing.get("job"),"phase":existing.get("phase")}}
+            return {"supported":False,"plan_sha":None,"candidate_sha":None,"job":existing and {"id":existing.get("job"),"phase":existing.get("phase")}}
 
     def stage(self,record,phase):
         record.update(phase=phase,updated_at=int(self.now()))
@@ -398,3 +398,22 @@ class Worker:
             return 1
         finally:
             temp.unlink(missing_ok=True)
+
+def main():
+    if os.geteuid()!=0 or Path(__file__).resolve()!=Path("/usr/local/lib/xcache-ops/product-update.py"):
+        raise SystemExit("Fixed root-enrolled product worker required")
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--status",action="store_true")
+    parser.add_argument("--apply",nargs=2,metavar=("PLAN_SHA","JOB_ID"))
+    args=parser.parse_args()
+    if args.status==bool(args.apply):parser.error("Choose status or apply")
+    worker=Worker()
+    if args.status:
+        print(json.dumps(worker.status(),separators=(",",":")))
+        return 0
+    try:return worker.apply(*args.apply)
+    except Exception:return 1
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

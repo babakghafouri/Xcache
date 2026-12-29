@@ -44,7 +44,40 @@ export function ProductReleaseNotice({release,onNavigate}){
  </div>;
 }
 
+const phases=[['preflight','Review'],['protecting','Protect'],['pulling','Download'],['replacing','Install'],['verifying','Verify']];
+const productActive=job=>job&&(['queued','running'].includes(job.state)||['preflight','protecting','pulling','replacing','verifying','rolling_back'].includes(job.phase));
+function ProductProgress({job,unverified}){
+ if(!job)return null;
+ const completed=job.phase==='completed'&&job.state==='succeeded';
+ const rollback=job.phase==='rolling_back'||job.phase==='rolled_back';
+ const recovery=job.phase==='recovery_required'||job.state==='interrupted';
+ const current=phases.findIndex(([id])=>id===job.phase);
+ const active=productActive(job);
+ const label=completed?'XCache update complete':rollback?(job.phase==='rolled_back'?'Previous XCache release restored':'Restoring previous release'):recovery?'Recovery required':active?'XCache update in progress':'XCache update failed';
+ return <div className="xc-update-service-review" role="status" aria-label="Product update progress">
+  <strong>{label}</strong>
+  {completed?<progress aria-label="Product update complete" value="100" max="100"/>:active?<progress aria-label="Product update in progress"/>:null}
+  <ol className="xc-update-steps frontend">{phases.map(([id,text],index)=><li key={id} className={completed||index<current?'done':index===current?'current':''}><i>{completed||index<current?'✓':index+1}</i>{text}</li>)}</ol>
+  <small>{unverified?'Connection interrupted. Reconnect to verify the retained job. ':''}Only confirmed worker stages are shown. Download percentage is unavailable.</small>
+ </div>;
+}
+
 export function ProductVersionCard({release,revision,onCheck,disabled,children}){
+ const [installation,setInstallation]=useState(null),[installError,setInstallError]=useState(''),[review,setReview]=useState(false),[typed,setTyped]=useState(''),[recovery,setRecovery]=useState(false),[submitting,setSubmitting]=useState(false);
+ const refreshInstall=useCallback(async()=>{
+   try{const data=await get('appliance/product-release/install/status');if(typeof data?.supported!=='boolean')throw Error('Invalid status');setInstallation(data);setInstallError('')}
+   catch(e){setInstallError('Product install status not verified.');}
+ },[]);
+ useEffect(()=>{refreshInstall();const timer=setInterval(refreshInstall,productActive(installation?.job)?2000:15000);return()=>clearInterval(timer)},[refreshInstall,installation?.job?.state,installation?.job?.phase,release?.state?.checked_at]);
+ const install=async()=>{
+   if(submitting||typed!=='UPDATE'||!recovery||!installation?.supported)return;
+   setSubmitting(true);setInstallError('');
+   try{const challenge=await post('install/challenge',{});const job=await post('install/execute',{nonce:challenge.nonce,confirmation:'UPDATE',out_of_band:true});
+       setInstallation({supported:false,job});setReview(false);setTyped('');setRecovery(false);}
+   catch(e){setInstallError('Request outcome needs verification. Check the retained operation before retrying.');}
+   finally{setSubmitting(false);refreshInstall();}
+ };
+
  const value=release?.state;
  const status=release?.error?'network-unavailable':value?.state||'not-checked';
  const published=value?.release;
@@ -66,9 +99,18 @@ export function ProductVersionCard({release,revision,onCheck,disabled,children})
   {status==='diverged'&&<small>Installed source is not an ancestor of the published release. Review compatibility before updating.</small>}
   <div className="xc-update-actions">
    <button type="button" className="xc-update-button secondary" onClick={onCheck} disabled={disabled||release?.busy}>Check now</button>
-   {status==='new-version'&&<button type="button" className="xc-update-button primary" disabled>Install</button>}
+   {status==='new-version'&&<button type="button" className="xc-update-button primary" disabled={disabled||!installation?.supported||!!installError||productActive(installation?.job)||submitting} onClick={()=>setReview(true)}>Install</button>}
   </div>
-  {status==='new-version'&&<small className="xc-update-muted">Product installation requires the trusted release worker and a reviewed recovery plan.</small>}
+  {status==='new-version'&&!installation?.supported&&<small className="xc-update-muted">Product installation requires the trusted release worker and a reviewed recovery plan.</small>}
+  {review&&installation?.supported&&<div className="xc-update-service-review">
+   <strong>Install XCache {published?.version}</strong>
+   <small>Only the signed reviewed Backend and Frontend pair. The dashboard may disconnect; active cache, collector and database containers remain outside the replacement scope. Independent recovery and verified snapshot are required.</small>
+   <label className="xc-update-checkbox"><input type="checkbox" checked={recovery} onChange={e=>setRecovery(e.target.checked)}/>Independent recovery access and verified snapshot are ready</label>
+   <label>Type UPDATE<input value={typed} onChange={e=>setTyped(e.target.value)} autoComplete="off"/></label>
+   <div className="xc-update-actions"><button type="button" className="xc-update-button secondary" onClick={()=>setReview(false)} disabled={submitting}>Cancel</button><button type="button" className="xc-update-button primary" onClick={install} disabled={disabled||typed!=='UPDATE'||!recovery||submitting}>Confirm install</button></div>
+  </div>}
+  {installError&&(installation?.job||review)&&<small role="alert">{installError}</small>}
+  <ProductProgress job={installation?.job} unverified={!!installError}/>
  </section>;
 }
 
