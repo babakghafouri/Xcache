@@ -121,7 +121,7 @@ export function NetworkPanel({supported,secure,disabled,refreshKey,post,onBusy})
  function update(setter,value){setter(value);setPreview(null);setError('')}
  async function validate(event){
   event.preventDefault();
-  if(disabled||!data||state.loading||requestRef.current)return;
+  if(disabled||!data||data.preview_supported===false||state.loading||requestRef.current)return;
   const fields=mode==='dhcp'?{mode}:{mode,address:address.trim(),gateway:gateway.trim(),dns:dns.split(/[\s,]+/).filter(Boolean)};
   if(mode==='static'&&(!fields.address||!fields.gateway||!fields.dns.length||fields.dns.length>4)){setError('Enter an IPv4 CIDR, gateway and 1–4 DNS addresses.');return}
   requestRef.current=true;onBusy(true);setPreview(null);setError('');
@@ -135,15 +135,16 @@ export function NetworkPanel({supported,secure,disabled,refreshKey,post,onBusy})
    <div className="ops-admin-stat-grid"><Stat label="Primary interface" value={text(data.interface)}/><Stat label="IPv6" value={data.ipv6_preserved?'Preserved':'Not verified'} detail="No automatic IPv6 modification"/></div>
    <div className="ops-network-grid"><NetValues heading="Current runtime" data={data.current}/><NetValues heading="Configured" data={data.configured}/></div>
    <h4>Validate network settings</h4>
+   {data.preview_supported===false&&<p role="status">{data.apply_reason}</p>}
    <p>Preview a DHCP or static IPv4 configuration. Validation is read-only and never changes the management address, proxy, TLS certificate or origins remotely.</p>
    <form className="ops-network-form" onSubmit={validate}>
-    <fieldset disabled={disabled}><legend>IPv4 configuration</legend><label><input type="radio" name="ops-network-mode" checked={mode==='dhcp'} onChange={()=>update(setMode,'dhcp')}/> DHCP</label><label><input type="radio" name="ops-network-mode" checked={mode==='static'} onChange={()=>update(setMode,'static')}/> Static IPv4</label></fieldset>
+    <fieldset disabled={disabled||data.preview_supported===false}><legend>IPv4 configuration</legend><label><input type="radio" name="ops-network-mode" checked={mode==='dhcp'} onChange={()=>update(setMode,'dhcp')}/> DHCP</label><label><input type="radio" name="ops-network-mode" checked={mode==='static'} onChange={()=>update(setMode,'static')}/> Static IPv4</label></fieldset>
     {mode==='static'&&<>
-     <label className="field"><span>IPv4 address (CIDR)</span><input value={address} maxLength={64} required disabled={disabled} onChange={event=>update(setAddress,event.target.value)} placeholder="192.0.2.10/24"/></label>
-     <label className="field"><span>IPv4 gateway</span><input value={gateway} maxLength={64} required disabled={disabled} onChange={event=>update(setGateway,event.target.value)} placeholder="192.0.2.1"/></label>
-     <label className="field"><span>DNS servers (1–4 addresses)</span><input value={dns} maxLength={256} required disabled={disabled} onChange={event=>update(setDNS,event.target.value)} placeholder="192.0.2.53, 2001:db8::53"/></label>
+     <label className="field"><span>IPv4 address (CIDR)</span><input value={address} maxLength={64} required disabled={disabled||data.preview_supported===false} onChange={event=>update(setAddress,event.target.value)} placeholder="192.0.2.10/24"/></label>
+     <label className="field"><span>IPv4 gateway</span><input value={gateway} maxLength={64} required disabled={disabled||data.preview_supported===false} onChange={event=>update(setGateway,event.target.value)} placeholder="192.0.2.1"/></label>
+     <label className="field"><span>DNS servers (1–4 addresses)</span><input value={dns} maxLength={256} required disabled={disabled||data.preview_supported===false} onChange={event=>update(setDNS,event.target.value)} placeholder="192.0.2.53, 2001:db8::53"/></label>
     </>}
-    <button type="submit" disabled={disabled||state.loading}>Preview network configuration</button>
+    <button type="submit" disabled={disabled||state.loading||data.preview_supported===false}>Preview network configuration</button>
    </form>
    {preview&&<div className="ops-backup-ready"><strong>Validated preview · no changes made</strong><NetValues heading="Proposed configuration" data={preview.desired}/><p>{preview.apply_reason}</p><small>{preview.supported_apply?'Local same-address trial may be eligible; remote apply remains disabled.':'Local apply is not available for this preview.'}</small></div>}
    <div className="ops-admin-deferred"><div><strong>Apply network settings</strong><small>Only the authenticated local VMware console is a potential apply path, and a timed trial must be explicitly eligible. When gated, no apply is available. Coordinate DHCP reservation, management HTTPS binding, certificate and exact origins before changing an address. {data.apply_reason}</small><span className="ops-state ops-tone-neutral">Remote apply disabled</span></div></div>

@@ -181,6 +181,7 @@ export function ApplianceOperations(){
   </header>
   <div className="md-card-body">
    <p className="dash-note">Host operations are opt-in and limited to the approved service list. Restart never clears cached files. Configuration backups are not data backups.</p>
+   {snapshot?.profile==='legacy'&&<p className="dash-note" role="status">{snapshot.legacy_note}</p>}
    {error&&<p role="status" className="au-note">{error}</p>}
    {!error&&!snapshot&&<p role="status" className="au-empty">Checking host status…</p>}
    {notice&&<p role="status" className="au-note">{notice}</p>}
@@ -196,7 +197,7 @@ export function ApplianceOperations(){
      <MaintenanceSection {...disclosure('network','Network Settings','Interface, IPv4, gateway and DNS · validated preview','⇄',{tone:snapshot.network_supported?'active':'neutral',label:snapshot.network_supported?'Preview only':'Unavailable'})}>
       <NetworkPanel {...adminProps} supported={snapshot.network_supported===true}/>
      </MaintenanceSection>
-     <MaintenanceSection {...disclosure('storage','Disks & Storage','Cache capacity, protected disks and enrolled-volume growth','▤',{tone:snapshot.storage_supported?'running':'neutral',label:snapshot.storage_supported?'Managed':'Unavailable'})}>
+     <MaintenanceSection {...disclosure('storage','Disks & Storage','Cache capacity, protected disks and enrolled-volume growth','▤',{tone:snapshot.storage_supported?'running':'neutral',label:snapshot.storage_supported?(snapshot.profile==='legacy'?'Read only':'Managed'):'Unavailable'})}>
       <StoragePanel {...adminProps} supported={snapshot.storage_supported===true} job={growth} onAccepted={(job,message)=>{setNotice(message);setSnapshot(s=>s?{...s,jobs:[...(s.jobs||[]),job]}:s)}}/>
      </MaintenanceSection>
      <MaintenanceSection {...disclosure('services','Services','Observed host services and container restarts','◉',{tone:attention?'danger':transitioning?'transition':unknown||!total?'neutral':'running',label:attention?attention+' need attention':transitioning?transitioning+' transitioning':unknown?unknown+' unknown':total?total+' observed':'No data'})}>
@@ -212,8 +213,8 @@ export function ApplianceOperations(){
      </MaintenanceSection>
      <MaintenanceSection {...disclosure('backup','Backup & Restore','Configuration archive, download and reviewed recovery','⇩',{tone:backups.length?'running':backupPending?'transition':'neutral',label:backupPending?'Creating…':backups.length?backups.length+' retained':'No backups'})}>
       <div className="ops-action-grid">
-     <section className="ops-action-card"><h3>Configuration backup</h3><p>Create a compact archive of approved local configuration files. Cache objects, logs, database data and credentials are excluded. Creating an archive does not download it automatically.</p>
-      <button type="button" disabled={disabled} onClick={()=>perform('backup','configuration')}>{backupPending?'Creating backup…':'Create backup'}</button>
+     <section className="ops-action-card"><h3>Configuration backup</h3>{snapshot.backup_supported===false&&<p role="status">A reviewed configuration changed; an administrator must review its checksum before a new archive can be created.</p>}<p>Create a compact archive of approved local configuration files. Cache objects, logs, database data and credentials are excluded. Creating an archive does not download it automatically.</p>
+      <button type="button" disabled={disabled||snapshot.backup_supported===false} onClick={()=>perform('backup','configuration')}>{backupPending?'Creating backup…':'Create backup'}</button>
       {latestBackup&&<div className="ops-backup-ready ops-tone-running">
        <div><StateChip state={{tone:'running',label:'Backup ready',icon:'✓'}}/><small>{latestBackupJob?.finished_at||latestBackupJob?.created_at?new Date((latestBackupJob.finished_at||latestBackupJob.created_at)*1000).toLocaleString():'Latest available archive'} · {latestBackup.slice(0,8)}</small></div>
        <button className="ops-download-button" type="button" disabled={disabled} onClick={()=>downloadZip(latestBackup)}>{downloading===latestBackup?'Downloading…':'Download latest backup (.zip)'}</button>
@@ -253,9 +254,9 @@ export function ApplianceOperations(){
       </form>}
       {passwordError&&<p role="alert" className="error">{passwordError}</p>}
      </section>}
-     <section className="ops-action-card ops-tone-danger"><h3>Server reboot</h3><p>Temporarily interrupts the cache and dashboard. Confirm only in a maintenance window.</p>
+     <section className="ops-action-card ops-tone-danger"><h3>Server reboot</h3><p>Temporarily interrupts the cache and dashboard. Confirm only in a maintenance window.</p>{snapshot.reboot_supported===false&&<p role="status">Reboot unavailable: boot guard or container restart policies are not verified.</p>}
       <label className="field" htmlFor="ops-reboot"><span>Type REBOOT to confirm server reboot</span><input id="ops-reboot" value={rebootText} onChange={e=>setRebootText(e.target.value)} autoComplete="off"/></label>
-      <button className="ops-danger-button" type="button" disabled={disabled||rebootText!=='REBOOT'} onClick={()=>perform('reboot','host',rebootText)}>Reboot server</button>
+      <button className="ops-danger-button" type="button" disabled={disabled||snapshot.reboot_supported===false||rebootText!=='REBOOT'} onClick={()=>perform('reboot','host',rebootText)}>Reboot server</button>
      </section>
       </div>
      </MaintenanceSection>

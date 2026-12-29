@@ -1,0 +1,35 @@
+[Unit]
+Description=XCache fixed-operation local host agent (reviewed legacy Docker)
+After=docker.service xcache-sni-loop-guard.service
+Requires=docker.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+TimeoutStartSec=15
+Environment=XCACHE_OPS_PROFILE=legacy
+ExecStart=/usr/bin/python3 -I /usr/local/lib/xcache-ops/host_agent.py
+User=root
+Group=10001
+UMask=0077
+RuntimeDirectory=xcache-ops
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+StateDirectory=xcache-ops
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/lancache /opt/xcache-analytics/analytics
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+CapabilityBoundingSet=~CAP_NET_ADMIN CAP_NET_RAW
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

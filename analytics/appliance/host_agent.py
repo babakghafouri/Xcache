@@ -94,6 +94,23 @@ ARCHIVE_NAMES = dict(zip(BACKUP_PATHS, (
 )))
 
 
+# Explicit opt-in legacy profile. No adaptive units or device enrollment are fabricated.
+LEGACY_COMPOSE = "/opt/lancache/docker-compose.yml"
+LEGACY_GUARD = "/etc/systemd/system/xcache-sni-loop-guard.service"
+LEGACY_PROFILE = "/etc/xcache-legacy-ops.json"
+LEGACY_FILES = {
+    LEGACY_COMPOSE: "xcache/legacy/cache/docker-compose.yml",
+    LEGACY_GUARD: "xcache/legacy/services/xcache-sni-loop-guard.service",
+    "/opt/lancache/hooks/12_worker_tuning.sh": "xcache/legacy/cache/hooks/12_worker_tuning.sh",
+    "/opt/lancache/hooks/14_admin98_host_network.sh": "xcache/legacy/cache/hooks/14_admin98_host_network.sh",
+    "/opt/xcache-analytics/analytics/docker-compose.override.yml": "xcache/legacy/analytics/docker-compose.override.yml",
+    "/opt/xcache-analytics/analytics/clickhouse/config.d/zz-xcache-analytics.xml": "xcache/legacy/analytics/clickhouse/config.xml",
+}
+ARCHIVE_NAMES.update(LEGACY_FILES)
+LEGACY_RESTART_TARGETS = ("lancache", "clickhouse", "collector", "backend", "frontend")
+SECRET_MARKER = re.compile(rb"(?i)password|secret|token|api[_-]?key|authorization|private[_-]?key")
+
+
 class Rejected(Exception):
     def __init__(self, status, message):
         super().__init__(message)
@@ -624,6 +641,9 @@ def update_inventory(runner, now=time.time, index_timestamp=cached_package_index
             "remote_images_checked": False, "release_checked": False, "apply_supported": False}
 
 class Agent:
+    restore_paths = RESTORE_PATHS
+    compose_restore_path = COMPOSE
+
     def __init__(self, state_dir, runner=command, boot=boot_id, now=time.time,
                  delay=time.sleep, backup_paths=BACKUP_PATHS, reader=safe_read, writer=trusted_restore_write,
                  password_runner=password_command, password_ready=password_helper_ready,
@@ -992,7 +1012,7 @@ class Agent:
             raise RuntimeError("Restore is no longer allowed")
         if fresh["baseline"] != plan["baseline"] or fresh["data"] != plan["data"] or fresh["uuid"] != plan["uuid"]:
             raise RuntimeError("Configuration changed since preview")
-        changed = [p for p in RESTORE_PATHS if plan["baseline"][p] != plan["data"][p]]
+        changed = [p for p in self.restore_paths if plan["baseline"][p] != plan["data"][p]]
         # Persist an independent root-only rollback record before the first write.
         rollback = {p: None if plan["baseline"][p] is None else
                     base64.b64encode(plan["baseline"][p]).decode("ascii") for p in changed}
@@ -1018,10 +1038,10 @@ class Agent:
             for path in changed:
                 attempted.append(path)
                 self.writer(path, plan["data"][path])
-            if self.mounted_uuid() != plan["uuid"] or any(self.current_file(p) != plan["data"][p] for p in RESTORE_PATHS):
+            if self.mounted_uuid() != plan["uuid"] or any(self.current_file(p) != plan["data"][p] for p in self.restore_paths):
                 raise RuntimeError("Restore verification failed")
             check = self.runner(("/usr/bin/docker", "compose", "--project-directory", "/opt/lancache",
-                                 "-f", COMPOSE, "config", "--quiet"), timeout=30)
+                                 "-f", self.compose_restore_path, "config", "--quiet"), timeout=30)
             if check.returncode:
                 raise RuntimeError("Restored configuration invalid")
         except Exception:
@@ -1038,11 +1058,12 @@ class Agent:
                 self.persist()
             raise
 
-    def backup(self, job_id):
+    def backup(self, job_id, *, reader=None):
+        reader = reader or self.reader
         files, missing, total = {}, [], 0
         for path in self.backup_paths:
             try:
-                content = self.reader(Path(path))
+                content = reader(Path(path))
             except FileNotFoundError:
                 missing.append(ARCHIVE_NAMES[path])
                 continue
@@ -1179,6 +1200,288 @@ class Agent:
         return self.submit(actor, action, target, data["nonce"], data["confirmation"])
 
 
+
+def validate_legacy_profile(data):
+    if (not isinstance(data, dict) or set(data) != {"schema", "mount_uuid", "approved"}
+            or type(data["schema"]) is not int or data["schema"] != 1
+            or not isinstance(data["mount_uuid"], str) or not UUID.fullmatch(data["mount_uuid"])
+            or not isinstance(data["approved"], dict)):
+        raise ValueError("Invalid legacy profile")
+    approved = data["approved"]
+    if not {LEGACY_COMPOSE, LEGACY_GUARD} <= set(approved) <= set(LEGACY_FILES):
+        raise ValueError("Unreviewed legacy file")
+    if any(not isinstance(sha, str) or not HEX64.fullmatch(sha) for sha in approved.values()):
+        raise ValueError("Invalid approved file checksum")
+    return {"schema": 1, "mount_uuid": data["mount_uuid"], "approved": dict(approved)}
+
+
+def legacy_profile():
+    return validate_legacy_profile(json.loads(local_private_read(Path(LEGACY_PROFILE), 16384)))
+
+
+def legacy_restore_write(path, data):
+    if path != LEGACY_COMPOSE:
+        raise OSError("Unapproved legacy restore target")
+    p = Path(path)
+    for parent in p.parents:
+        st = parent.lstat()
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != 0 or st.st_mode & 0o022:
+            raise OSError("Untrusted legacy configuration parent")
+    try:
+        safe_read(p)
+    except FileNotFoundError:
+        pass
+    if data is None:
+        p.unlink(missing_ok=True)
+        fd = os.open(p.parent, os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    else:
+        atomic_file(p, data, 0o600)
+
+
+class LegacyAgent(Agent):
+    """Existing rootful Docker deployment, without pretending adaptive enrollment.
+
+    Only explicitly reviewed root-local files can be backed up. Restore is
+    limited to the exact approved cache Compose bytes and same XFS identity,
+    without restarting any service. Existing dashboard authentication and
+    actor-bound confirmations are still enforced by the parent agent/API.
+    """
+    restore_paths = (LEGACY_COMPOSE,)
+    compose_restore_path = LEGACY_COMPOSE
+
+    def __init__(self, state_dir, profile, *, runner=command, reader=safe_read,
+                 writer=legacy_restore_write, **kwargs):
+        self.profile = validate_legacy_profile(profile)
+        self.legacy_runner = runner
+        super().__init__(state_dir, runner=self._run_legacy, reader=reader, writer=writer,
+                         backup_paths=tuple(sorted(self.profile["approved"])),
+                         password_ready=password_helper_ready, password_recovery=password_recovery_pending,
+                         admin_ready=lambda kind: kind == "network" and admin_helper_ready(kind), **kwargs)
+
+    def approved_bytes(self, path):
+        data = self.reader(Path(path))
+        if (digest(data) != self.profile["approved"].get(path) or SECRET_MARKER.search(data)):
+            raise OSError("Legacy configuration changed or contains a secret marker")
+        return data
+
+    def backup(self, job_id, *, reader=None):
+        # Use the verified immutable snapshot, not a second read after validation.
+        snapshot = {p: self.approved_bytes(p) for p in self.backup_paths}
+        return super().backup(job_id, reader=lambda p: snapshot[str(p)])
+
+    def legacy_guard_ready(self, *, boot=False):
+        try:
+            self.approved_bytes(LEGACY_GUARD)
+            if self.mounted_uuid() != self.profile["mount_uuid"]:
+                return False
+            for action, expected in (("is-active", "active"), ("is-enabled", "enabled")):
+                out = self.legacy_runner(("/usr/bin/systemctl", action, "xcache-sni-loop-guard.service"), timeout=3)
+                if out.returncode or out.stdout.strip() != expected:
+                    return False
+            before = self.legacy_runner(("/usr/bin/systemctl", "show", "xcache-sni-loop-guard.service", "-p", "Before", "--value"), timeout=3)
+            if before.returncode or "docker.service" not in before.stdout.split():
+                return False
+            if boot:
+                for container in CONTAINERS:
+                    status = self.legacy_runner(("/usr/bin/docker", "inspect", "-f",
+                        "{{.HostConfig.RestartPolicy.Name}} {{.State.Running}}", container), timeout=3)
+                    if status.returncode or status.stdout.strip() not in ("always true", "unless-stopped true"):
+                        return False
+            return True
+        except (OSError, ValueError, Rejected, subprocess.SubprocessError):
+            return False
+
+    def _run_legacy(self, argv, timeout=90):
+        argv = tuple(argv)
+        if argv == RESTART["lancache"]:
+            if not self.legacy_guard_ready():
+                raise RuntimeError("Legacy cache guard not verified")
+            # No compose recreation or change to the already-running container's
+            # mount/network/environment; restart this one existing container only.
+            argv = ("/usr/bin/docker", "restart", "--time", "20", "lancache")
+        elif argv == RESTART["analytics"]:
+            raise RuntimeError("Legacy group restart unsupported")
+        elif argv == ("/usr/bin/systemctl", "--no-block", "reboot"):
+            if not self.legacy_guard_ready(boot=True):
+                raise RuntimeError("Legacy boot guard/restart policies not verified")
+        return self.legacy_runner(argv, timeout=timeout)
+
+    def legacy_scope(self, action, target):
+        if action == "restart":
+            if target not in LEGACY_RESTART_TARGETS:
+                raise Rejected(409, "Legacy service restart target unavailable")
+            if target == "lancache" and not self.legacy_guard_ready():
+                raise Rejected(409, "Legacy cache guard not verified")
+        elif action == "reboot":
+            if target != "host" or not self.legacy_guard_ready(boot=True):
+                raise Rejected(409, "Legacy boot protection not verified")
+        elif (action, target) not in (("backup", "configuration"), ("password", "dashboard")):
+            raise Rejected(409, "Legacy operation not supported")
+
+    def challenge(self, actor, action, target):
+        self.legacy_scope(action, target)
+        return super().challenge(actor, action, target)
+
+    def submit(self, actor, action, target, nonce, confirmation):
+        self.legacy_scope(action, target)
+        return super().submit(actor, action, target, nonce, confirmation)
+
+    def build_plan(self, actor, sha, size):
+        backup_id, data, signed = self.retained_archive(actor, sha, size)
+        if not signed or LEGACY_COMPOSE not in data:
+            raise Rejected(409, "Signed reviewed legacy Compose backup required")
+        if digest(data[LEGACY_COMPOSE]) != self.profile["approved"][LEGACY_COMPOSE]:
+            raise Rejected(409, "Unreviewed legacy Compose backup")
+        uuid = self.mounted_uuid()
+        if uuid != self.profile["mount_uuid"]:
+            raise Rejected(409, "Legacy XFS mount identity changed")
+        baseline = {LEGACY_COMPOSE: self.current_file(LEGACY_COMPOSE)}
+        old = baseline[LEGACY_COMPOSE]
+        archived = data[LEGACY_COMPOSE]
+        return {"actor": actor, "sha": sha, "size": size, "backup_id": backup_id, "signed": signed,
+                "uuid": uuid, "baseline": baseline, "data": {LEGACY_COMPOSE: archived},
+                "files": [{"path": ARCHIVE_NAMES[LEGACY_COMPOSE],
+                           "change": "unchanged" if old == archived else "missing" if old is None else "replace",
+                           "current_sha256": digest(old) if old is not None else None,
+                           "backup_sha256": digest(archived)}],
+                "blocked_reason": "" if self.legacy_guard_ready() else "Legacy loop guard must be active and reviewed.",
+                "skipped": sorted(ARCHIVE_NAMES[p] for p in data if p != LEGACY_COMPOSE)}
+
+    def status(self, actor):
+        result = super().status(actor)
+        units = {}
+        for unit in ("docker.service", "xcache-sni-loop-guard.service", "xcache-ops.service"):
+            try:
+                reply = self.legacy_runner(("/usr/bin/systemctl", "is-active", unit), timeout=3)
+                value = reply.stdout.strip()
+                units[unit] = value if value in ("active", "inactive", "failed", "activating", "deactivating", "reloading") else "unknown"
+            except Exception:
+                units[unit] = "unknown"
+        guard = self.legacy_guard_ready()
+        backup_ready = True
+        try:
+            for path in self.backup_paths: self.approved_bytes(path)
+        except OSError:
+            backup_ready = False
+        return result | {"profile": "legacy", "units": units, "restore_supported": guard, "backup_supported": backup_ready,
+                         "reboot_supported": self.legacy_guard_ready(boot=True),
+                         "restart_targets": [t for t in LEGACY_RESTART_TARGETS if t != "lancache" or guard],
+                         "password_supported": self.password_ready(), "storage_supported": guard, "network_supported": True,
+                         "legacy_note": "Reviewed legacy backup/Compose restore only. Storage is read-only; network preview never changes network settings."}
+
+    def runtime_network_status(self):
+        # Unsupported Netplan layouts must not become guessed DHCP/static
+        # configurations. Read only the kernel state; no configuration writes.
+        unknown = {"mode":"unknown","address":None,"gateway":None,"dns":[]}
+        result = {"interface":None,"current":dict(unknown),"configured":dict(unknown),
+                  "desired":None,"supported_apply":False,"web_apply":False,
+                  "preview_supported":False,"apply_reason":"Advanced or unverified legacy Netplan configuration; runtime status only. No preview or remote apply.",
+                  "ipv6_preserved":True}
+        try:
+            routes = self.legacy_runner(("/usr/sbin/ip","-j","-4","route","show","default"),timeout=3)
+            if routes.returncode or len(routes.stdout)>65536: return result
+            rows = json.loads(routes.stdout)
+            valid = [r for r in rows if isinstance(r,dict) and r.get("dst")=="default"
+                     and isinstance(r.get("dev"),str) and re.fullmatch(r"[A-Za-z0-9._:-]{1,15}",r["dev"])]
+            if not valid: return result
+            metric=min(int(r.get("metric",0)) for r in valid)
+            preferred=[r for r in valid if int(r.get("metric",0))==metric]
+            if len(preferred)!=1:return result
+            route=preferred[0]; iface=route["dev"]
+            result["interface"]=iface
+            result["current"]["mode"]="dhcp" if route.get("protocol")=="dhcp" else "static" if route.get("protocol")=="static" else "unknown"
+            if route.get("gateway"):
+                result["current"]["gateway"]=str(ipaddress.IPv4Address(route["gateway"]))
+            addresses=self.legacy_runner(("/usr/sbin/ip","-j","-4","address","show","dev",iface),timeout=3)
+            if not addresses.returncode and len(addresses.stdout)<=65536:
+                items=[a for r in json.loads(addresses.stdout) if r.get("ifname")==iface
+                       for a in r.get("addr_info",[]) if a.get("family")=="inet" and a.get("scope")=="global"]
+                matches=[a for a in items if a.get("local")==route.get("prefsrc")]
+                selected=matches[0] if len(matches)==1 else items[0] if len(items)==1 else None
+                if selected:
+                    result["current"]["address"]=str(ipaddress.IPv4Interface(f'{selected["local"]}/{selected["prefixlen"]}'))
+            # Actual resolver view, potentially a local resolved stub. It is
+            # never reported as a verified upstream or saved Netplan value.
+            with open("/etc/resolv.conf","r",encoding="utf-8") as stream:
+                raw=stream.read(16385)
+            if len(raw)<=16384:
+                for line in raw.splitlines():
+                    fields=line.split()
+                    if len(fields)>=2 and fields[0]=="nameserver":
+                        try: addr=str(ipaddress.ip_address(fields[1]))
+                        except ValueError: continue
+                        if addr not in result["current"]["dns"]:result["current"]["dns"].append(addr)
+                        if len(result["current"]["dns"])>=8: break
+        except (OSError,ValueError,TypeError,KeyError,AttributeError,subprocess.SubprocessError):
+            pass
+        return result
+
+    def network_status(self):
+        try:
+            return super().network_status() | {"preview_supported": True}
+        except Rejected:
+            return self.runtime_network_status()
+
+    def network_preview(self, fields):
+        if self.network_status().get("preview_supported") is False:
+            raise Rejected(409, "Advanced legacy network configuration is runtime-only")
+        return super().network_preview(fields)
+
+    def storage_status(self):
+        if self.mounted_uuid() != self.profile["mount_uuid"]:
+            raise Rejected(409, "Legacy XFS mount identity changed")
+        try:
+            mount = self.legacy_runner(("/usr/bin/findmnt", "-rn", "-o", "SOURCE",
+                                        "--mountpoint", "/mnt/lancache"), timeout=3)
+            if mount.returncode or not re.fullmatch(r"/dev/[A-Za-z0-9_./-]{1,120}", mount.stdout.strip()):
+                raise ValueError("Cache mount unavailable")
+            device = mount.stdout.strip()
+            stats = os.statvfs("/mnt/lancache")
+            block = stats.f_frsize or stats.f_bsize
+            total = stats.f_blocks * block
+            used = (stats.f_blocks - stats.f_bfree) * block
+            free = stats.f_bavail * block
+            if not 0 <= used <= total <= MAX_BYTES or not 0 <= free <= total:
+                raise ValueError("Invalid cache capacity")
+            result = self.legacy_runner(("/usr/bin/lsblk", "-J", "-b", "-o",
+                                         "PATH,SIZE,TYPE,MOUNTPOINTS"), timeout=3)
+            if result.returncode or len(result.stdout) > 65536:
+                raise ValueError("Block inventory unavailable")
+            nodes = json.loads(result.stdout)["blockdevices"]
+            def descendants(row):
+                return [row] + [n for c in row.get("children", []) for n in descendants(c)]
+            disks, matches = [], []
+            for root in nodes[:128]:
+                if root.get("type") != "disk":
+                    continue
+                rows = descendants(root)
+                paths = [r.get("path") for r in rows]
+                mountpoints = [mp for r in rows for mp in (r.get("mountpoints") or [])]
+                matches.extend(r for r in rows if r.get("path") == device)
+                role = "system" if "/" in mountpoints else "cache" if device in paths or "/mnt/lancache" in mountpoints else "unknown"
+                disks.append({"device": admin_text(root["path"],128), "size_bytes":admin_bytes(root.get("size"),True),
+                              "role": role, "label": "System disk" if role=="system" else "Cache disk" if role=="cache" else "Unassigned / unknown"})
+            dev_size = admin_bytes(matches[0].get("size"),True) if len(matches)==1 else None
+            reason = "Legacy cache volume is observed read-only. Storage growth requires separately validated adaptive enrollment."
+            return {"volume":{"device":device,"filesystem_bytes":total,"device_bytes":dev_size,"used_bytes":used,
+                              "available_bytes":free,"can_grow":False,"error":None},
+                    "disks":disks,"candidates":[],"candidate_error":reason,
+                    "operations":{k:{"supported":False,"available":False,"reason":reason} for k in ("grow","add","remove","shrink")}}
+        except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
+            raise Rejected(409, "Legacy storage status unavailable") from None
+
+    def dispatch(self, data):
+        if isinstance(data, dict) and data.get("op") in {"storage_preview", "storage_execute"}:
+            if not isinstance(data.get("actor"), str) or not ACTOR.fullmatch(data["actor"]):
+                raise Rejected(403, "Invalid operator")
+            raise Rejected(409, "Legacy storage mutations unavailable")
+        return super().dispatch(data)
+
+
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
         self.request.settimeout(4)
@@ -1220,7 +1523,13 @@ def main():
             raise SystemExit("Unexpected socket path")
         path.unlink()
     with socketserver.UnixStreamServer(str(path), Handler) as server:
-        server.agent = Agent("/var/lib/xcache-ops")
+        profile = os.environ.get("XCACHE_OPS_PROFILE", "adaptive")
+        if profile == "legacy":
+            server.agent = LegacyAgent("/var/lib/xcache-ops", legacy_profile())
+        elif profile == "adaptive":
+            server.agent = Agent("/var/lib/xcache-ops")
+        else:
+            raise SystemExit("Unknown host operation profile")
         os.chown(path, 0, GID)
         path.chmod(0o660)
         notify = os.environ.get("NOTIFY_SOCKET")
