@@ -29,6 +29,8 @@ def run(args, ok=True, **kw):
     p = subprocess.run(args, text=True, capture_output=True, **kw)
     if (p.returncode == 0) != ok:
         print(p.stdout, p.stderr, flush=True)
+        for path in (state, root/"diagnostic.log"):
+            if path.exists(): print(path.name, path.read_text(), flush=True)
         raise AssertionError((args, p.returncode))
     return p.stdout
 

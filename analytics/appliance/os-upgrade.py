@@ -118,7 +118,11 @@ def run(argv, timeout=30, apt=False):
         env["APT_CONFIG"] = str(CONFIG)
     p = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, capture_output=True,
                        text=True, timeout=timeout, check=False)
-    require(p.returncode == 0, "fixed command failed")
+    if p.returncode != 0:
+        # Root-only troubleshooting detail; never exposed through --status.
+        text = f"{Path(argv[0]).name} exit={p.returncode}\n{p.stderr[-8192:]}\n{p.stdout[-8192:]}"
+        write_atomic(ROOT / "diagnostic.log", text.encode("utf-8", errors="replace"))
+        raise Refuse(f"fixed {Path(argv[0]).name} command failed")
     return p.stdout
 
 def release_os():

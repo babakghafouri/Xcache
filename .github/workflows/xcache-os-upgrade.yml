@@ -16,6 +16,6 @@ jobs:
           python3 -m py_compile analytics/appliance/os-upgrade.py analytics/appliance/tests/os_upgrade_rehearsal.py
           docker run --rm -v "$PWD/analytics/appliance:/source:ro" ubuntu:24.04 bash -euc '
             apt-get update -qq
-            apt-get install -y --no-install-recommends python3 gnupg
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 gnupg
             python3 /source/tests/os_upgrade_rehearsal.py
           '
