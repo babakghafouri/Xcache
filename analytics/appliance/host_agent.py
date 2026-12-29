@@ -43,10 +43,18 @@ RESTORE_PATHS = (COMPOSE, STORAGE)
 PASSWORD_HELPER = "/usr/local/sbin/xcache-dashboard-password"
 ADMIN_HELPERS = {
     "storage": ("/usr/local/sbin/xcache-storage", b"XCache storage JSON protocol: 1"),
+    "prepare": ("/usr/local/sbin/xcache-prepare-disk", b"XCache disk preparation JSON protocol: 1"),
     "network": ("/usr/local/sbin/xcache-network", b"XCache managed network:"),
 }
+PREPARE_WORKER = "xcache-disk-prepare.service"
+PREPARE_UNIT = Path("/etc/systemd/system/xcache-disk-prepare.service")
+PREPARE_UNIT_SHA = "4ccb899fb9feed2d0660c519ac9074607e15d643c7bf22ad20e4caff517c31a4"
+PREPARE_SPOOL = Path("/var/lib/xcache-ops")
+PREPARE_APPROVAL = Path("/etc/xcache/disk-preparation-approved.json")
+PREPARE_WORKER_LOCK = threading.Lock()
 ADMIN_OUTPUT_LIMIT = 65536
 MAX_BYTES = (1 << 53) - 1
+PREPARE_ID = re.compile(r"(?:wwn-|scsi-|nvme-|ata-|virtio-)[A-Za-z0-9._:+-]{1,120}\Z")
 GROW_CONFIRMATION = re.compile(r"GROW [a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z")
 PASSWORD_ROLLBACK = "/opt/xcache-analytics/analytics/.env.password-rollback"
 PASSWORD_FORMAT = re.compile(r"[A-Za-z0-9._~!@%+=,:/-]{16,72}\Z")
@@ -203,6 +211,68 @@ def password_command(current, new):
             raise RuntimeError("Password helper failed")
 
 
+def prepare_worker_ready():
+    """Only the fixed reviewed systemd unit may perform remote preparation."""
+    try:
+        if digest(safe_read(PREPARE_UNIT))!=PREPARE_UNIT_SHA:
+            return False
+        # The file is a separate root opt-in for this exact device; a local-only
+        # approval or missing file must not start a privileged worker.
+        approval=json.loads(local_private_read(PREPARE_APPROVAL,8192))
+        if approval.get("remote") is not True:
+            return False
+        result=command(("/usr/bin/systemctl","show",PREPARE_WORKER,
+                        "-p","LoadState","-p","FragmentPath","-p","DropInPaths"),timeout=3)
+        props=dict(line.split("=",1) for line in result.stdout.splitlines() if "=" in line)
+        return (not result.returncode and props.get("LoadState")=="loaded"
+                and props.get("FragmentPath")==str(PREPARE_UNIT) and props.get("DropInPaths")=="")
+    except (OSError,ValueError,KeyError,TypeError,AttributeError,subprocess.SubprocessError):
+        return False
+
+
+def prepare_worker_request(payload,timeout=520):
+    """Relay one fixed request through the separate host mount namespace worker.
+
+    The agent unit retains its existing read-only system protection. No disk
+    mutation or fstab write runs in that sandbox, and no dynamic systemd unit or
+    arbitrary command is constructed from request data.
+    """
+    if not PREPARE_WORKER_LOCK.acquire(blocking=False):
+        raise Rejected(409,"Disk preparation worker is already busy")
+    try:
+        if not prepare_worker_ready():
+            raise Rejected(409,"Reviewed preparation worker or exact root approval unavailable")
+        info=PREPARE_SPOOL.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid!=0 or info.st_mode & 0o077:
+            raise OSError("Untrusted preparation spool")
+        req=PREPARE_SPOOL/"disk-preparation-request.json"
+        res=PREPARE_SPOOL/"disk-preparation-response.json"
+        state=command(("/usr/bin/systemctl","show",PREPARE_WORKER,"-p","ActiveState","--value"),timeout=3)
+        if state.returncode or state.stdout.strip() not in ("inactive","failed") or os.path.lexists(req) or os.path.lexists(res):
+            raise Rejected(409,"Previous preparation request requires local review")
+        request_id=secrets.token_hex(16)
+        raw=json.dumps({"request_id":request_id,"payload":payload},separators=(",",":")).encode()
+        if len(raw)>2048:
+            raise Rejected(400,"Invalid preparation request")
+        atomic_file(req,raw)
+        # systemd starts a single reviewed oneshot. Timeout/failure is uncertain:
+        # never resubmit or discard the spool automatically.
+        result=command(("/usr/bin/systemctl","start","--wait",PREPARE_WORKER),timeout=timeout)
+        if result.returncode:
+            raise Rejected(409,"Preparation worker failed; inspect local state before retrying")
+        data=json.loads(local_private_read(res,ADMIN_OUTPUT_LIMIT))
+        if (not isinstance(data,dict) or set(data)!={"request_id","reply"}
+                or data["request_id"]!=request_id or not isinstance(data["reply"],dict)
+                or os.path.lexists(req)):
+            raise Rejected(409,"Unverified preparation worker result; inspect local state")
+        res.unlink()
+        return data["reply"]
+    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
+        raise Rejected(409,"Preparation worker result unavailable; inspect before retrying") from None
+    finally:
+        PREPARE_WORKER_LOCK.release()
+
+
 def admin_helper_ready(kind):
     if kind not in ADMIN_HELPERS:
         return False
@@ -211,7 +281,8 @@ def admin_helper_ready(kind):
         p = Path(path)
         content = safe_read(p)
         st = p.lstat()
-        return st.st_nlink == 1 and bool(st.st_mode & stat.S_IXUSR) and marker in content
+        return (st.st_nlink == 1 and bool(st.st_mode & stat.S_IXUSR) and marker in content
+                and (kind!="prepare" or prepare_worker_ready()))
     except OSError:
         return False
 
@@ -221,6 +292,8 @@ def admin_helper(kind, payload, timeout=16):
     # or unfiltered diagnostics from a privileged subprocess.
     if not admin_helper_ready(kind):
         raise Rejected(409, "Reviewed administration helper unavailable")
+    if kind=="prepare":
+        return prepare_worker_request(payload,timeout=timeout)
     raw = json.dumps(payload, separators=(",", ":")).encode()
     if len(raw) > 2048:
         raise Rejected(400, "Invalid administration request")
@@ -293,6 +366,40 @@ def admin_rows(value, limit=128):
     return value
 
 
+def storage_preparation_candidate(row):
+    """Read-only detection, never a proof that a disk contains no valuable data."""
+    try:
+        if (row.get("type")!="disk" or row.get("children") or row.get("ro") is not False
+                or row.get("rm") is not False or row.get("fstype") or row.get("uuid")
+                or any(row.get("mountpoints") or []) or type(row.get("size")) is not int
+                or not 512*1024**2 <= row["size"] <= MAX_BYTES):
+            return None
+        device=admin_text(row["path"],128)
+        if not re.fullmatch(r"/dev/[A-Za-z0-9._-]+",device):
+            return None
+        info=os.stat(device)
+        if not stat.S_ISBLK(info.st_mode):
+            return None
+        if row.get("maj:min")!=f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}":
+            return None
+        aliases=[]
+        for path in Path("/dev/disk/by-id").glob("*"):
+            if (path.is_symlink() and re.fullmatch(r"(?:wwn-|scsi-|nvme-|ata-|virtio-)[A-Za-z0-9._:+-]{1,120}",path.name)
+                    and not re.search(r"-part\d+$",path.name)):
+                try:
+                    other=path.stat()
+                    if stat.S_ISBLK(other.st_mode) and info.st_rdev==other.st_rdev:
+                        aliases.append(path.name)
+                except OSError:
+                    continue
+        if not aliases:
+            return None
+        stable=sorted(aliases,key=lambda name:(not name.startswith("wwn-"),name))[0]
+        return {"device":device,"size_bytes":row["size"],"identity":stable}
+    except (OSError,ValueError,TypeError,KeyError):
+        return None
+
+
 def storage_status_data(reply):
     if reply.get("schema") != 1 or reply.get("ok") is not True:
         raise ValueError("Unsupported storage contract")
@@ -322,7 +429,58 @@ def storage_status_data(reply):
                          "reason":admin_text(item["reason"])}
     if not volume or not volume["can_grow"]:
         operations["grow"]["available"]=False
-    return {"volume":volume,"disks":disks,"candidates":candidates,"candidate_error":admin_text(s.get("candidate_error"),240,True),"operations":operations}
+    preparation=[{"device":admin_text(row["device"],128),
+                  "size_bytes":admin_bytes(row["size_bytes"]),
+                  "identity":admin_text(row["identity"],128)}
+                 for row in admin_rows(s.get("preparation_candidates",[]))]
+    return {"volume":volume,"disks":disks,"candidates":candidates,"preparation_candidates":preparation,"candidate_error":admin_text(s.get("candidate_error"),240,True),"operations":operations}
+
+
+def prepare_disk_fields(row):
+    identity=admin_text(row["identity"],128)
+    device=admin_text(row["device"],128)
+    filesystem=row["filesystem"]
+    if (not PREPARE_ID.fullmatch(identity) or re.search(r"-part\d+$",identity)
+            or not re.fullmatch(r"/dev/[A-Za-z0-9._-]+",device)
+            or filesystem not in ("xfs","ext4")):
+        raise ValueError("Invalid spare disk identity")
+    size=admin_bytes(row["size_bytes"])
+    if size < 512*1024**2:
+        raise ValueError("Invalid spare disk size")
+    return {"identity":identity,"device":device,"size_bytes":size,"filesystem":filesystem}
+
+
+def prepare_disk_status_data(reply):
+    if reply.get("schema")!=1 or reply.get("ok") is not True:
+        raise ValueError("Invalid preparation status")
+    row=reply["status"]
+    available=admin_bool(row["available"])
+    status={"available":available,"reason":admin_text(row["reason"],240)}
+    return status|prepare_disk_fields(row) if available else status
+
+
+def prepare_disk_preview_data(reply):
+    if reply.get("schema")!=1 or reply.get("ok") is not True:
+        raise ValueError("Invalid preparation preview")
+    row=reply["preview"]
+    fields=prepare_disk_fields(row)
+    if (row["action"]!="prepare-disk" or not isinstance(row.get("token"),str)
+            or not HEX64.fullmatch(row["token"]) or row["confirmation"]!="PREPARE "+fields["identity"]
+            or type(row["expires_in"]) is not int or not 1<=row["expires_in"]<=120):
+        raise ValueError("Invalid preparation confirmation")
+    return fields|{"action":"prepare-disk","token":row["token"],"confirmation":row["confirmation"],"expires_in":row["expires_in"]}
+
+
+def prepare_disk_result_data(reply,plan):
+    if reply.get("schema")!=1 or reply.get("ok") is not True:
+        raise ValueError("Invalid preparation result")
+    row=reply["result"]
+    uuid=row["uuid"]
+    if (not isinstance(uuid,str) or not UUID.fullmatch(uuid) or row["filesystem"]!=plan["filesystem"]
+            or row["mount"]!="/mnt/xcache-prepared/"+uuid
+            or row["verified"] is not True or row["cache_enrolled"] is not False):
+        raise ValueError("Separate mount was not verified")
+    return {"verified":True,"cache_enrolled":False,"filesystem":row["filesystem"],"mount":row["mount"]}
 
 
 def storage_preview_data(reply):
@@ -993,7 +1151,7 @@ class Agent:
             self.expire()
             key=digest(nonce.encode())
             item=self.grow_plans.get(key)
-            if not item or item["actor"]!=actor or not hmac.compare_digest(item["plan"]["confirmation"],confirmation):
+            if not item or item["actor"]!=actor or item["plan"].get("action")!="grow" or not hmac.compare_digest(item["plan"]["confirmation"],confirmation):
                 raise Rejected(409,"Expired, used or mismatched storage confirmation")
             if not self.admin_ready("storage") or any(j["state"] not in TERMINAL for j in self.jobs):
                 raise Rejected(409,"Storage helper unavailable or another operation active")
@@ -1006,6 +1164,57 @@ class Agent:
             LOG.info("accepted storage growth id=%s actor=%s",job["id"],actor)
             threading.Thread(target=self.worker,args=(job,item["plan"]),daemon=True).start()
             return dict(job)
+
+    def storage_prepare_status(self):
+        if not self.admin_ready("prepare"):
+            return {"available":False,"reason":"Reviewed disk preparation worker or exact root approval is unavailable."}
+        try:
+            return self.read_admin("prepare",{"op":"status"},prepare_disk_status_data)
+        except Rejected:
+            return {"available":False,"reason":"Reviewed disk preparation helper or approved disk is unavailable."}
+
+    def storage_prepare_preview(self,actor):
+        with self.lock:
+            self.expire()
+            if any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409,"Another host operation is active")
+            self.grow_plans={k:v for k,v in self.grow_plans.items() if v["actor"]!=actor}
+            if len(self.grow_plans)>=16:
+                raise Rejected(429,"Too many pending confirmations")
+            plan=self.read_admin("prepare",{"op":"preview"},prepare_disk_preview_data)
+            nonce=secrets.token_hex(32)
+            self.grow_plans[digest(nonce.encode())]={"actor":actor,"expires":self.now()+plan["expires_in"],"plan":plan}
+            return {k:v for k,v in plan.items() if k!="token"}|{"nonce":nonce}
+
+    def storage_prepare_submit(self,actor,nonce,confirmation):
+        if (not isinstance(nonce,str) or not HEX64.fullmatch(nonce)
+                or not isinstance(confirmation,str) or not confirmation.startswith("PREPARE ")
+                or not PREPARE_ID.fullmatch(confirmation[8:])):
+            raise Rejected(400,"Invalid preparation confirmation")
+        with self.lock:
+            self.expire()
+            key=digest(nonce.encode())
+            item=self.grow_plans.get(key)
+            if not item or item["actor"]!=actor or item["plan"].get("action")!="prepare-disk":
+                raise Rejected(409,"Expired, used or mismatched preparation confirmation")
+            del self.grow_plans[key]
+            if not hmac.compare_digest(item["plan"]["confirmation"],confirmation):
+                raise Rejected(409,"Preparation confirmation did not match")
+            if not self.admin_ready("prepare") or any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409,"Preparation helper unavailable or another operation active")
+            job={"id":secrets.token_hex(16),"actor":actor,"action":"prepare-disk","target":"storage",
+                 "state":"queued","created_at":self.now(),"boot_id":self.boot()}
+            self.jobs.append(job)
+            self.jobs=self.jobs[-30:]
+            self.persist()
+            LOG.info("accepted spare disk preparation id=%s actor=%s",job["id"],actor)
+            threading.Thread(target=self.worker,args=(job,item["plan"]),daemon=True).start()
+            return dict(job)
+
+    def storage_prepare_apply(self,plan):
+        reply=self.admin_runner("prepare",{"op":"apply","token":plan["token"],
+                                          "confirmation":plan["confirmation"]},timeout=520)
+        return prepare_disk_result_data(reply,plan)
 
     def storage_apply(self,plan):
         # The shared helper independently consumes its one-use token and
@@ -1028,6 +1237,8 @@ class Agent:
                 self.password_runner(*password)
             elif job["action"] == "grow":
                 job["result"]=self.storage_apply(plan)
+            elif job["action"] == "prepare-disk":
+                job["result"]=self.storage_prepare_apply(plan)
             elif job["action"] == "updates-refresh":
                 if not update_refresh_ready(self.runner):
                     raise RuntimeError("APT refresh worker unavailable")
@@ -1454,6 +1665,8 @@ class Agent:
                  "password_execute": {"op", "actor", "nonce", "confirmation", "current_password", "new_password"},
                  "storage_status":{"op","actor"}, "storage_preview":{"op","actor"},
                  "storage_execute":{"op","actor","nonce","confirmation"},
+                 "storage_prepare_status":{"op","actor"}, "storage_prepare_preview":{"op","actor"},
+                 "storage_prepare_execute":{"op","actor","nonce","confirmation"},
                  "network_status":{"op","actor"}, "network_preview":{"op","actor","fields"},
                  "updates_status":{"op","actor"}, "updates_preview":{"op","actor"},
                  "updates_challenge":{"op","actor"}, "updates_refresh":{"op","actor","nonce","confirmation"},
@@ -1498,6 +1711,12 @@ class Agent:
             return self.updates_challenge(actor)
         if op == "updates_refresh":
             return self.updates_submit(actor,data["nonce"],data["confirmation"])
+        if op == "storage_prepare_status":
+            return self.storage_prepare_status()
+        if op == "storage_prepare_preview":
+            return self.storage_prepare_preview(actor)
+        if op == "storage_prepare_execute":
+            return self.storage_prepare_submit(actor,data["nonce"],data["confirmation"])
         if op == "storage_status":
             return self.storage_status()
         if op == "storage_preview":
@@ -1578,7 +1797,7 @@ class LegacyAgent(Agent):
         super().__init__(state_dir, runner=self._run_legacy, reader=reader, writer=writer,
                          backup_paths=tuple(sorted(self.profile["approved"])),
                          password_ready=password_helper_ready, password_recovery=password_recovery_pending,
-                         admin_ready=lambda kind: kind == "network" and admin_helper_ready(kind), **kwargs)
+                         admin_ready=lambda kind: kind in ("network","prepare") and admin_helper_ready(kind), **kwargs)
 
     def approved_bytes(self, path):
         data = self.reader(Path(path))
@@ -1768,32 +1987,76 @@ class LegacyAgent(Agent):
             free = stats.f_bavail * block
             if not 0 <= used <= total <= MAX_BYTES or not 0 <= free <= total:
                 raise ValueError("Invalid cache capacity")
-            result = self.legacy_runner(("/usr/bin/lsblk", "-J", "-b", "-o",
-                                         "PATH,SIZE,TYPE,MOUNTPOINTS"), timeout=3)
+            result = self.legacy_runner(("/usr/bin/lsblk", "-J", "--tree", "-b", "-o",
+                                         "PATH,SIZE,TYPE,MOUNTPOINTS,FSTYPE,UUID,RO,RM,MAJ:MIN"), timeout=3)
             if result.returncode or len(result.stdout) > 65536:
                 raise ValueError("Block inventory unavailable")
             nodes = json.loads(result.stdout)["blockdevices"]
             def descendants(row):
                 return [row] + [n for c in row.get("children", []) for n in descendants(c)]
-            disks, matches = [], []
-            for root in nodes[:128]:
+            disks, matches, preparation = [], [], []
+            if not isinstance(nodes,list) or len(nodes)>128:
+                raise ValueError("Block inventory exceeds safety limit")
+            # Verify physical ancestry before offering even a local preparation
+            # candidate. A boot/EFI disk is protected even if root is elsewhere.
+            root_seen=cache_seen=False
+            for root in nodes:
                 if root.get("type") != "disk":
                     continue
                 rows = descendants(root)
                 paths = [r.get("path") for r in rows]
                 mountpoints = [mp for r in rows for mp in (r.get("mountpoints") or [])]
+                root_seen |= "/" in mountpoints
+                cache_seen |= device in paths or "/mnt/lancache" in mountpoints
                 matches.extend(r for r in rows if r.get("path") == device)
-                role = "system" if "/" in mountpoints else "cache" if device in paths or "/mnt/lancache" in mountpoints else "unknown"
+                system = any(p in ("/","/boot","/boot/efi") for p in mountpoints)
+                cache = device in paths or "/mnt/lancache" in mountpoints
+                role = "system" if system else "cache" if cache else "additional"
+                label = "System / boot disk - PROTECTED" if system else "Current cache disk - PROTECTED" if cache else "Additional disk - NOT enrolled"
+                if not system and not cache:
+                    candidate = storage_preparation_candidate(root)
+                    if candidate:
+                        preparation.append(candidate)
+                        label = "Standalone disk detected - local inspection required"
+                    elif len(rows)>1 or any(mountpoints) or root.get("fstype") or root.get("uuid"):
+                        label = "Existing partition, filesystem or mount - do not prepare"
                 disks.append({"device": admin_text(root["path"],128), "size_bytes":admin_bytes(root.get("size"),True),
-                              "role": role, "label": "System disk" if role=="system" else "Cache disk" if role=="cache" else "Unassigned / unknown"})
+                              "role": role, "label": label})
+            if not (root_seen and cache_seen):
+                preparation=[]
             dev_size = admin_bytes(matches[0].get("size"),True) if len(matches)==1 else None
-            reason = "Legacy cache volume is observed read-only. Storage growth requires separately validated adaptive enrollment."
+            reason = "Legacy XFS growth requires separately validated adaptive enrollment."
+            candidate_error = None if root_seen and cache_seen else "System/cache ancestry not verified; independent disk preparation unavailable."
             return {"volume":{"device":device,"filesystem_bytes":total,"device_bytes":dev_size,"used_bytes":used,
                               "available_bytes":free,"can_grow":False,"error":None},
-                    "disks":disks,"candidates":[],"candidate_error":reason,
-                    "operations":{k:{"supported":False,"available":False,"reason":reason} for k in ("grow","add","remove","shrink")}}
+                    "disks":disks,"candidates":[],"preparation_candidates":preparation,"candidate_error":candidate_error,
+                    "operations":{
+                        "grow":{"supported":False,"available":False,"reason":reason},
+                        "add":{"supported":False,"available":False,"reason":"Independent disks do not extend the mounted standalone XFS. Prepare a spare locally; migrate to an approved expandable layout before cache enrollment."},
+                        "remove":{"supported":False,"available":False,"reason":"Evacuate and verify data on replacement storage before detaching a disk. No direct removal."},
+                        "shrink":{"supported":False,"available":False,"reason":"XFS cannot shrink in place. A supervised migration to a smaller filesystem is required."}}}
         except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
             raise Rejected(409, "Legacy storage status unavailable") from None
+
+    def storage_prepare_status(self):
+        if not self.legacy_guard_ready():
+            return {"available":False,"reason":"Reviewed legacy cache guard is not active."}
+        return super().storage_prepare_status()
+
+    def storage_prepare_preview(self,actor):
+        if not self.legacy_guard_ready():
+            raise Rejected(409,"Reviewed legacy guard is not active")
+        return super().storage_prepare_preview(actor)
+
+    def storage_prepare_submit(self,actor,nonce,confirmation):
+        if not self.legacy_guard_ready():
+            raise Rejected(409,"Reviewed legacy guard is not active")
+        return super().storage_prepare_submit(actor,nonce,confirmation)
+
+    def storage_prepare_apply(self,plan):
+        if not self.legacy_guard_ready():
+            raise Rejected(409,"Reviewed legacy guard is not active")
+        return super().storage_prepare_apply(plan)
 
     def dispatch(self, data):
         if isinstance(data, dict) and data.get("op") in {"storage_preview", "storage_execute"}:

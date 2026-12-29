@@ -528,3 +528,96 @@ def test_shutdown_api_secure_and_two_confirmations(ops_env,monkeypatch):
     body["out_of_band"]=True
     status,_=asyncio.run(call(app,"POST",base+"shutdown",ops_env,body))
     assert status==202 and calls[-1]=={"op":"shutdown_execute","actor":"admin",**body}
+
+
+def test_prepare_disk_requires_actor_bound_review_and_exact_root_payload(tmp_path):
+    calls=[]
+    fields={"identity":"wwn-0x1234","device":"/dev/sdc","size_bytes":1073741824,"filesystem":"xfs"}
+    confirmation="PREPARE wwn-0x1234"
+    def helper(kind,payload,timeout=16):
+        assert kind=="prepare"
+        calls.append(payload.copy())
+        if payload=={"op":"status"}:
+            return {"schema":1,"ok":True,"status":{"available":True,"reason":"Approved.",**fields}}
+        if payload=={"op":"preview"}:
+            return {"schema":1,"ok":True,"preview":{"action":"prepare-disk","token":"a"*64,"confirmation":confirmation,
+                                                    "expires_in":120,**fields}}
+        assert payload=={"op":"apply","token":"a"*64,"confirmation":confirmation}
+        return {"schema":1,"ok":True,"result":{"verified":True,"cache_enrolled":False,"filesystem":"xfs",
+                "uuid":"12345678-0000-0000-0000-000000000001","mount":"/mnt/xcache-prepared/12345678-0000-0000-0000-000000000001"}}
+    a=h.Agent(tmp_path,admin_ready=lambda k:k=="prepare",admin_runner=helper,delay=lambda _:None,boot=lambda:"boot-1")
+    assert a.dispatch({"op":"storage_prepare_status","actor":"admin"})["available"]
+    with pytest.raises(h.Rejected):
+        a.dispatch({"op":"storage_prepare_preview","actor":"admin","device":"/dev/sda"})
+    p=a.dispatch({"op":"storage_prepare_preview","actor":"admin"})
+    assert "token" not in p and p["confirmation"]==confirmation
+    request={"op":"storage_prepare_execute","actor":"other","nonce":p["nonce"],"confirmation":confirmation}
+    with pytest.raises(h.Rejected): a.dispatch(request)
+    with pytest.raises(h.Rejected): a.dispatch(request|{"actor":"admin","confirmation":"PREPARE wwn-wrong"})
+    with pytest.raises(h.Rejected): a.dispatch(request|{"actor":"admin"})
+    p=a.storage_prepare_preview("admin")
+    result=a.storage_prepare_submit("admin",p["nonce"],confirmation)
+    assert wait_job(a,"succeeded")["id"]==result["id"]
+    assert a.jobs[-1]["result"]["cache_enrolled"] is False
+    assert [r["op"] for r in calls]==["status","preview","preview","apply"]
+    with pytest.raises(h.Rejected): a.storage_prepare_submit("admin",p["nonce"],confirmation)
+
+
+def test_prepare_disk_routes_are_mutation_authorized_and_no_arbitrary_disk(ops_env,monkeypatch):
+    app=FastAPI()
+    app.include_router(appliance.router)
+    calls=[]
+    monkeypatch.setattr(appliance,"relay",lambda data:calls.append(data) or {"available":False})
+    path="/api/appliance/storage/prepare/"
+    invalid={**ops_env,"X-XCache-Relay":"b"*64}
+    status,_=asyncio.run(call(app,"GET",path+"status",invalid))
+    assert status==403 and not calls
+    status,_=asyncio.run(call(app,"POST",path+"preview",invalid,{}))
+    assert status==403 and not calls
+    status,_=asyncio.run(call(app,"POST",path+"preview",ops_env,{"device":"/dev/sda"}))
+    assert status==422 and not calls
+    status,_=asyncio.run(call(app,"POST",path+"preview",ops_env,{}))
+    assert status==200 and calls==[{"op":"storage_prepare_preview","actor":"admin"}]
+    body={"nonce":"a"*64,"confirmation":"PREPARE wwn-0x1234"}
+    status,_=asyncio.run(call(app,"POST",path+"execute",invalid,body))
+    assert status==403 and len(calls)==1
+    status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,body|{"device":"/dev/sda"}))
+    assert status==422 and len(calls)==1
+    status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,body))
+    assert status==202 and calls[-1]=={"op":"storage_prepare_execute","actor":"admin",**body}
+
+
+def test_prepare_worker_uses_fixed_systemd_unit_and_does_not_retry(tmp_path,monkeypatch):
+    from pathlib import Path
+    assert h.digest((Path(__file__).parents[1]/"appliance/xcache-disk-prepare.service").read_bytes())==h.PREPARE_UNIT_SHA
+    monkeypatch.setattr(h,"PREPARE_SPOOL",tmp_path)
+    monkeypatch.setattr(h,"prepare_worker_ready",lambda:True)
+    real_lstat=Path.lstat
+    def lstat(path):
+        actual=real_lstat(path)
+        if path==tmp_path:
+            return SimpleNamespace(st_uid=0,st_mode=actual.st_mode)
+        return actual
+    monkeypatch.setattr(Path,"lstat",lstat)
+    calls=[]; fail=[False]
+    def command(argv,timeout=90):
+        calls.append(argv)
+        if argv==("/usr/bin/systemctl","show",h.PREPARE_WORKER,"-p","ActiveState","--value"):
+            return SimpleNamespace(returncode=0,stdout="inactive\n")
+        assert argv==("/usr/bin/systemctl","start","--wait",h.PREPARE_WORKER)
+        request=tmp_path/"disk-preparation-request.json"
+        if fail[0]:
+            return SimpleNamespace(returncode=1,stdout="")
+        data=json.loads(request.read_text())
+        assert data["payload"]=={"op":"status"}
+        request.unlink()
+        h.atomic_file(tmp_path/"disk-preparation-response.json",json.dumps({"request_id":data["request_id"],"reply":{"schema":1,"ok":True}}).encode())
+        return SimpleNamespace(returncode=0,stdout="")
+    monkeypatch.setattr(h,"command",command)
+    assert h.prepare_worker_request({"op":"status"})=={"schema":1,"ok":True}
+    assert not list(tmp_path.iterdir())
+    fail[0]=True
+    with pytest.raises(h.Rejected): h.prepare_worker_request({"op":"status"})
+    assert (tmp_path/"disk-preparation-request.json").exists()
+    with pytest.raises(h.Rejected): h.prepare_worker_request({"op":"status"})
+    assert sum(argv[2]=="--wait" for argv in calls if len(argv)>2)==2
