@@ -45,6 +45,7 @@ ADMIN_HELPERS = {
     "storage": ("/usr/local/sbin/xcache-storage", b"XCache storage JSON protocol: 1"),
     "network": ("/usr/local/sbin/xcache-network", b"XCache managed network:"),
 }
+NETWORK_ROLLBACK_MARKER = "/etc/netplan/.xcache-network-rollback.json"
 ADMIN_OUTPUT_LIMIT = 65536
 MAX_BYTES = (1 << 53) - 1
 GROW_CONFIRMATION = re.compile(r"GROW [a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z")
@@ -216,6 +217,28 @@ def admin_helper_ready(kind):
         return False
 
 
+def admin_helper_argv(kind,payload):
+    # The long-running host agent remains read-only for /etc and has no
+    # INET/CAP_NET_ADMIN access. Only the two exact web-trial transitions
+    # need the root helper to write/verify the private Netplan transaction.
+    # PID 1 starts a short, separately constrained one-shot helper. No
+    # request fields become command-line arguments, paths or unit properties.
+    args=(ADMIN_HELPERS[kind][0],"--stdin")
+    if kind=="network" and payload.get("op") in ("web_begin","web_confirm"):
+        return ("/usr/bin/systemd-run","--quiet","--wait","--pipe","--collect",
+                "--service-type=oneshot","--working-directory=/",
+                "--property=TimeoutStartSec=45s","--property=UMask=0077",
+                "--property=NoNewPrivileges=yes","--property=ProtectSystem=strict",
+                "--property=ReadWritePaths=/etc/netplan",
+                "--property=ProtectHome=yes","--property=PrivateTmp=yes",
+                "--property=ProtectKernelTunables=yes","--property=ProtectKernelModules=yes",
+                "--property=ProtectControlGroups=yes","--property=LockPersonality=yes",
+                "--property=RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6",
+                "--property=CapabilityBoundingSet=CAP_NET_RAW CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_CHOWN",
+                "--",*args)
+    return args
+
+
 def admin_helper(kind, payload, timeout=16):
     # Fixed executable and argument, bounded stdin/stdout, no arbitrary paths
     # or unfiltered diagnostics from a privileged subprocess.
@@ -226,8 +249,8 @@ def admin_helper(kind, payload, timeout=16):
         raise Rejected(400, "Invalid administration request")
     data = bytearray()
     deadline = time.monotonic() + timeout
-    path = ADMIN_HELPERS[kind][0]
-    with subprocess.Popen((path, "--stdin"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    argv = admin_helper_argv(kind,payload)
+    with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, cwd="/", start_new_session=True,
                           env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root",
                                "LANG": "C", "DOCKER_HOST": "unix:///var/run/docker.sock"}) as proc:
@@ -382,13 +405,48 @@ def network_status_data(reply):
             "desired":network_details(d["desired"]) if d.get("desired") is not None else None,
             "supported_apply":admin_bool(d["supported_apply"]),
             "apply_reason":admin_text(d["apply_reason"],600),
-            "ipv6_preserved":admin_bool(d["ipv6_preserved"]),"web_apply":False}
+            "ipv6_preserved":admin_bool(d["ipv6_preserved"]),"web_apply":admin_bool(d.get("web_apply",False)),
+            "web_origin":network_origin(d["web_origin"]) if d.get("web_origin") is not None else None,
+            "fingerprint":d["fingerprint"] if isinstance(d.get("fingerprint"),str) and HEX64.fullmatch(d["fingerprint"]) else None}
+
+
+def network_origin(value):
+    if not isinstance(value,str):
+        raise ValueError("Invalid management origin")
+    m=re.fullmatch(r"https://([0-9.]+)(?::([0-9]{1,5}))?",value)
+    if not m or str(ipaddress.IPv4Address(m[1]))!=m[1]:
+        raise ValueError("Invalid management origin")
+    if m[2] is not None and (not 1<=int(m[2])<=65535 or int(m[2])==443 or str(int(m[2]))!=m[2]):
+        raise ValueError("Invalid management port")
+    return value
+
+
+def network_trial_data(reply):
+    if reply.get("ok") is not True:
+        raise ValueError("Invalid network trial")
+    d=reply["data"]
+    if d.get("state") in ("none","confirmed") and set(d)=={"state"}:
+        return {"state":d["state"]}
+    if d.get("state") not in ("queued","awaiting_confirmation") or not {"state","origin","expires_in"}<=set(d)<={"state","origin","expires_in","token"}:
+        raise ValueError("Invalid network trial")
+    if type(d["expires_in"]) is not int or not 0<=d["expires_in"]<=180:
+        raise ValueError("Invalid trial expiry")
+    result={"state":d["state"],"origin":network_origin(d["origin"]),"expires_in":d["expires_in"]}
+    if "token" in d:
+        if d["state"]!="awaiting_confirmation" or not isinstance(d["token"],str) or not HEX64.fullmatch(d["token"]):
+            raise ValueError("Invalid network confirmation")
+        result["token"]=d["token"]
+    return result
 
 
 def network_preview_request(fields):
     mode=fields.get("mode")
-    if mode=="dhcp" and set(fields)=={"mode"}:
-        return {"op":"preview","mode":"dhcp"}
+    if mode=="dhcp" and set(fields) in ({"mode"},{"mode","dns"}):
+        dns=fields.get("dns",[])
+        if not isinstance(dns,list) or len(dns)>4 or any(not isinstance(v,str) or len(v)>64 for v in dns):
+            raise Rejected(400,"Invalid DNS addresses")
+        try: return {"op":"preview","mode":"dhcp",**({"dns":[str(ipaddress.ip_address(v)) for v in dns]} if dns else {})}
+        except ValueError: raise Rejected(400,"Invalid DNS addresses") from None
     if mode!="static" or set(fields)!={"mode","address","gateway","dns"}:
         raise Rejected(400,"Invalid network preview")
     if not isinstance(fields["address"],str) or not isinstance(fields["gateway"],str):
@@ -826,6 +884,7 @@ class Agent:
         self.password_runner, self.password_ready, self.password_recovery = password_runner, password_ready, password_recovery
         self.restore_plans = {}
         self.grow_plans = {}
+        self.network_plans = {}
         self.admin_runner,self.admin_ready=admin_runner,admin_ready
         self.rollbacks = self.state / "restore-rollbacks"
         self.rollbacks.mkdir(mode=0o700, exist_ok=True)
@@ -874,6 +933,7 @@ class Agent:
         self.pending = {k: v for k, v in self.pending.items() if v[0] > now}
         self.restore_plans = {k: v for k, v in self.restore_plans.items() if v["expires"] > now}
         self.grow_plans = {k: v for k, v in self.grow_plans.items() if v["expires"] > now}
+        self.network_plans = {k: v for k, v in self.network_plans.items() if v["expires"] > now}
         for job in self.jobs:
             if job["state"] in ("reboot_requested","shutdown_requested") and now - job["created_at"] > 180:
                 job.update(state="failed", finished_at=now)
@@ -968,9 +1028,51 @@ class Agent:
     def network_status(self):
         return self.read_admin("network",{"op":"status"},network_status_data)
 
-    def network_preview(self,fields):
-        # Deliberately no remote network apply operation at all.
-        return self.read_admin("network",network_preview_request(fields),network_status_data)
+    def network_preview(self,fields,actor=None):
+        request=network_preview_request(fields)
+        with self.lock:
+            self.expire()
+            result=self.read_admin("network",request,network_status_data)
+            self.network_plans={k:v for k,v in self.network_plans.items() if v["actor"]!=actor}
+            if result["web_apply"] and result["fingerprint"] and result["web_origin"] and actor is not None:
+                if len(self.network_plans)>=16 or any(j["state"] not in TERMINAL for j in self.jobs):
+                    raise Rejected(409,"Network trial unavailable or another operation active")
+                nonce=secrets.token_hex(32)
+                self.network_plans[digest(nonce.encode())]={"actor":actor,"expires":self.now()+90,
+                    "fields":{k:v for k,v in request.items() if k!="op"},"fingerprint":result["fingerprint"]}
+                result["nonce"]=nonce
+            result.pop("fingerprint",None)
+            return result
+
+    def network_execute(self,actor,nonce,confirmation):
+        if not isinstance(nonce,str) or not HEX64.fullmatch(nonce) or confirmation!="APPLY":
+            raise Rejected(400,"Invalid network trial confirmation")
+        with self.lock:
+            self.expire()
+            key=digest(nonce.encode())
+            plan=self.network_plans.get(key)
+            if (not plan or plan["actor"]!=actor or any(j["state"] not in TERMINAL for j in self.jobs)
+                    or os.path.lexists(NETWORK_ROLLBACK_MARKER)):
+                raise Rejected(409,"Expired or mismatched trial, or another operation active")
+            del self.network_plans[key]
+            self.network_plans.clear()
+            result=self.read_admin("network",{"op":"web_begin","actor":actor,"fields":plan["fields"],
+                "fingerprint":plan["fingerprint"],"confirmation":confirmation},network_trial_data)
+            LOG.info("Network trial scheduled by actor=%s",actor)
+            return result
+
+    def network_trial(self,actor,origin):
+        if not isinstance(origin,str) or len(origin)>300:
+            raise Rejected(400,"Invalid management origin")
+        return self.read_admin("network",{"op":"web_status","actor":actor,"origin":origin},network_trial_data)
+
+    def network_confirm(self,actor,origin,token,confirmation):
+        if not isinstance(origin,str) or len(origin)>300 or not isinstance(token,str) or not HEX64.fullmatch(token) or confirmation!="KEEP":
+            raise Rejected(400,"Invalid network trial confirmation")
+        result=self.read_admin("network",{"op":"web_confirm","actor":actor,"origin":origin,
+             "token":token,"confirmation":confirmation},network_trial_data)
+        LOG.info("Network trial retained by actor=%s",actor)
+        return result
 
     def storage_preview(self,actor):
         with self.lock:
@@ -1438,7 +1540,19 @@ class Agent:
             threading.Thread(target=self.worker,args=(job,),daemon=True).start()
             return dict(job)
 
-    def dispatch(self, data):
+    def dispatch(self,data):
+        # Serialize mutations against network trial enrollment to avoid racing
+        # service restart, password, restore, update or power actions with it.
+        safe={"status","download","storage_status","network_status","network_trial","network_confirm",
+              "updates_status","information","shutdown_status"}
+        if isinstance(data,dict) and isinstance(data.get("op"),str) and data["op"] in safe:
+            return self._dispatch(data)
+        with self.lock:
+            if os.path.lexists(NETWORK_ROLLBACK_MARKER):
+                raise Rejected(409,"Network trial or recovery is pending")
+            return self._dispatch(data)
+
+    def _dispatch(self, data):
         if not isinstance(data, dict):
             raise Rejected(400, "Invalid request")
         actor = data.get("actor")
@@ -1455,6 +1569,8 @@ class Agent:
                  "storage_status":{"op","actor"}, "storage_preview":{"op","actor"},
                  "storage_execute":{"op","actor","nonce","confirmation"},
                  "network_status":{"op","actor"}, "network_preview":{"op","actor","fields"},
+                 "network_execute":{"op","actor","nonce","confirmation"}, "network_trial":{"op","actor","origin"},
+                 "network_confirm":{"op","actor","origin","token","confirmation"},
                  "updates_status":{"op","actor"}, "updates_preview":{"op","actor"},
                  "updates_challenge":{"op","actor"}, "updates_refresh":{"op","actor","nonce","confirmation"},
                  "information":{"op","actor"}, "shutdown_status":{"op","actor"},
@@ -1509,7 +1625,13 @@ class Agent:
         if op == "network_preview":
             if not isinstance(data["fields"],dict):
                 raise Rejected(400,"Invalid network preview")
-            return self.network_preview(data["fields"])
+            return self.network_preview(data["fields"],actor)
+        if op == "network_execute":
+            return self.network_execute(actor,data["nonce"],data["confirmation"])
+        if op == "network_trial":
+            return self.network_trial(actor,data["origin"])
+        if op == "network_confirm":
+            return self.network_confirm(actor,data["origin"],data["token"],data["confirmation"])
         action, target = data["action"], data["target"]
         if not isinstance(action, str) or not isinstance(target, str):
             raise Rejected(400, "Invalid action or target")
@@ -1692,7 +1814,7 @@ class LegacyAgent(Agent):
                          "reboot_supported": self.legacy_guard_ready(boot=True),
                          "restart_targets": [t for t in LEGACY_RESTART_TARGETS if t != "lancache" or guard],
                          "password_supported": self.password_ready(), "storage_supported": guard, "network_supported": True,
-                         "legacy_note": "Reviewed legacy backup/Compose restore only. Storage is read-only; network preview never changes network settings."}
+                         "legacy_note": "Reviewed legacy backup/Compose restore only. Storage is read-only; network trials require direct HTTPS and independent recovery enrollment."}
 
     def runtime_network_status(self):
         # Unsupported Netplan layouts must not become guessed DHCP/static
@@ -1747,10 +1869,10 @@ class LegacyAgent(Agent):
         except Rejected:
             return self.runtime_network_status()
 
-    def network_preview(self, fields):
+    def network_preview(self, fields, actor=None):
         if self.network_status().get("preview_supported") is False:
             raise Rejected(409, "Advanced legacy network configuration is runtime-only")
-        return super().network_preview(fields)
+        return super().network_preview(fields,actor)
 
     def storage_status(self):
         if self.mounted_uuid() != self.profile["mount_uuid"]:

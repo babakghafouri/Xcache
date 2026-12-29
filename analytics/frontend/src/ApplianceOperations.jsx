@@ -194,7 +194,7 @@ export function ApplianceOperations(){
     </div>
     {active&&<p role="status" className="au-note">A host operation is in progress. Wait for its result before starting another.</p>}
     <div className="ops-disclosures">
-     <MaintenanceSection {...disclosure('network','Network Settings','Interface, IPv4, gateway and DNS · validated preview','⇄',{tone:snapshot.network_supported?'active':'neutral',label:snapshot.network_supported?'Preview only':'Unavailable'})}>
+     <MaintenanceSection {...disclosure('network','Network Settings','Interface, IPv4, gateway and DNS · validated timed trials','⇄',{tone:snapshot.network_supported?'active':'neutral',label:snapshot.network_supported?'Status & edit':'Unavailable'})}>
       <NetworkPanel {...adminProps} supported={snapshot.network_supported===true}/>
      </MaintenanceSection>
      <MaintenanceSection {...disclosure('storage','Disks & Storage','Cache capacity, protected disks and enrolled-volume growth','▤',{tone:snapshot.storage_supported?'running':'neutral',label:snapshot.storage_supported?(snapshot.profile==='legacy'?'Read only':'Managed'):'Unavailable'})}>

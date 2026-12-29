@@ -65,6 +65,18 @@ class NetworkPreview(BaseModel):
     dns: list[str] | None = Field(default=None,max_length=4)
 
 
+class NetworkExecution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: Literal["APPLY"]
+
+
+class NetworkConfirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: Literal["KEEP"]
+
+
 def authorize(request, *, mutate=False, sensitive=False):
     relay = os.environ.get("XCACHE_OPS_RELAY", "")
     operator = os.environ.get("XCACHE_OPS_OPERATOR", "")
@@ -115,7 +127,7 @@ def relay(data):
                 404: "Selected file does not match a retained local backup",
                 409: "Restore unavailable: mount/Compose incompatible, changed preview, expired confirmation or operation busy",
             }
-            if data.get("op") in ("storage_status","storage_preview","storage_execute","network_status","network_preview"):
+            if data.get("op") in ("storage_status","storage_preview","storage_execute","network_status","network_preview","network_execute","network_trial","network_confirm"):
                 raise HTTPException(status, {400:"Invalid administration request",
                     409:"Administration status, validation or confirmation unavailable; refresh before retrying",
                     429:"Too many pending confirmations"}.get(status,errors[status]))
@@ -282,10 +294,34 @@ def network_status(request: Request):
 
 @router.post("/network/preview")
 def network_preview(request: Request, body: NetworkPreview):
-    # No network execution route: remote reconfiguration cannot be guaranteed
-    # to preserve the dashboard's bind, TLS identity and management origins.
-    return relay({"op":"network_preview","actor":actor(request,mutate=True),
+    username=actor(request,mutate=True)
+    result=relay({"op":"network_preview","actor":username,
                   "fields":body.model_dump(exclude_none=True)})
+    # A direct target must have been enrolled in BOTH the root helper and
+    # the existing exact management origin policy, not inferred from headers.
+    origins=management_origins(os.environ.get("XCACHE_OPS_ORIGIN",""),os.environ.get("XCACHE_OPS_ORIGINS",""))
+    if result.get("web_apply") and result.get("web_origin") not in {entry.value for entry in origins if entry.secure}:
+        result={**result,"web_apply":False,"web_origin":None,
+                "apply_reason":"Direct HTTPS management origin is not enrolled; no network changes available."}
+        result.pop("nonce",None)
+    return result
+
+
+@router.post("/network/execute",status_code=202)
+def network_execute(request: Request, body: NetworkExecution):
+    return relay({"op":"network_execute","actor":actor(request,mutate=True),**body.model_dump()})
+
+
+@router.post("/network/trial")
+def network_trial(request: Request, body: EmptyAdminRequest):
+    username,policy=authorize(request,mutate=True)
+    return relay({"op":"network_trial","actor":username,"origin":policy.value})
+
+
+@router.post("/network/confirm")
+def network_confirm(request: Request, body: NetworkConfirmation):
+    username,policy=authorize(request,mutate=True)
+    return relay({"op":"network_confirm","actor":username,"origin":policy.value,**body.model_dump()})
 
 
 @router.get("/backups/{job_id}")
