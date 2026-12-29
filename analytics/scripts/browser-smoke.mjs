@@ -329,7 +329,7 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
    refreshJob={...refreshJob,state:nextRefreshState,finished_at:1700000001};
    nextRefreshState=null;
   }
-  return route.fulfill({json:{observed_at:1700000000,os:{PRETTY_NAME:'Ubuntu 24.04 LTS'},packages:{state:'cached',count:1,index_timestamp:1699999999,items:[{package:'curl',installed:'1',candidate:'2',architecture:'amd64'}]},kernel:{running:'6.8.0-10-generic',installed_images:[{package:'linux-image-6.8.0-10-generic',version:'6.8.0-10.10',running:true}],candidate_state:'cached',candidate_count:1,candidates:[{package:'linux-image-generic',installed:'6.8.0.10.10',candidate:'6.8.0.11.11'}],reboot_required:true,kernel_reboot_requested:true,apply_supported:false},containers:[{name:'lancache-analytics-backend-1',configured:'xcache:current',state:'local-different',running:{id:'sha256:'+'1'.repeat(64),digests:['xcache@sha256:'+'3'.repeat(64)],revision:'abc1234'},local_candidate:{id:'sha256:'+'2'.repeat(64),digests:[],revision:null}},{name:'lancache-analytics-frontend-1',configured:'xcache:private',state:'local-same',running:{id:'sha256:'+'4'.repeat(64),digests:[],revision:'abc1234'},local_candidate:{id:'sha256:'+'4'.repeat(64),digests:[],revision:'abc1234'}}],apply_supported:false,refresh_supported:true,refresh_job:observedJob,last_refresh:observedJob?.finished_at,frontend_update_supported:observedFrontendReady,frontend_update_job:observedFrontendJob}});
+  return route.fulfill({json:{observed_at:1700000000,os:{PRETTY_NAME:'Ubuntu 24.04 LTS'},packages:{state:'cached',count:1,index_timestamp:1699999999,items:[{package:'curl',installed:'1',candidate:'2',architecture:'amd64'}]},kernel:{running:'6.8.0-10-generic',installed_images:[{package:'linux-image-6.8.0-10-generic',version:'6.8.0-10.10',running:true}],candidate_state:'cached',candidate_count:1,candidates:[{package:'linux-image-generic',installed:'6.8.0.10.10',candidate:'6.8.0.11.11'}],reboot_required:true,kernel_reboot_requested:true,apply_supported:false},containers:[{name:'lancache',configured:'xcache:cache-fixture',state:'local-same',running:{id:'sha256:'+'5'.repeat(64),digests:[],revision:'abc1234'},local_candidate:{id:'sha256:'+'5'.repeat(64),digests:[],revision:'abc1234'}},{name:'lancache-analytics-backend-1',configured:'xcache:current',state:'local-different',running:{id:'sha256:'+'1'.repeat(64),digests:['xcache@sha256:'+'3'.repeat(64)],revision:'abc1234'},local_candidate:{id:'sha256:'+'2'.repeat(64),digests:[],revision:null}},{name:'lancache-analytics-frontend-1',configured:'xcache:private',state:'local-same',running:{id:'sha256:'+'4'.repeat(64),digests:[],revision:'abc1234'},local_candidate:{id:'sha256:'+'4'.repeat(64),digests:[],revision:'abc1234'}}],apply_supported:false,refresh_supported:true,refresh_job:observedJob,last_refresh:observedJob?.finished_at,frontend_update_supported:observedFrontendReady,frontend_update_job:observedFrontendJob}});
  });
  await page.getByRole('button',{name:'Check now',exact:true}).click();
  await page.getByRole('heading',{name:'System update',exact:true}).waitFor();
@@ -439,6 +439,48 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await frontProgress.getByText('Frontend restored to previous release',{exact:true}).waitFor();
  assert.equal(await frontProgress.getByRole('progressbar').count(),0);
  assert.equal(await frontProgress.getByText('100%',{exact:true}).count(),0);
+ // Independent signed service update: check catalog, typed confirmation and observed worker stages.
+ let signedJob=null,signedPolls=0,signedReady=false;
+ const serviceStatus=()=>({services:{cache:{supported:signedReady&&!signedJob,version:signedReady?'fixture-2':null,reason:'fixture',job:signedJob},
+   collector:{supported:false,version:null,reason:'unavailable',job:null}},busy:!!signedJob&&signedJob.state==='running',recovery_required:false});
+ await page.route(/\/api\/appliance\/updates\/service\/status$/,route=>{
+  if(signedJob?.state==='running'&&++signedPolls>=3)signedJob={...signedJob,state:'succeeded',phase:'completed'};
+  return route.fulfill({json:serviceStatus()});
+ });
+ await page.route(/\/api\/appliance\/updates\/service\/check$/,route=>{
+  assert.deepEqual(route.request().postDataJSON(),{kind:'cache'});signedReady=true;
+  return route.fulfill({json:{catalog_state:'reviewed',...serviceStatus()}});
+ });
+ await page.route(/\/api\/appliance\/updates\/service\/challenge$/,route=>{
+  assert.deepEqual(route.request().postDataJSON(),{kind:'cache'});
+  return route.fulfill({json:{nonce:'d'.repeat(64),expires_in:60}});
+ });
+ await page.route(/\/api\/appliance\/updates\/service\/execute$/,route=>{
+  assert.deepEqual(route.request().postDataJSON(),{kind:'cache',nonce:'d'.repeat(64),confirmation:'UPDATE',out_of_band:true});
+  signedJob={id:'cachemock',state:'running',phase:'pulling'};
+  return route.fulfill({status:202,json:{id:'cachemock',state:'queued'}});
+ });
+ await page.getByRole('button',{name:'Review update XCache',exact:true}).click();
+ const cacheReview=page.getByRole('group',{name:'XCache signed update'});
+ await cacheReview.getByRole('button',{name:'Check signed release'}).click();
+ await cacheReview.getByText('Signed release fixture-2',{exact:true}).waitFor();
+ await cacheReview.getByRole('button',{name:'Install update',exact:true}).click();
+ const cacheConfirm=cacheReview.getByRole('group',{name:'Confirm signed service update'});
+ assert.equal(await cacheConfirm.getByRole('button',{name:'Confirm update'}).isEnabled(),false);
+ await cacheConfirm.getByRole('textbox').fill('UPDATE');
+ assert.equal(await cacheConfirm.getByRole('button',{name:'Confirm update'}).isEnabled(),false);
+ await cacheConfirm.getByRole('checkbox').check();
+ await cacheConfirm.getByRole('button',{name:'Confirm update'}).click();
+ const cacheProgress=page.getByRole('status',{name:'XCache service update progress'});
+ await cacheProgress.getByRole('progressbar').waitFor();
+ assert.equal(await cacheProgress.getByRole('progressbar').getAttribute('value'),null);
+ await cacheProgress.getByText('XCache update complete',{exact:true}).waitFor({timeout:20000});
+ assert.equal(await cacheProgress.getByRole('progressbar').getAttribute('value'),'100');
+ await cacheReview.getByRole('button',{name:'Close',exact:true}).click();
+ await page.unroute(/\/api\/appliance\/updates\/service\/status$/);
+ await page.unroute(/\/api\/appliance\/updates\/service\/check$/);
+ await page.unroute(/\/api\/appliance\/updates\/service\/challenge$/);
+ await page.unroute(/\/api\/appliance\/updates\/service\/execute$/);
  await page.unroute(/\/api\/appliance\/updates\/frontend\/challenge$/);
  await page.unroute(/\/api\/appliance\/updates\/frontend\/execute$/);
  await page.unroute(/\/api\/appliance\/updates\/status(?:\?|$)/);

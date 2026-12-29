@@ -965,6 +965,93 @@ def frontend_worker_status(runner):
         return {"supported":False,"plan_sha":None,"job":None}
 
 
+SERVICE_UPDATE_HELPER = "/usr/local/lib/xcache-ops/service-update.py"
+SERVICE_UPDATE_SHA = "8f33d72d8d6da34ef5d14bf353d36947c047cbe706b5a063809f5f4f99418c20"
+SERVICE_KINDS = {"cache","collector"}
+SERVICE_PHASES = FRONTEND_UPDATE_PHASES
+SERVICE_TERMINAL = {"completed","rolled_back","failed_before_change","recovery_required"}
+
+
+def service_recovery_pending(state):
+    """Cheap durable gate for every other mutation; no Docker or catalog reads."""
+    try:
+        activation=state/"service-update-activation.json"
+        if os.path.lexists(activation):
+            pending=json.loads(local_private_read(activation,4096))
+            kind=pending.get("kind")
+            if kind not in SERVICE_KINDS or not IDENT.fullmatch(pending.get("job","")):return True
+            marker=state/("service-update-"+kind+".json")
+            record=json.loads(local_private_read(marker,32768))
+            if (record.get("job")!=pending["job"] or record.get("plan_sha")!=pending.get("plan")
+                    or record.get("phase") not in SERVICE_TERMINAL-{"recovery_required"}):return True
+            # A matching terminal record is written only after verified final
+            # recovery or successful update. Reconcile an agent interruption.
+            activation.unlink()
+            fd=os.open(state,os.O_DIRECTORY)
+            try:os.fsync(fd)
+            finally:os.close(fd)
+        for k in SERVICE_KINDS:
+            marker=state/("service-update-"+k+".json")
+            if os.path.lexists(marker):
+                r=json.loads(local_private_read(marker,32768))
+                if r.get("kind")!=k or r.get("phase") not in SERVICE_TERMINAL-{"recovery_required"}:return True
+        return False
+    except Exception:return True
+
+
+def service_worker_status(runner,state=Path("/var/lib/xcache-ops")):
+    activation=os.path.lexists(state/"service-update-activation.json")
+    rows={k:{"supported":False,"plan_sha":None,"version":None,"job":None,
+             "reason":"Once-reviewed enrollment and signed compatible release required"} for k in SERVICE_KINDS}
+    busy=activation;recovery=False
+    for kind in SERVICE_KINDS:
+        marker=state/("service-update-"+kind+".json")
+        if not os.path.lexists(marker):continue
+        try:
+            r=json.loads(local_private_read(marker,32768))
+            if r.get("kind")!=kind or not IDENT.fullmatch(r.get("job","")) or r.get("phase") not in SERVICE_PHASES:
+                raise ValueError()
+            rows[kind]["job"]={"id":r["job"],"phase":r["phase"]}
+            busy|=r["phase"] not in SERVICE_TERMINAL
+            recovery|=r["phase"]=="recovery_required"
+        except Exception:recovery=True
+    unavailable={"services":rows,"busy":busy,"recovery_required":recovery or activation}
+    try:
+        if digest(safe_read(Path(SERVICE_UPDATE_HELPER)))!=SERVICE_UPDATE_SHA:raise ValueError()
+        result=runner(("/usr/bin/python3","-I",SERVICE_UPDATE_HELPER,"--status"),timeout=10)
+        if result.returncode or len(result.stdout)>8192:raise ValueError()
+        data=json.loads(result.stdout)
+        if not isinstance(data,dict) or set(data)!={"services","busy","recovery_required"} or set(data["services"])!=SERVICE_KINDS:
+            raise ValueError()
+        for kind,row in data["services"].items():
+            if not isinstance(row,dict) or set(row)!={"supported","plan_sha","version","job","reason"}:raise ValueError()
+            supported=row["supported"] is True and isinstance(row["plan_sha"],str) and HEX64.fullmatch(row["plan_sha"]) and isinstance(row["version"],str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,47}",row["version"])
+            job=row["job"]
+            if not isinstance(job,dict) or set(job)!={"id","phase"} or not isinstance(job["id"],str) or not IDENT.fullmatch(job["id"]) or job["phase"] not in SERVICE_PHASES:job=rows[kind]["job"]
+            rows[kind]={"supported":bool(supported),"plan_sha":row["plan_sha"] if supported else None,
+                        "version":row["version"] if supported else None,"job":job,
+                        "reason":"Signed compatible release available; service continuity will be revalidated" if supported else "Once-reviewed enrollment and signed compatible release required"}
+        return {"services":rows,"busy":busy or data["busy"] is True,
+                "recovery_required":recovery or data["recovery_required"] is True}
+    except Exception:return unavailable
+
+
+def service_worker_command(kind,plan,job):
+    if kind not in SERVICE_KINDS or not isinstance(plan,str) or not HEX64.fullmatch(plan) or not isinstance(job,str) or not IDENT.fullmatch(job):
+        raise ValueError("Invalid reviewed service identity")
+    # PID 1 starts only the exact root-owned worker outside the web agent's
+    # read-only sandbox. No browser strings become paths or systemd properties.
+    return ("/usr/bin/systemd-run","--quiet","--wait","--collect","--unit=xcache-service-update",
+            "--service-type=oneshot","--working-directory=/","--property=TimeoutStartSec=1200s",
+            "--property=UMask=0077","--property=NoNewPrivileges=yes","--property=ProtectSystem=strict",
+            "--property=ReadWritePaths=/opt/lancache /opt/xcache-analytics/analytics /var/lib/xcache-ops",
+            "--property=ProtectHome=yes","--property=PrivateTmp=yes","--property=ProtectKernelTunables=yes",
+            "--property=ProtectKernelModules=yes","--property=ProtectControlGroups=yes","--property=LockPersonality=yes",
+            "--property=RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6",
+            "--property=CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_CHOWN","--",
+            "/usr/bin/python3","-I",SERVICE_UPDATE_HELPER,"--apply",kind,plan,job)
+
+
 OS_UPGRADE_HELPER = "/usr/local/lib/xcache-ops/os-upgrade.py"
 OS_UPGRADE_UNIT = "xcache-os-upgrade.service"
 OS_UPGRADE_UNIT_FILE = "/etc/systemd/system/" + OS_UPGRADE_UNIT
@@ -1223,6 +1310,7 @@ def host_information(runner, now=time.time):
 
 class Agent:
     frontend_update_supported = False
+    service_update_supported = False
     restore_paths = RESTORE_PATHS
     compose_restore_path = COMPOSE
 
@@ -1573,6 +1661,26 @@ class Agent:
                     with self.update_lock:
                         self.update_snapshot=None
 
+            elif job["action"] == "updates-service":
+                kind=job["target"];activation=self.state/"service-update-activation.json"
+                try:
+                    pending=json.loads(local_private_read(activation,4096))
+                    status=service_worker_status(self.runner,self.state)
+                    if (not self.service_update_supported or not self.power_profile_ready() or kind not in SERVICE_KINDS
+                            or pending!={"job":job["id"],"kind":kind,"plan":plan}
+                            or status["services"][kind]["plan_sha"]!=plan):
+                        raise RuntimeError("Signed reviewed service update unavailable")
+                    result=self.runner(service_worker_command(kind,plan,job["id"]),timeout=1210)
+                    observed=service_worker_status(self.runner,self.state)["services"][kind]["job"]
+                    if observed and observed["id"]==job["id"] and observed["phase"] in SERVICE_TERMINAL-{"recovery_required"}:
+                        activation.unlink(missing_ok=True)
+                        fd=os.open(self.state,os.O_DIRECTORY)
+                        try:os.fsync(fd)
+                        finally:os.close(fd)
+                    if result.returncode or not observed or observed["id"]!=job["id"] or observed["phase"]!="completed":
+                        raise RuntimeError("Service update not completed")
+                finally:
+                    with self.update_lock:self.update_snapshot=None
             elif job["action"] == "updates-os":
                 approved=os_worker_status(self.runner)
                 if (not self.power_profile_ready() or not approved["supported"] or approved["plan_sha"]!=plan
@@ -1935,6 +2043,73 @@ class Agent:
             threading.Thread(target=self.worker,args=(job,approved["plan_sha"]),daemon=True).start()
             return dict(job)
 
+    def service_update_status(self,actor):
+        with self.lock:
+            service_recovery_pending(self.state)
+        observed=service_worker_status(self.runner,self.state)
+        rows={}
+        with self.lock:
+            busy=any(j["state"] not in TERMINAL for j in self.jobs)
+            for k,row in observed["services"].items():
+                latest=next((dict(j) for j in reversed(self.jobs) if j["action"]=="updates-service" and j["target"]==k and j["actor"]==actor),None)
+                if latest and row["job"] and row["job"]["id"]==latest["id"]:
+                    latest["phase"]=row["job"]["phase"]
+                rows[k]={"supported":bool(self.service_update_supported and row["supported"]),
+                         "version":row["version"],"reason":row["reason"],"job":latest}
+        return {"services":rows,"busy":busy or observed["busy"],"recovery_required":observed["recovery_required"]}
+
+    def service_catalog(self,actor,kind,manifest,signature):
+        if kind not in SERVICE_KINDS or not isinstance(manifest,str) or not isinstance(signature,str) or len(manifest)>5500 or len(signature)>128:
+            raise Rejected(400,"Invalid signed service catalog")
+        try:
+            raw=base64.b64decode(manifest,validate=True)
+            signed=base64.b64decode(signature,validate=True)
+            if not 1<=len(raw)<=4096 or len(signed)!=64:raise ValueError()
+        except (ValueError,TypeError):
+            raise Rejected(400,"Invalid signed service catalog") from None
+        with self.lock:
+            self.expire()
+            observed=service_worker_status(self.runner,self.state)
+            if not self.service_update_supported or observed["busy"] or observed["recovery_required"] or any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409,"Legacy service update unavailable or recovery pending")
+            # Untrusted bytes remain data only; the fixed worker independently
+            # verifies root-trusted Ed25519 signature, transition and digest.
+            atomic_file(self.state/"service-update-catalog.json",json.dumps({"manifest":manifest,"signature":signature},separators=(",",":")).encode())
+            return self.service_update_status(actor)
+
+    def service_update_challenge(self,actor,kind):
+        if kind not in SERVICE_KINDS:raise Rejected(400,"Unsupported service")
+        with self.lock:
+            self.expire()
+            observed=service_worker_status(self.runner,self.state)
+            row=observed["services"][kind]
+            if (not self.service_update_supported or not self.power_profile_ready() or not row["supported"] or observed["busy"] or observed["recovery_required"] or any(j["state"] not in TERMINAL for j in self.jobs)):
+                raise Rejected(409,"Signed reviewed service release unavailable")
+            if len(self.pending)>=128:raise Rejected(429,"Too many pending confirmations")
+            nonce=secrets.token_hex(32)
+            self.pending[digest(nonce.encode())]=(self.now()+60,actor,"updates-service",kind,row["plan_sha"])
+            return {"nonce":nonce,"expires_in":60}
+
+    def service_update_submit(self,actor,kind,nonce,confirmation,out_of_band):
+        if kind not in SERVICE_KINDS or not isinstance(nonce,str) or not HEX64.fullmatch(nonce) or confirmation!="UPDATE" or out_of_band is not True:
+            raise Rejected(400,"Type UPDATE and confirm independent recovery access")
+        with self.lock:
+            self.expire()
+            key=digest(nonce.encode())
+            observed=service_worker_status(self.runner,self.state);row=observed["services"][kind]
+            if (not self.service_update_supported or not self.power_profile_ready() or not row["supported"] or observed["busy"] or observed["recovery_required"]
+                    or any(j["state"] not in TERMINAL for j in self.jobs) or
+                    self.pending.get(key,(0,))[1:]!=(actor,"updates-service",kind,row["plan_sha"])):
+                raise Rejected(409,"Confirmation expired, used or signed plan changed")
+            del self.pending[key]
+            job={"id":secrets.token_hex(16),"actor":actor,"action":"updates-service","target":kind,
+                 "state":"queued","created_at":self.now(),"boot_id":self.boot()}
+            atomic_file(self.state/"service-update-activation.json",json.dumps({"job":job["id"],"kind":kind,"plan":row["plan_sha"]},separators=(",",":")).encode())
+            self.jobs.append(job);self.jobs=self.jobs[-30:];self.persist()
+            LOG.info("accepted signed service update id=%s actor=%s target=%s",job["id"],actor,kind)
+            threading.Thread(target=self.worker,args=(job,row["plan_sha"]),daemon=True).start()
+            return dict(job)
+
     def power_profile_ready(self):
         # Adaptive profile: verify active reviewed bridge guard, exact Compose,
         # current XFS identity and enabled managed startup units.
@@ -2176,7 +2351,7 @@ class Agent:
         # Serialize mutations against network trial enrollment to avoid racing
         # service restart, password, restore, update or power actions with it.
         safe={"status","download","storage_status","network_status","network_trial","network_confirm",
-              "updates_status","information","shutdown_status","os_upgrade_status","timezone_status","storage_prepare_status"}
+              "updates_status","information","shutdown_status","os_upgrade_status","timezone_status","storage_prepare_status","service_update_status"}
         if isinstance(data,dict) and isinstance(data.get("op"),str) and data["op"] in safe:
             return self._dispatch(data)
         with self.lock:
@@ -2211,6 +2386,8 @@ class Agent:
                  "timezone_status":{"op","actor"}, "timezone_challenge":{"op","actor","timezone"},
                  "timezone_execute":{"op","actor","timezone","nonce","confirmation"},
                  "frontend_update_challenge":{"op","actor"},
+                 "service_update_status":{"op","actor"}, "service_catalog":{"op","actor","kind","manifest","signature"},
+                 "service_update_challenge":{"op","actor","kind"}, "service_update_execute":{"op","actor","kind","nonce","confirmation","out_of_band"},
                  "frontend_update_execute":{"op","actor","nonce","confirmation","out_of_band"},
 
                  "os_upgrade_status":{"op","actor"}, "os_upgrade_challenge":{"op","actor"},
@@ -2222,10 +2399,20 @@ class Agent:
         # Durable separate worker may outlive this agent. Never permit another
         # mutating host operation during its transaction or unresolved recovery.
         if op not in {"status","download","storage_status","network_status","information","updates_status",
-                      "shutdown_status","os_upgrade_status","timezone_status","network_trial","storage_prepare_status"}:
+                      "shutdown_status","os_upgrade_status","timezone_status","network_trial","storage_prepare_status","service_update_status"}:
             os_state=os_worker_status(self.runner)
             if os_state["busy"] or os_state["recovery_required"]:
                 raise Rejected(409,"System update active or local recovery required")
+            if service_recovery_pending(self.state):
+                raise Rejected(409,"Service update active or independent recovery required")
+        if op == "service_update_status":
+            return self.service_update_status(actor)
+        if op == "service_catalog":
+            return self.service_catalog(actor,data["kind"],data["manifest"],data["signature"])
+        if op == "service_update_challenge":
+            return self.service_update_challenge(actor,data["kind"])
+        if op == "service_update_execute":
+            return self.service_update_submit(actor,data["kind"],data["nonce"],data["confirmation"],data["out_of_band"])
         if op == "os_upgrade_status":
             return self.os_upgrade_status(actor)
         if op == "os_upgrade_challenge":
@@ -2364,6 +2551,7 @@ class LegacyAgent(Agent):
     actor-bound confirmations are still enforced by the parent agent/API.
     """
     frontend_update_supported = True
+    service_update_supported = True
     restore_paths = (LEGACY_COMPOSE,)
     compose_restore_path = LEGACY_COMPOSE
 

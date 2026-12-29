@@ -1,0 +1,50 @@
+name: XCache stage tested service catalog
+on:
+  workflow_dispatch:
+    inputs:
+      stable_version:
+        description: Existing latest stable product release (vMAJOR.MINOR.PATCH)
+        type: string
+        required: true
+      cache_run:
+        description: Successful actual-pair cache rehearsal run ID (optional)
+        type: string
+        required: false
+      cache_artifact:
+        description: Immutable cache evidence artifact ID
+        type: string
+        required: false
+      collector_run:
+        description: Successful actual-pair Collector rehearsal run ID (optional)
+        type: string
+        required: false
+      collector_artifact:
+        description: Immutable Collector evidence artifact ID
+        type: string
+        required: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  stage:
+    if: github.ref == 'refs/heads/main' && github.repository == 'babakghafouri/Xcache'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Verify actual pair evidence and stage unsigned catalog
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.stable_version }}
+          CACHE_RUN: ${{ inputs.cache_run }}
+          CACHE_ARTIFACT: ${{ inputs.cache_artifact }}
+          COLLECTOR_RUN: ${{ inputs.collector_run }}
+          COLLECTOR_ARTIFACT: ${{ inputs.collector_artifact }}
+        run: |
+          python3 -B analytics/appliance/service_catalog_release.py stage --release "$RELEASE" --cache-run "$CACHE_RUN" --cache-artifact "$CACHE_ARTIFACT" --collector-run "$COLLECTOR_RUN" --collector-artifact "$COLLECTOR_ARTIFACT" --out "$RUNNER_TEMP/service-catalog-stage"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: xcache-service-catalog-stage-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/service-catalog-stage/*
+          if-no-files-found: error
+          retention-days: 30
