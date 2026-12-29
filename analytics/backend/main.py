@@ -644,7 +644,7 @@ async def live(ws:WebSocket):
 def telemetry_payload(interface='', device='', include_history=True, scope='host'):
     """Return one initial history frame or a compact one-second telemetry delta."""
     snapshots = {
-        'network': network.appliance_snapshot() if scope=='appliance' else network.snapshot(interface),
+        'network': network.appliance_snapshot() if scope in ('appliance','primary-network') else network.snapshot(interface),
         'resources': resources.snapshot(),
         'storage': storage_io.appliance_snapshot() if scope=='appliance' else storage_io.snapshot(device),
     }
@@ -668,7 +668,7 @@ async def telemetry(ws: WebSocket):
     interface = ws.query_params.get('interface', '')[:128]
     device = ws.query_params.get('device', '')[:128]
     scope = ws.query_params.get('scope', 'host')
-    if scope not in ('host','appliance'):
+    if scope not in ('host','appliance','primary-network'):
         await ws.close(code=1008)
         return
     await ws.accept()

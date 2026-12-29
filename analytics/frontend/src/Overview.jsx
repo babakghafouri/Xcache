@@ -116,16 +116,13 @@ const resourceSeries=[{key:'cpu_pct',label:'CPU',color:'--accent-tx',fillOpacity
 const storageThroughputSeries=[{key:'read_bps',label:'Read',color:'--accent-rx',fillOpacity:.09},{key:'write_bps',label:'Write',color:'--accent-tx',fillOpacity:.09}];
 const storageIopsSeries=[{key:'read_iops',label:'Read',color:'--accent-rx',fillOpacity:.09},{key:'write_iops',label:'Write',color:'--accent-tx',fillOpacity:.09}];
 const NetworkChart=React.memo(function NetworkChart(){
- const state=useNetworkTelemetry(),data=state.data,points=data?.points||[],last=points.at(-1),selected=state.interface||'';
+ const state=useNetworkTelemetry(),data=state.data,points=data?.scope==='appliance'&&data.available===true&&!state.error?(data.points||[]):[],last=points.at(-1);
  return <DashCard title="Network interface · RX / TX" kind="dash-network" extra={<div className="dash-legend">
-  <select aria-label="Network interface" value={selected} onChange={e=>state.setInterface(e.target.value)}>
-   <option value="">Automatic{data?.interface?' · '+data.interface:''}</option>
-   {(data?.interfaces||[]).map(name=><option key={name} value={name}>{name}</option>)}
-  </select><span className="dash-note" title={state.connectionError||undefined}>{state.connection==='connected'?'Live · 1s':state.connection==='polling'?'REST fallback · 2s':state.connection==='paused'?'Paused':'Reconnecting'}</span>
+  <span className="dash-note" title={state.connectionError||undefined}>{state.connection==='connected'?'Live · 1s':state.connection==='polling'?'REST fallback · 2s':state.connection==='paused'?'Paused':'Reconnecting'}</span>
   <span className="au-rx">↓ RX {bps(last?.rx_bps)}</span><span className="au-tx">↑ TX {bps(last?.tx_bps)}</span>
  </div>}>
  {state.error?<p role="status" className="dash-note">{state.error}</p>:points.length<2?<p role="status" className="dash-note">Waiting for host network samples…</p>:<RealtimeChart points={points} series={networkSeries} format={bps} windowSeconds={60} ariaLabel="Network receive and transmit rates" active={state.connection==='connected'||state.connection==='polling'}/>}
- <p className="dash-note">Host Linux interface counters · 1s samples · last 120 samples · independent of the selected HTTP analytics range.</p>
+ <p className="dash-note">Measured host uplink counters · 1s samples · last 120 samples · independent of the selected HTTP analytics range.</p>
  </DashCard>;
 });
 const byteRate=v=>v==null?'—':scaled(v,['B/s','KB/s','MB/s','GB/s','TB/s']);

@@ -7,9 +7,9 @@ function snapshotState(value){return {data:value||null,error:value?.error||'',lo
 function errorMessage(reason){
  return reason?.message||'Telemetry request failed';
 }
-export function TelemetryProvider({children,enabled=true,refresh=0,scope='host'}){
+export function TelemetryProvider({children,enabled=true,refresh=0,scope='primary-network'}){
  const [network,setNetwork]=useState(empty),[resources,setResources]=useState(empty),[storage,setStorage]=useState(empty);
- const [networkInterface,setNetworkInterface]=useState(''),[storageDevice,setStorageDevice]=useState(''),[connection,setConnection]=useState('connecting'),[connectionError,setConnectionError]=useState('');
+ const [storageDevice,setStorageDevice]=useState(''),[connection,setConnection]=useState('connecting'),[connectionError,setConnectionError]=useState('');
  useEffect(()=>{
   if(!enabled){setConnection('paused');return}
   let socket,retryTimer,handshakeTimer,pollTimer,closed=false,delay=1000,inFlight=false,activeController=null,fallbackActive=true;
@@ -24,7 +24,7 @@ export function TelemetryProvider({children,enabled=true,refresh=0,scope='host'}
    const controller=new AbortController();activeController=controller;
    try{
     const results=await Promise.allSettled([
-     get('network',scope==='appliance'?{scope}:{interface:networkInterface},controller.signal),
+     get('network',{scope:'appliance'},controller.signal),
      get('resources',{},controller.signal),
      get('storage-io',scope==='appliance'?{scope}:{device:storageDevice},controller.signal),
     ]);
@@ -57,7 +57,7 @@ export function TelemetryProvider({children,enabled=true,refresh=0,scope='host'}
   };
   const connect=()=>{
    if(closed)return;
-   try{socket=new WebSocket(telemetryURL(scope==='appliance'?{scope}:{interface:networkInterface,device:storageDevice}));}
+   try{socket=new WebSocket(telemetryURL(scope==='appliance'?{scope}:{scope:'primary-network',device:storageDevice}));}
    catch(error){
     setConnection('reconnecting');setConnectionError('WebSocket could not start: '+errorMessage(error));
     startPolling();retryTimer=setTimeout(connect,delay);delay=Math.min(delay*2,15000);return;
@@ -97,8 +97,8 @@ export function TelemetryProvider({children,enabled=true,refresh=0,scope='host'}
   startPolling();
   connect();
   return ()=>{closed=true;clearTimeout(retryTimer);clearTimeout(handshakeTimer);stopPolling();socket?.close();};
- },[enabled,networkInterface,storageDevice,refresh,scope]);
- const networkValue=useMemo(()=>({...network,interface:networkInterface,setInterface:setNetworkInterface,connection,connectionError}),[network,networkInterface,connection,connectionError]);
+ },[enabled,storageDevice,refresh,scope]);
+ const networkValue=useMemo(()=>({...network,connection,connectionError}),[network,connection,connectionError]);
  const resourcesValue=useMemo(()=>({...resources,connection,connectionError}),[resources,connection,connectionError]);
  const storageValue=useMemo(()=>({...storage,device:storageDevice,setDevice:setStorageDevice,connection,connectionError}),[storage,storageDevice,connection,connectionError]);
  return <NetworkContext.Provider value={networkValue}><ResourcesContext.Provider value={resourcesValue}><StorageContext.Provider value={storageValue}>{children}</StorageContext.Provider></ResourcesContext.Provider></NetworkContext.Provider>;

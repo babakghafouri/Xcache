@@ -20,9 +20,9 @@ try {
  const go=async name=>{await page.getByTitle('Open navigation').click();await page.getByRole('navigation',{name:'Pages'}).getByRole('button',{name,exact:true}).click()};
  const shot=async name=>{if(dir){await mkdir(dir,{recursive:true});await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:dir+'/'+name+'.png',fullPage:true})}};
  const fits=async()=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
- let liveTrafficRequests=0,telemetryConnections=0,applianceTelemetryConnections=0;const timeseriesPeriods=[];
+ let liveTrafficRequests=0,telemetryConnections=0,applianceTelemetryConnections=0,primaryTelemetryConnections=0;const primaryTelemetryDevices=[];const timeseriesPeriods=[];
  page.on('request',r=>{try{const u=new URL(r.url());if(u.pathname==='/api/timeseries'){liveTrafficRequests++;timeseriesPeriods.push(u.searchParams.get('period'));}}catch{}});
- page.on('websocket',ws=>{if(ws.url().includes('/api/telemetry')){telemetryConnections++;const u=new URL(ws.url());if(u.searchParams.get('scope')==='appliance'){assert.equal(u.searchParams.has('interface'),false);assert.equal(u.searchParams.has('device'),false);applianceTelemetryConnections++}}});
+ page.on('websocket',ws=>{if(ws.url().includes('/api/telemetry')){telemetryConnections++;const u=new URL(ws.url());if(u.searchParams.get('scope')==='appliance'){assert.equal(u.searchParams.has('interface'),false);assert.equal(u.searchParams.has('device'),false);applianceTelemetryConnections++}else if(u.searchParams.get('scope')==='primary-network'){assert.equal(u.searchParams.has('interface'),false);primaryTelemetryConnections++;primaryTelemetryDevices.push(u.searchParams.get('device'))}}});
  await page.route(/\/api\/storage-capacity(?:\?|$)/,route=>route.fulfill({json:{
   available:true,scope:'clickhouse_data_filesystem',total_bytes:1000000000,free_bytes:750000000,
   used_bytes:250000000,used_pct:25,
@@ -72,21 +72,19 @@ try {
  await page.getByRole('group',{name:'Throughput'}).locator('canvas').waitFor();
  await page.getByRole('group',{name:'Operations per second'}).locator('canvas').waitFor();
  await page.locator('.dash-resources .resource-chart canvas').waitFor();
- await page.waitForFunction(()=>document.querySelector('.dash-network select')?.options.length>1);
- const ifaceSelector=page.getByRole('combobox',{name:'Network interface'});
- const ifaceValue=await ifaceSelector.locator('option').nth(1).getAttribute('value');
- await ifaceSelector.selectOption(ifaceValue);
- for(let i=0;i<30&&telemetryConnections<2;i++)await page.waitForTimeout(100);
- assert.ok(telemetryConnections>=2,'network interface selection should reconnect the shared telemetry socket');
+ const networkCard=page.locator('.dash-network');
+ assert.equal(await networkCard.getByRole('combobox').count(),0);
+ assert.equal(await networkCard.getByText('Automatic',{exact:false}).count(),0);
+ for(let i=0;i<30&&primaryTelemetryConnections<1;i++)await page.waitForTimeout(100);
+ assert.ok(primaryTelemetryConnections>=1,'overview must use verified primary-network telemetry');
  await page.waitForFunction(()=>document.querySelector('.dash-storage select')?.options.length>1);
  const diskValue=await diskSelector.locator('option').nth(1).getAttribute('value');
  await diskSelector.selectOption(diskValue);
- for(let i=0;i<30&&telemetryConnections<3;i++)await page.waitForTimeout(100);
- assert.ok(telemetryConnections>=3,'storage device selection should reconnect the shared telemetry socket');
+ for(let i=0;i<30&&!primaryTelemetryDevices.includes(diskValue);i++)await page.waitForTimeout(100);
+ assert.ok(primaryTelemetryDevices.includes(diskValue),'storage selection must reconnect without changing the primary network scope');
  await page.getByRole('meter',{name:'ClickHouse filesystem used'}).waitFor();
  assert.equal(await page.getByRole('meter',{name:'ClickHouse filesystem used'}).getAttribute('aria-valuenow'),'25');
- await page.getByRole('combobox',{name:'Network interface'}).waitFor();
- await page.waitForFunction(()=>document.querySelector('.dash-network select')?.options.length>0);
+ assert.equal(await networkCard.getByRole('combobox').count(),0);
  for(let i=0;i<30&&(liveTrafficRequests<2||telemetryConnections<1);i++)await page.waitForTimeout(500);
  assert.ok(liveTrafficRequests>=2&&telemetryConnections>=1,'cache traffic polling and shared live telemetry must connect automatically');
  await page.locator('[data-card="apps"] .dash-app-row').filter({hasText:'Steam'}).waitFor();
@@ -180,7 +178,8 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await brand.focus();await brand.press('Enter');
  const grouped=page.getByRole('navigation',{name:'Pages'});
  await grouped.waitFor();
- assert.equal(await grouped.getByRole('button').count(),15);
+ assert.equal(await grouped.getByRole('button').count(),14);
+ assert.equal(await grouped.getByRole('button',{name:'Bandwidth Reports',exact:true}).count(),0);
  assert.equal(await grouped.getByRole('button',{name:'Information',exact:true}).count(),1);
  assert.equal(await grouped.getByRole('button',{name:'Gaming CDN',exact:true}).count(),0);
  for(const label of ['Monitoring','Analytics','Management'])await grouped.getByRole('group',{name:label,exact:true}).waitFor();
@@ -731,35 +730,23 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  const idleRafDelta=await page.evaluate(start=>window.__xcacheRafCount-start,idleRafStart);
  assert.ok(idleRafDelta<10,'live chart animation must stop after leaving the dashboard; observed '+idleRafDelta+' RAF registrations in 500ms');
  await page.locator('.au-tile').waitFor();
- await go('Bandwidth Reports');
- await page.getByRole('heading',{name:'Bandwidth Reports · 30-day',exact:true}).waitFor();
- assert.equal(await page.getByRole('group',{name:'Dashboard time range'}).count(),0);
- assert.equal(await page.locator('.md-auto').count(),0);
- await page.getByRole('heading',{name:'Network cache performance',exact:true}).waitFor();
- assert.equal(await page.getByText(/LANCache/i).count(),0);
- await page.getByText('Served from cache',{exact:true}).waitFor();
- await page.getByText('Service performance',{exact:true}).waitFor();
- await page.getByText('Top subscriber networks',{exact:true}).waitFor();
- await page.evaluate(()=>{window.__xcachePrintCalled=false;window.print=()=>{window.__xcachePrintCalled=true}});
- await page.getByRole('button',{name:'Print / Save PDF',exact:true}).click();
- assert.equal(await page.evaluate(()=>window.__xcachePrintCalled),true,'report export should open the browser print dialog');
- await page.emulateMedia({media:'print'});
- assert.equal(await page.locator('.md-topbar').evaluate(el=>getComputedStyle(el).display),'none','print layout must hide dashboard navigation');
- assert.equal(await page.locator('.report-print-button').evaluate(el=>getComputedStyle(el).display),'none','print layout must hide print controls');
- await page.emulateMedia({media:'screen'});
+ // The retired report route must fall back to the real overview, not an empty page.
+ await page.goto(base+'/#30-day-report');
+ await page.getByRole('heading',{name:'Traffic overview',exact:true}).waitFor();
+ assert.equal(await page.locator('.xcc-report').count(),0);
 
  // Simulate an outer reverse proxy that blocks the telemetry WebSocket while REST remains available.
  const fallbackPage=await ctx.newPage(),fallbackErrors=[];
- let fallbackRequests=0;
+ let fallbackRequests=0,primaryFallbackRequests=0;
  fallbackPage.on('pageerror',e=>fallbackErrors.push(e.message));
- fallbackPage.on('request',r=>{const url=r.url();if(url.includes('/api/network')||url.includes('/api/resources')||url.includes('/api/storage-io'))fallbackRequests++});
+ fallbackPage.on('request',r=>{const url=new URL(r.url());if(['/api/network','/api/resources','/api/storage-io'].includes(url.pathname))fallbackRequests++;if(url.pathname==='/api/network'){assert.equal(url.searchParams.get('scope'),'appliance');assert.equal(url.searchParams.has('interface'),false);primaryFallbackRequests++}});
  await fallbackPage.routeWebSocket('**/api/telemetry*',ws=>ws.close({code:1011,reason:'simulated proxy WebSocket failure'}));
  await fallbackPage.goto(base);
  await fallbackPage.locator('.dash-network canvas').waitFor();
  await fallbackPage.locator('.dash-storage canvas').first().waitFor();
  await fallbackPage.locator('.dash-resources .resource-chart canvas').waitFor();
  await fallbackPage.locator('.dash-network .dash-legend').getByText('REST fallback · 2s').waitFor({timeout:15000});
- assert.ok(fallbackRequests>=3,'network, resource and storage REST fallback requests should run');
+ assert.ok(fallbackRequests>=3&&primaryFallbackRequests>=1,'primary network, resource and storage REST fallback requests should run');
  assert.deepEqual(fallbackErrors,[]);
  await fallbackPage.close();
 
@@ -800,5 +787,5 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
    assert.equal(await setupExit,0);
   } finally {await setupContext.close()}
  } finally {if(setupProcess.exitCode===null)setupProcess.kill()}
- console.log('PASS: Chromium dashboard, Apps Usage, 30-day PDF-ready report, clients, geography, live WebSocket, REST telemetry fallback, search, categories, sessions, theme, mobile and navigation.');
+ console.log('PASS: Chromium dashboard, Apps Usage, primary network, clients, geography, live WebSocket, REST telemetry fallback, search, categories, sessions, theme, mobile and navigation.');
 }finally{await browser.close()}

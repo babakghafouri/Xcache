@@ -11,7 +11,6 @@ import '@fontsource/orbitron/700.css';
 import './style.css';
 import './mikrodash.css';
 import './dashboard.css';
-import './reports.css';
 import './control-center.css';
 import {Topbar} from './Shell';
 import {pageFromHash,pageHash,pageMeta,hasTimeRange,needsServiceSummary} from './navigation.js';
@@ -32,7 +31,6 @@ const Assistant=lazy(()=>import('./Assistant').then(m=>({default:m.Assistant})))
 const ApplianceOperations=lazy(()=>import('./ApplianceOperations').then(m=>({default:m.ApplianceOperations})));
 const UpdateCenter=lazy(()=>import('./UpdateCenter').then(m=>({default:m.UpdateCenter})));
 const Information=lazy(()=>import('./Information').then(m=>({default:m.Information})));
-const Reports=lazy(()=>import('./Reports').then(m=>({default:m.Reports})));
 const ControlCenter=lazy(()=>import('./ControlCenter').then(m=>({default:m.ControlCenter})));
 const periods=[['15m','15 minutes'],['1h','Last hour'],['24h','24 hours'],['7d','7 days'],['30d','30 days'],['custom','Custom']];
 const localInput=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
@@ -55,7 +53,7 @@ function App(){
  return <div className="md-shell" dir="ltr"><Topbar tab={tab} onNavigate={navigate} theme={theme} toggleTheme={()=>setTheme(x=>x==='light'?'dark':'light')} onRefresh={()=>setRefresh(x=>x+1)} auto={auto} setAuto={setAuto} error={s.error} sourceReady={s.data!=null&&!s.loading} sourceObserved={needsServiceSummary(tab)}/>
  <main className="md-main md-workspace">{hasTimeRange(tab)&&<section className="md-card md-range"><div className="md-card-header"><div className="md-heading"><h1 className="card-title">{pageMeta(tab)[1]}</h1><div className="md-tabs" role="group" aria-label="Dashboard time range">{periods.map(([v,label])=><button key={v} className={period===v?'selected':''} aria-pressed={period===v} onClick={()=>changePeriod(v)}>{label}</button>)}</div></div><span className="md-range-note">HTTP analytics · UTC storage</span></div>{period==='custom'&&<form className="filters md-card-body" onSubmit={apply}><Input label="From (local)" type="datetime-local" value={start} onChange={setStart}/><Input label="To (local)" type="datetime-local" value={end} onChange={setEnd}/><button type="submit">Apply range</button>{rangeError&&<span className="error">{rangeError}</span>}</form>}</section>}
  <Suspense fallback={<p className="md-card md-page-loading" role="status">Loading page…</p>}>
- {tab==='overview'&&<TelemetryProvider enabled={auto} refresh={refresh}><Dashboard kpi={k} services={s} geo={g} users={u} params={params} live={live} auto={auto} poll={poll} refresh={refresh} onNavigate={navigate}/></TelemetryProvider>}
+ {tab==='overview'&&<TelemetryProvider enabled={auto} refresh={refresh} scope="primary-network"><Dashboard kpi={k} services={s} geo={g} users={u} params={params} live={live} auto={auto} poll={poll} refresh={refresh} onNavigate={navigate}/></TelemetryProvider>}
  {tab==='insights'&&<TelemetryProvider enabled={auto} refresh={refresh} scope="appliance"><LiveInsights key={JSON.stringify(params)} params={params} refresh={refresh} poll={poll} auto={auto} onNavigate={navigate}/></TelemetryProvider>}
  {tab==='apps'&&<AppsUsage period={period} params={params} refresh={refresh} poll={poll} state={s} kpi={k} onNavigate={navigate}/>}
  {tab==='asn'&&<AsnUsage period={period} state={g} auto={auto} poll={poll} onNavigate={navigate}/>}
@@ -69,7 +67,6 @@ function App(){
  {tab==='operations'&&<ApplianceOperations/>}
  {tab==='updates'&&<UpdateCenter/>}
  {tab==='information'&&<Information/>}
- {tab==='reports'&&<Reports refresh={refresh}/>}
  {tab==='assistant'&&<Assistant/>}
  </Suspense>
  <footer className="md-foot">HTTP response bytes and completion-time rates; not physical link utilization or HTTPS passthrough. <span lang="fa" dir="rtl">آمار بر اساس پاسخ‌های ثبت‌شده در لاگ کش است.</span> <a className="geo-attribution" href="https://db-ip.com/db/lite.php" target="_blank" rel="noopener noreferrer">IP geolocation by DB-IP Lite</a></footer></main></div>
