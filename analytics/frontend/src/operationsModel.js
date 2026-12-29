@@ -67,7 +67,7 @@ export function summarizeOperations(components){
 export function jobStatus(state){
  const states={
   queued:['transition','Queued','◷'],running:['transition','In progress','◷'],
-  reboot_requested:['transition','Reboot requested','◷'],succeeded:['running','Succeeded','✓'],
+  reboot_requested:['transition','Reboot requested','◷'],shutdown_requested:['transition','Shutdown requested','◷'],succeeded:['running','Succeeded','✓'],
   failed:['danger','Failed','!'],interrupted:['neutral','Interrupted','?'],
  };
  const [tone,label,icon]=typeof state==='string'&&Object.hasOwn(states,state)?states[state]:stateSpec.unknown;

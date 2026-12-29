@@ -1,4 +1,6 @@
 import {World} from './World';
+import {IranGeography} from './IranGeography';
+import {provinceFor} from './iranGeography';
 import React,{createContext,useContext,useState} from 'react';
 import { num, size, pct, date, brandAlertText } from './format';
 import { Panel, Feedback, Table, useData } from './ui';
@@ -14,7 +16,29 @@ function IpIntelligenceLookup(){
  const observed=data?.observed_cache_traffic,local=data?.local,rdap=data?.rdap?.data;
  return <section className="md-card geo-ip-lookup"><header className="md-card-header"><h2 className="card-title">IP intelligence lookup</h2><span className="dash-note">Authenticated · cache observations</span></header><form className="md-card-body" onSubmit={submit}><label htmlFor="geo-ip-input">IPv4 / IPv6 address</label><div className="geo-ip-form"><input id="geo-ip-input" value={ip} onChange={e=>setIp(e.target.value)} placeholder="203.0.113.10" autoComplete="off"/><button type="submit" disabled={loading||!ip.trim()}>{loading?'Looking up…':'Lookup IP'}</button></div>{error&&<p role="alert" className="error">{error}</p>}{data&&<div className="geo-ip-result"><div><small>IP / Network type</small><strong>{data.classification.ip} · {data.classification.network_type}</strong></div><div><small>Local database · country / region / city</small><strong>{[local?.country,local?.region,local?.city].filter(Boolean).join(' / ')||'Unknown'}</strong></div><div><small>Observed country / city</small><strong>{observed?[observed.country,observed.city].filter(Boolean).join(' / '):'No cache-log observations'}</strong></div><div><small>ASN / Organization</small><strong>{local?.asn?'AS'+local.asn+' · '+local.isp:observed?.asn?'AS'+observed.asn+' · '+(observed.isp||'Unknown'):'Unknown'}</strong></div><div><small>Observed requests / bytes</small><strong>{observed?num(observed.requests)+' / '+size(observed.total_bytes):'—'}</strong></div><div><small>RDAP</small><strong>{data.rdap.status==='ok'?(rdap?.name||rdap?.handle||'Network record'):data.rdap.status}</strong></div>{rdap&&<div><small>Registered network</small><strong>{[rdap.handle,rdap.cidr,rdap.start_address,rdap.end_address,rdap.registration_country,rdap.rir,rdap.registration_date,rdap.last_changed].filter(Boolean).join(' · ')}</strong>{rdap.source_url&&<a href={rdap.source_url} target="_blank" rel="noreferrer">Authoritative RDAP record</a>}</div>}</div>}<p className="dash-note">Approximate location from local databases. Observations cover the last 24 hours. RDAP is disabled unless an administrator enables it. Private and CGNAT addresses are never sent externally.</p></form></section>;
 }
-function Geography({ state }) { const [selected,select]=useState("");const all=state.data||[], rows=all.filter(r=>!selected||r.country===selected), total=rows.reduce((n,r)=>n+r.total_bytes,0), unknown=rows.filter(r=>!r.country||r.country==='Unknown').reduce((n,r)=>n+r.total_bytes,0);return <Panel title="Geography / ASN" sub="Country totals from cache logs · Select a country to filter city and ASN details"><World rows={all} selected={selected} onSelect={select}/><IpIntelligenceLookup/><Feedback state={state}><div className="tool-cards geo-metrics"><Metric label="Bytes · listed groups" value={b(total)}>Selected location/ASN groups</Metric><Metric label="Countries · listed groups" value={n(new Set(rows.filter(r=>/^[A-Z]{2}$/.test(r.country)).map(r=>r.country)).size)}>Mapped only</Metric><Metric label="ASN · listed groups" value={n(new Set(rows.filter(r=>r.asn).map(r=>r.asn)).size)}>Known AS numbers</Metric><Metric label="Unknown share" value={pc(total?100*unknown/total:0)}>Of listed bytes</Metric></div><CountryRows state={{...state,data:rows}}/><p className="dash-note">Top 100 city / ASN groups by traffic</p><Table headers={['کشور', 'استان', 'شهر', 'AS organization / ASN', 'آی‌پی یکتا', 'حجم', 'HIT']} rows={rows.slice(0,100).map(r => [r.network_type && r.network_type!=="public"?r.network_type.toUpperCase():r.country, r.region, r.city, `${r.isp} / AS${r.asn || '—'}`, num(r.unique_ips), size(r.total_bytes), pct(r.byte_hit_ratio)])}/></Feedback></Panel>; }
+function Geography({ state }) {
+ const [country,selectCountry]=useState(''),[province,selectProvince]=useState('');
+ const all=state.data||[], rows=all.filter(r=>(!country||r.country===country)&&(!province||provinceFor(r)===province));
+ const total=rows.reduce((n,r)=>n+(Number(r.total_bytes)||0),0),unknown=rows.filter(r=>!r.country||r.country==='Unknown').reduce((n,r)=>n+(Number(r.total_bytes)||0),0);
+ const countries=[...new Set(['IR',...all.map(r=>r.country).filter(Boolean)])].sort();
+ function onProvince(id){selectProvince(id);if(id)selectCountry('IR')}
+ function onCountry(value){selectCountry(value);selectProvince('')}
+ return <Panel title="Geography / ASN" sub="Observed cache traffic · approximate GeoIP province distribution">
+  <Feedback state={state}><IranGeography rows={all} selected={province} onSelect={onProvince}/>
+   <div className="tool-cards geo-metrics">
+    <Metric label="Bytes · listed groups" value={b(total)}>Selected location/ASN groups</Metric>
+    <Metric label="Countries · listed groups" value={n(new Set(rows.filter(r=>/^[A-Z]{2}$/.test(r.country)).map(r=>r.country)).size)}>Mapped only</Metric>
+    <Metric label="ASN · listed groups" value={n(new Set(rows.filter(r=>r.asn).map(r=>r.asn)).size)}>Known AS numbers</Metric>
+    <Metric label="Unknown share" value={pc(total?100*unknown/total:0)}>Of listed bytes</Metric>
+   </div>
+   <label className="geo-country-filter">Country filter <select aria-label="Country filter" value={country} onChange={e=>onCountry(e.target.value)}><option value="">All countries</option>{countries.map(code=><option key={code} value={code}>{code}</option>)}</select></label>
+   <CountryRows state={{...state,data:rows}}/>
+   <p className="dash-note">Top 100 city / ASN groups by traffic{province?' · selected province':''}</p>
+   <Table headers={['کشور','استان','شهر','AS organization / ASN','آی‌پی یکتا','حجم','HIT']} rows={rows.slice(0,100).map(r=>[r.network_type&&r.network_type!=='public'?r.network_type.toUpperCase():r.country,r.region,r.city,`${r.isp} / AS${r.asn||'—'}`,num(r.unique_ips),size(r.total_bytes),pct(r.byte_hit_ratio)])}/>
+  </Feedback>
+  <IpIntelligenceLookup/>
+ </Panel>;
+}
 export { Geography };
 
 const en=new Intl.NumberFormat('en-US',{maximumFractionDigits:1});
@@ -116,16 +140,13 @@ const resourceSeries=[{key:'cpu_pct',label:'CPU',color:'--accent-tx',fillOpacity
 const storageThroughputSeries=[{key:'read_bps',label:'Read',color:'--accent-rx',fillOpacity:.09},{key:'write_bps',label:'Write',color:'--accent-tx',fillOpacity:.09}];
 const storageIopsSeries=[{key:'read_iops',label:'Read',color:'--accent-rx',fillOpacity:.09},{key:'write_iops',label:'Write',color:'--accent-tx',fillOpacity:.09}];
 const NetworkChart=React.memo(function NetworkChart(){
- const state=useNetworkTelemetry(),data=state.data,points=data?.points||[],last=points.at(-1),selected=state.interface||'';
+ const state=useNetworkTelemetry(),data=state.data,points=data?.scope==='appliance'&&data.available===true&&!state.error?(data.points||[]):[],last=points.at(-1);
  return <DashCard title="Network interface · RX / TX" kind="dash-network" extra={<div className="dash-legend">
-  <select aria-label="Network interface" value={selected} onChange={e=>state.setInterface(e.target.value)}>
-   <option value="">Automatic{data?.interface?' · '+data.interface:''}</option>
-   {(data?.interfaces||[]).map(name=><option key={name} value={name}>{name}</option>)}
-  </select><span className="dash-note" title={state.connectionError||undefined}>{state.connection==='connected'?'Live · 1s':state.connection==='polling'?'REST fallback · 2s':state.connection==='paused'?'Paused':'Reconnecting'}</span>
+  <span className="dash-note" title={state.connectionError||undefined}>{state.connection==='connected'?'Live · 1s':state.connection==='polling'?'REST fallback · 2s':state.connection==='paused'?'Paused':'Reconnecting'}</span>
   <span className="au-rx">↓ RX {bps(last?.rx_bps)}</span><span className="au-tx">↑ TX {bps(last?.tx_bps)}</span>
  </div>}>
  {state.error?<p role="status" className="dash-note">{state.error}</p>:points.length<2?<p role="status" className="dash-note">Waiting for host network samples…</p>:<RealtimeChart points={points} series={networkSeries} format={bps} windowSeconds={60} ariaLabel="Network receive and transmit rates" active={state.connection==='connected'||state.connection==='polling'}/>}
- <p className="dash-note">Host Linux interface counters · 1s samples · last 120 samples · independent of the selected HTTP analytics range.</p>
+ <p className="dash-note">Measured host uplink counters · 1s samples · last 120 samples · independent of the selected HTTP analytics range.</p>
  </DashCard>;
 });
 const byteRate=v=>v==null?'—':scaled(v,['B/s','KB/s','MB/s','GB/s','TB/s']);

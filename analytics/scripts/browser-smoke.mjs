@@ -20,9 +20,9 @@ try {
  const go=async name=>{await page.getByTitle('Open navigation').click();await page.getByRole('navigation',{name:'Pages'}).getByRole('button',{name,exact:true}).click()};
  const shot=async name=>{if(dir){await mkdir(dir,{recursive:true});await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:dir+'/'+name+'.png',fullPage:true})}};
  const fits=async()=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
- let liveTrafficRequests=0,telemetryConnections=0,applianceTelemetryConnections=0;const timeseriesPeriods=[];
+ let liveTrafficRequests=0,telemetryConnections=0,applianceTelemetryConnections=0,primaryTelemetryConnections=0;const primaryTelemetryDevices=[];const timeseriesPeriods=[];
  page.on('request',r=>{try{const u=new URL(r.url());if(u.pathname==='/api/timeseries'){liveTrafficRequests++;timeseriesPeriods.push(u.searchParams.get('period'));}}catch{}});
- page.on('websocket',ws=>{if(ws.url().includes('/api/telemetry')){telemetryConnections++;const u=new URL(ws.url());if(u.searchParams.get('scope')==='appliance'){assert.equal(u.searchParams.has('interface'),false);assert.equal(u.searchParams.has('device'),false);applianceTelemetryConnections++}}});
+ page.on('websocket',ws=>{if(ws.url().includes('/api/telemetry')){telemetryConnections++;const u=new URL(ws.url());if(u.searchParams.get('scope')==='appliance'){assert.equal(u.searchParams.has('interface'),false);assert.equal(u.searchParams.has('device'),false);applianceTelemetryConnections++}else if(u.searchParams.get('scope')==='primary-network'){assert.equal(u.searchParams.has('interface'),false);primaryTelemetryConnections++;primaryTelemetryDevices.push(u.searchParams.get('device'))}}});
  await page.route(/\/api\/storage-capacity(?:\?|$)/,route=>route.fulfill({json:{
   available:true,scope:'clickhouse_data_filesystem',total_bytes:1000000000,free_bytes:750000000,
   used_bytes:250000000,used_pct:25,
@@ -72,21 +72,19 @@ try {
  await page.getByRole('group',{name:'Throughput'}).locator('canvas').waitFor();
  await page.getByRole('group',{name:'Operations per second'}).locator('canvas').waitFor();
  await page.locator('.dash-resources .resource-chart canvas').waitFor();
- await page.waitForFunction(()=>document.querySelector('.dash-network select')?.options.length>1);
- const ifaceSelector=page.getByRole('combobox',{name:'Network interface'});
- const ifaceValue=await ifaceSelector.locator('option').nth(1).getAttribute('value');
- await ifaceSelector.selectOption(ifaceValue);
- for(let i=0;i<30&&telemetryConnections<2;i++)await page.waitForTimeout(100);
- assert.ok(telemetryConnections>=2,'network interface selection should reconnect the shared telemetry socket');
+ const networkCard=page.locator('.dash-network');
+ assert.equal(await networkCard.getByRole('combobox').count(),0);
+ assert.equal(await networkCard.getByText('Automatic',{exact:false}).count(),0);
+ for(let i=0;i<30&&primaryTelemetryConnections<1;i++)await page.waitForTimeout(100);
+ assert.ok(primaryTelemetryConnections>=1,'overview must use verified primary-network telemetry');
  await page.waitForFunction(()=>document.querySelector('.dash-storage select')?.options.length>1);
  const diskValue=await diskSelector.locator('option').nth(1).getAttribute('value');
  await diskSelector.selectOption(diskValue);
- for(let i=0;i<30&&telemetryConnections<3;i++)await page.waitForTimeout(100);
- assert.ok(telemetryConnections>=3,'storage device selection should reconnect the shared telemetry socket');
+ for(let i=0;i<30&&!primaryTelemetryDevices.includes(diskValue);i++)await page.waitForTimeout(100);
+ assert.ok(primaryTelemetryDevices.includes(diskValue),'storage selection must reconnect without changing the primary network scope');
  await page.getByRole('meter',{name:'ClickHouse filesystem used'}).waitFor();
  assert.equal(await page.getByRole('meter',{name:'ClickHouse filesystem used'}).getAttribute('aria-valuenow'),'25');
- await page.getByRole('combobox',{name:'Network interface'}).waitFor();
- await page.waitForFunction(()=>document.querySelector('.dash-network select')?.options.length>0);
+ assert.equal(await networkCard.getByRole('combobox').count(),0);
  for(let i=0;i<30&&(liveTrafficRequests<2||telemetryConnections<1);i++)await page.waitForTimeout(500);
  assert.ok(liveTrafficRequests>=2&&telemetryConnections>=1,'cache traffic polling and shared live telemetry must connect automatically');
  await page.locator('[data-card="apps"] .dash-app-row').filter({hasText:'Steam'}).waitFor();
@@ -180,7 +178,8 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await brand.focus();await brand.press('Enter');
  const grouped=page.getByRole('navigation',{name:'Pages'});
  await grouped.waitFor();
- assert.equal(await grouped.getByRole('button').count(),15);
+ assert.equal(await grouped.getByRole('button').count(),14);
+ assert.equal(await grouped.getByRole('button',{name:'Bandwidth Reports',exact:true}).count(),0);
  assert.equal(await grouped.getByRole('button',{name:'Information',exact:true}).count(),1);
  assert.equal(await grouped.getByRole('button',{name:'Gaming CDN',exact:true}).count(),0);
  for(const label of ['Monitoring','Analytics','Management'])await grouped.getByRole('group',{name:label,exact:true}).waitFor();
@@ -314,45 +313,165 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await go('Update Center');
  await page.getByRole('heading',{name:'Update Center',exact:true}).waitFor();
  await page.getByText('Update inventory unavailable.',{exact:false}).waitFor();
- assert.equal(await page.getByRole('button',{name:'Install now (maintenance required)'}).isEnabled(),false);
+ assert.equal(await page.getByRole('button',{name:'Review system update',exact:true}).isEnabled(),false);
  const updateCalls=[];
- let refreshJob=null;
+ let refreshJob=null, nextRefreshState=null, frontendReady=false,frontendJob=null,nextFrontendJob=null;
  await page.route(/\/api\/appliance\/updates\/status(?:\?|$)/,route=>{
   updateCalls.push(route.request().method());
-  return route.fulfill({json:{observed_at:1700000000,os:{PRETTY_NAME:'Ubuntu 24.04 LTS'},packages:{state:'cached',count:1,index_timestamp:1699999999,items:[{package:'curl',installed:'1',candidate:'2',architecture:'amd64'}]},containers:[{name:'lancache-analytics-backend-1',configured:'xcache:current',state:'local-different',running:{id:'sha256:'+'1'.repeat(64),digests:[],revision:'abc1234'},local_candidate:{id:'sha256:'+'2'.repeat(64),digests:[],revision:null}}],apply_supported:false,refresh_supported:true,refresh_job:refreshJob,last_refresh:refreshJob?.finished_at}});
+  const observedJob=refreshJob,observedFrontendJob=frontendJob,observedFrontendReady=frontendReady;
+  if(nextFrontendJob){frontendJob=nextFrontendJob;nextFrontendJob=null;frontendReady=false;}
+  if(nextRefreshState){
+   refreshJob={...refreshJob,state:nextRefreshState,finished_at:1700000001};
+   nextRefreshState=null;
+  }
+  return route.fulfill({json:{observed_at:1700000000,os:{PRETTY_NAME:'Ubuntu 24.04 LTS'},packages:{state:'cached',count:1,index_timestamp:1699999999,items:[{package:'curl',installed:'1',candidate:'2',architecture:'amd64'}]},containers:[{name:'lancache-analytics-backend-1',configured:'xcache:current',state:'local-different',running:{id:'sha256:'+'1'.repeat(64),digests:['xcache@sha256:'+'3'.repeat(64)],revision:'abc1234'},local_candidate:{id:'sha256:'+'2'.repeat(64),digests:[],revision:null}},{name:'lancache-analytics-frontend-1',configured:'xcache:private',state:'local-same',running:{id:'sha256:'+'4'.repeat(64),digests:[],revision:'abc1234'},local_candidate:{id:'sha256:'+'4'.repeat(64),digests:[],revision:'abc1234'}}],apply_supported:false,refresh_supported:true,refresh_job:observedJob,last_refresh:observedJob?.finished_at,frontend_update_supported:observedFrontendReady,frontend_update_job:observedFrontendJob}});
  });
  await page.getByRole('button',{name:'Check now',exact:true}).click();
- await page.getByRole('heading',{name:'System updates',exact:true}).waitFor();
- await page.getByRole('table',{name:'Container update inventory'}).getByText('Different local image',{exact:true}).waitFor();
+ await page.getByRole('heading',{name:'System update',exact:true}).waitFor();
+ await page.getByRole('list',{name:'XCache services'}).getByText('Review needed',{exact:true}).waitFor();
  await page.getByText('Ubuntu 24.04 LTS',{exact:true}).waitFor();
  assert.deepEqual(updateCalls,['GET']);
- await page.getByText('Cached package candidates',{exact:true}).click();
- await page.getByText('curl: 1 → 2',{exact:true}).waitFor();
+ const updatePage=page.locator('.xc-update-center');
+ assert.equal(await updatePage.getByRole('listitem').count(),5);
+ assert.ok(!/sha256:|lancache-analytics-backend-1|xcache:current|Installed image|APT Update/.test(await updatePage.innerText()),'technical image identities must not be visible');
  await page.getByRole('button',{name:'Review update Backend',exact:true}).click();
- await page.getByRole('group',{name:'Container update review'}).waitFor();
- assert.equal(await page.getByRole('button',{name:'Install image (maintenance required)'}).isEnabled(),false);
- await page.getByRole('button',{name:'Close',exact:true}).click();
+ const serviceReview=page.getByRole('group',{name:'Service update review'});
+ await serviceReview.waitFor();
+ assert.equal(await serviceReview.getByRole('button',{name:'Install update',exact:true}).isEnabled(),false);
+ assert.ok(!/sha256:|lancache-analytics-backend-1|xcache:current|Image identities/.test(await serviceReview.innerText()),'service review must not reveal technical image identities');
+ await serviceReview.getByRole('button',{name:'Close',exact:true}).click();
+ await page.route(/\/api\/appliance\/updates\/preview$/,route=>{
+  assert.equal(route.request().method(),'POST');assert.deepEqual(route.request().postDataJSON(),{});
+  updateCalls.push('preview');
+  return route.fulfill({json:{state:'simulated',count:1,protected_count:0,items:[{package:'curl',installed:'1',candidate:'2',protected:false,new_dependency:false}],apply_supported:false}});
+ });
+ await page.getByRole('button',{name:'Review system update',exact:true}).click();
+ const systemReview=page.getByRole('group',{name:'System update review'});
+ await systemReview.waitFor();
+ assert.equal(await systemReview.getByRole('button',{name:'Install update',exact:true}).isEnabled(),false);
+ assert.equal(await systemReview.getByText('curl: 1 → 2',{exact:true}).isVisible(),false);
+ await systemReview.getByText('Review changes',{exact:true}).click();
+ await systemReview.getByText('curl: 1 → 2',{exact:true}).waitFor();
+ await systemReview.getByRole('button',{name:'Close',exact:true}).click();
  await page.route(/\/api\/appliance\/updates\/challenge$/,route=>{
   assert.equal(route.request().method(),'POST');assert.deepEqual(route.request().postDataJSON(),{});
   updateCalls.push('challenge');return route.fulfill({json:{nonce:'a'.repeat(64),expires_in:60}});
  });
  await page.route(/\/api\/appliance\/updates\/refresh$/,route=>{
   assert.equal(route.request().method(),'POST');assert.deepEqual(route.request().postDataJSON(),{nonce:'a'.repeat(64),confirmation:'REFRESH'});
-  updateCalls.push('refresh');refreshJob={id:'mock',state:'succeeded',finished_at:1700000001};
+  updateCalls.push('refresh');refreshJob={id:'mock',state:'running'};nextRefreshState='succeeded';
   return route.fulfill({json:{id:'mock',state:'queued'}});
  });
  await page.getByRole('button',{name:'Check for updates',exact:true}).click();
- await page.getByRole('group',{name:'Confirm index refresh'}).waitFor();
- assert.equal(await page.getByRole('button',{name:'Refresh indexes',exact:true}).isEnabled(),false);
- await page.getByRole('textbox',{name:'Refresh confirmation'}).fill('REFRESH');
- assert.deepEqual(updateCalls,['GET','challenge']);
- await page.getByRole('button',{name:'Refresh indexes',exact:true}).click();
- await page.getByText('succeeded',{exact:true}).waitFor();
- assert.deepEqual(updateCalls,['GET','challenge','refresh','GET']);
- assert.equal(await page.getByRole('button',{name:'Install now (maintenance required)'}).isEnabled(),false);
+ await page.getByRole('group',{name:'Confirm update check'}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Confirm check',exact:true}).isEnabled(),false);
+ await page.getByRole('textbox',{name:'Update check confirmation'}).fill('REFRESH');
+ assert.deepEqual(updateCalls,['GET','preview','challenge']);
+ await page.getByRole('button',{name:'Confirm check',exact:true}).click();
+ const updateProgress=page.getByRole('status',{name:'System update check progress'});
+ await updateProgress.getByText('Update check queued',{exact:true}).waitFor();
+ assert.equal(await updateProgress.getByRole('progressbar',{name:'Update check progress'}).getAttribute('value'),null);
+ assert.equal(await updateProgress.getByText('100%',{exact:true}).count(),0);
+ await updateProgress.getByText('Checking for updates',{exact:true}).waitFor();
+ assert.equal(await updateProgress.getByRole('progressbar',{name:'Update check progress'}).getAttribute('value'),null);
+ assert.equal(await updateProgress.getByText('100%',{exact:true}).count(),0);
+ await updateProgress.getByText('Update check complete',{exact:true}).waitFor();
+ assert.equal(await updateProgress.getByRole('progressbar',{name:'Update check progress'}).getAttribute('value'),'100');
+ await updateProgress.getByText('100%',{exact:true}).waitFor();
+ assert.deepEqual(updateCalls,['GET','preview','challenge','refresh','GET','GET']);
+ assert.ok(!/sha256:|lancache-analytics-backend-1|xcache:current/.test(await updatePage.innerText()));
+ await shot('update-center');
+ await page.setViewportSize({width:390,height:844});await fits();await shot('update-center-mobile');
+ await page.setViewportSize({width:2048,height:900});
+ refreshJob={id:'failed-check',state:'failed',finished_at:1700000002};
+ await page.getByRole('button',{name:'Check now',exact:true}).click();
+ await updateProgress.getByText('Update check failed',{exact:true}).waitFor();
+ assert.equal(await updateProgress.getByRole('progressbar').count(),0);
+ assert.equal(await updateProgress.getByText('100%',{exact:true}).count(),0);
+ assert.ok(updateCalls.every(m=>['GET','preview','challenge','refresh'].includes(m)));
+ frontendReady=true;
+ await page.getByRole('button',{name:'Check now',exact:true}).click();
+ await page.getByText('Approved release',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Review update Frontend',exact:true}).click();
+ const frontReview=page.getByRole('group',{name:'Service update review'});
+ await frontReview.getByText('Approved release available',{exact:true}).waitFor();
+ await page.route(/\/api\/appliance\/updates\/frontend\/challenge$/,route=>{
+  assert.equal(route.request().method(),'POST');assert.deepEqual(route.request().postDataJSON(),{});
+  return route.fulfill({json:{nonce:'e'.repeat(64),expires_in:60}});
+ });
+ await page.route(/\/api\/appliance\/updates\/frontend\/execute$/,route=>{
+  assert.equal(route.request().method(),'POST');assert.deepEqual(route.request().postDataJSON(),{nonce:'e'.repeat(64),confirmation:'UPDATE',out_of_band:true});
+  frontendJob={id:'frontmock',state:'running',phase:'pulling'};
+  nextFrontendJob={id:'frontmock',state:'succeeded',phase:'completed',finished_at:1700000003};
+  return route.fulfill({status:202,json:{id:'frontmock',state:'queued'}});
+ });
+ await frontReview.getByRole('button',{name:'Install update',exact:true}).click();
+ const frontConfirm=page.getByRole('group',{name:'Confirm Frontend update'});
+ await frontConfirm.waitFor();
+ assert.equal(await frontConfirm.getByRole('button',{name:'Confirm update',exact:true}).isEnabled(),false);
+ await frontConfirm.getByRole('textbox',{name:'Frontend update confirmation'}).fill('UPDATE');
+ assert.equal(await frontConfirm.getByRole('button',{name:'Confirm update',exact:true}).isEnabled(),false);
+ await frontConfirm.getByRole('checkbox',{name:'I have independent console access for recovery.'}).check();
+ await frontConfirm.getByRole('button',{name:'Confirm update',exact:true}).click();
+ const frontProgress=page.getByRole('status',{name:'Frontend update progress'});
+ await frontProgress.getByText('Frontend update queued',{exact:true}).waitFor();
+ assert.equal(await frontProgress.getByRole('progressbar').getAttribute('value'),null);
+ await frontProgress.locator('.xc-update-progress-name strong').filter({hasText:'Downloading release'}).waitFor();
+ assert.equal(await frontProgress.getByRole('progressbar').getAttribute('value'),null);
+ await frontProgress.getByText('Frontend update complete',{exact:true}).waitFor();
+ assert.equal(await frontProgress.getByRole('progressbar').getAttribute('value'),'100');
+ await shot('update-center-frontend-complete');
+ frontendJob={id:'frontfailed',state:'failed',phase:'rolled_back',finished_at:1700000004};
+ await page.getByRole('button',{name:'Check now',exact:true}).click();
+ await frontProgress.getByText('Frontend restored to previous release',{exact:true}).waitFor();
+ assert.equal(await frontProgress.getByRole('progressbar').count(),0);
+ assert.equal(await frontProgress.getByText('100%',{exact:true}).count(),0);
+ await page.unroute(/\/api\/appliance\/updates\/frontend\/challenge$/);
+ await page.unroute(/\/api\/appliance\/updates\/frontend\/execute$/);
  await page.unroute(/\/api\/appliance\/updates\/status(?:\?|$)/);
+ await page.unroute(/\/api\/appliance\/updates\/preview$/);
  await page.unroute(/\/api\/appliance\/updates\/challenge$/);
  await page.unroute(/\/api\/appliance\/updates\/refresh$/);
+ // Reviewed OS installation is a separate root-enrolled capability. This is
+ // a browser mock, never an actual package change on the analytics fixture.
+ const osCalls=[];
+ let osJob=null,osPolls=0;
+ const reviewedPackages=[{name:'curl',from:'1',to:'2',arch:'amd64'}];
+ await page.route(/\/api\/appliance\/updates\/os\/status(?:\?|$)/,route=>{
+  if(osJob?.state==='running'&&++osPolls>=2)osJob={...osJob,state:'succeeded',phase:'completed',percent:100};
+  return route.fulfill({json:{supported:!osJob,packages:osJob?[]:reviewedPackages,
+   operation_busy:osJob?.state==='running',recovery_required:false,expires:1700000060,job:osJob}});
+ });
+ await page.route(/\/api\/appliance\/updates\/os\/challenge$/,route=>{
+  assert.deepEqual(route.request().postDataJSON(),{});osCalls.push('challenge');
+  return route.fulfill({json:{nonce:'e'.repeat(64),expires_in:60,packages:reviewedPackages}});
+ });
+ await page.route(/\/api\/appliance\/updates\/os\/execute$/,route=>{
+  assert.deepEqual(route.request().postDataJSON(),{nonce:'e'.repeat(64),confirmation:'UPDATE',out_of_band:true});
+  osCalls.push('execute');osJob={id:'os-fixture',state:'running',phase:'applying',percent:null};
+  return route.fulfill({json:{id:'os-fixture',state:'queued'}});
+ });
+ await page.getByRole('button',{name:'Check now',exact:true}).click();
+ const osPanel=page.getByRole('group',{name:'Approved system installation'});
+ await osPanel.getByRole('button',{name:'Install approved system update'}).click();
+ const osConfirm=osPanel.getByRole('group',{name:'Confirm approved system update'});
+ assert.equal(await osConfirm.getByRole('button',{name:'Confirm system installation'}).isEnabled(),false);
+ await osConfirm.getByRole('textbox',{name:'System installation confirmation'}).fill('UPDATE');
+ assert.equal(await osConfirm.getByRole('button',{name:'Confirm system installation'}).isEnabled(),false);
+ await osConfirm.getByRole('checkbox').check();
+ await osConfirm.getByRole('button',{name:'Confirm system installation'}).click();
+ await osPanel.getByText('Installing reviewed update',{exact:true}).first().waitFor();
+ assert.equal(await osPanel.getByRole('progressbar',{name:'System installation progress bar'}).getAttribute('value'),null);
+ await osPanel.getByText('System update complete',{exact:true}).waitFor();
+ assert.equal(await osPanel.getByRole('progressbar',{name:'System installation progress bar'}).getAttribute('value'),'100');
+ assert.deepEqual(osCalls,['challenge','execute']);
+ osJob={id:'os-fixture',state:'failed',phase:'recovery-required',percent:null};
+ await page.getByRole('button',{name:'Check now',exact:true}).click();
+ await osPanel.getByText('System recovery review required',{exact:true}).waitFor();
+ assert.equal(await osPanel.getByRole('progressbar',{name:'System installation progress bar'}).count(),0);
+ await page.unroute(/\/api\/appliance\/updates\/os\/status(?:\?|$)/);
+ await page.unroute(/\/api\/appliance\/updates\/os\/challenge$/);
+ await page.unroute(/\/api\/appliance\/updates\/os\/execute$/);
  await go('Information');
  await page.getByRole('heading',{name:'Information',exact:true}).waitFor();
  await page.getByText('Host information unavailable.',{exact:false}).waitFor();
@@ -360,25 +479,35 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await page.getByRole('button',{name:'Refresh',exact:true}).click();
  await page.getByText('Asia/Tehran',{exact:true}).waitFor();
  await page.getByText('Synchronized',{exact:true}).waitFor();
- assert.equal(await page.getByRole('button',{name:'Shut down',exact:true}).isEnabled(),false);
- await page.route(/\/api\/appliance\/power\/status(?:\?|$)/,route=>route.fulfill({json:{supported:true,busy:false,job:null}}));
- await page.route(/\/api\/appliance\/power\/challenge$/,route=>route.fulfill({json:{nonce:'b'.repeat(64),expires_in:60}}));
- await page.route(/\/api\/appliance\/power\/shutdown$/,route=>{
-  assert.deepEqual(route.request().postDataJSON(),{nonce:'b'.repeat(64),confirmation:'SHUTDOWN',out_of_band:true});
-  return route.fulfill({json:{id:'mock',state:'queued'}});
+ assert.equal(await page.getByRole('button',{name:'Shut down',exact:true}).count(),0);
+ assert.equal(await page.getByRole('heading',{name:'Backup & Restore',exact:true}).count(),0);
+ assert.equal(await page.getByRole('heading',{name:'Power',exact:true}).count(),0);
+ let tzCurrent='Asia/Tehran',tzJob=null;
+ const tzPosts=[];
+ await page.route(/\/api\/appliance\/information\/timezones(?:\?|$)/,route=>route.fulfill({json:{supported:true,current:tzCurrent,zones:['Asia/Tehran','Europe/Berlin','UTC'],busy:false,job:tzJob}}));
+ await page.route(/\/api\/appliance\/information\/timezone\/challenge$/,route=>{
+  assert.equal(route.request().headers()['x-xcache-operation'],'1');
+  tzPosts.push(route.request().postDataJSON());
+  return route.fulfill({json:{nonce:'c'.repeat(64),current:tzCurrent,timezone:'Europe/Berlin',expires_in:60}});
+ });
+ await page.route(/\/api\/appliance\/information\/timezone\/execute$/,route=>{
+  assert.equal(route.request().headers()['x-xcache-operation'],'1');
+  assert.deepEqual(route.request().postDataJSON(),{timezone:'Europe/Berlin',nonce:'c'.repeat(64),confirmation:'CHANGE'});
+  tzPosts.push(route.request().postDataJSON());tzCurrent='Europe/Berlin';
+  tzJob={id:'timezone-fixture',state:'succeeded',result:{verified:true,timezone:tzCurrent}};
+  return route.fulfill({status:202,json:{id:'timezone-fixture',state:'queued'}});
  });
  await page.getByRole('button',{name:'Refresh',exact:true}).click();
- await page.getByRole('button',{name:'Shut down',exact:true}).click();
- await page.getByRole('group',{name:'Confirm shutdown'}).waitFor();
- assert.equal(await page.getByRole('button',{name:'Request shutdown',exact:true}).isEnabled(),false);
- await page.getByRole('textbox',{name:'Type SHUTDOWN'}).fill('SHUTDOWN');
- assert.equal(await page.getByRole('button',{name:'Request shutdown',exact:true}).isEnabled(),false);
- await page.getByRole('checkbox',{name:'I have independent ESXi/iLO/physical power-on access.'}).check();
- await page.getByRole('button',{name:'Request shutdown',exact:true}).click();
- await page.getByText('Shutdown request accepted.',{exact:false}).waitFor();
- await page.unroute(/\/api\/appliance\/power\/status(?:\?|$)/);
- await page.unroute(/\/api\/appliance\/power\/challenge$/);
- await page.unroute(/\/api\/appliance\/power\/shutdown$/);
+ await page.getByRole('combobox',{name:'Choose host timezone'}).selectOption('Europe/Berlin');
+ await page.getByRole('button',{name:'Review timezone change',exact:true}).click();
+ await page.getByRole('group',{name:'Confirm timezone change'}).waitFor();
+ assert.equal(tzPosts.length,1);
+ await page.getByRole('button',{name:'Apply timezone',exact:true}).click();
+ await page.getByText('Timezone changed and verified: Europe/Berlin',{exact:true}).waitFor();
+ assert.equal(tzPosts.length,2);
+ await page.unroute(/\/api\/appliance\/information\/timezones(?:\?|$)/);
+ await page.unroute(/\/api\/appliance\/information\/timezone\/challenge$/);
+ await page.unroute(/\/api\/appliance\/information\/timezone\/execute$/);
  await page.unroute(/\/api\/appliance\/information(?:\?|$)/);
  await go('XCache Maintenance');
  await page.getByRole('heading',{name:'XCache Maintenance',exact:true}).waitFor();
@@ -452,12 +581,29 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  const growConfirm='GROW 12345678-1234-1234-1234-123456789abc',growthNonce='e'.repeat(64),adminPosts=[];
  const storageFixture={volume:{device:'/dev/sdb',filesystem_bytes:1000000000,device_bytes:2000000000,used_bytes:500000000,available_bytes:500000000,can_grow:true,error:null},
   disks:[{device:'/dev/sda',size_bytes:1000000000,role:'system',label:'System protected'},{device:'/dev/sdb',size_bytes:2000000000,role:'cache',label:'Cache'}],
-  candidates:[{device:'/dev/sdc',size_bytes:3000000000,used_bytes:500000000,reserve_bytes:200000000}],candidate_error:null,
+  candidates:[{device:'/dev/sdc',size_bytes:3000000000,used_bytes:500000000,reserve_bytes:200000000}],preparation_candidates:[{device:'/dev/sdc',size_bytes:3000000000,identity:'wwn-0x1234'}],candidate_error:null,
   operations:Object.fromEntries(['grow','add','remove','shrink'].map(key=>[key,{supported:key==='grow',available:key==='grow',reason:key==='grow'?'Verified new backing capacity':'Unsupported independent action'}]))};
+ const preparationPosts=[];let preparationFixture={available:false,reason:'No reviewed remote-approved unused disk is ready.'};
+ const preparationNonce='a'.repeat(64),preparationConfirm='PREPARE wwn-0x1234';
  const netRecord={mode:'dhcp',address:'192.0.2.10/24',gateway:'192.0.2.1',dns:['192.0.2.53']};
+ let webTrialEnabled=false,trialFixture={state:'none'};
  const networkFixture={interface:'ens192',current:netRecord,configured:{mode:'dhcp',address:null,gateway:null,dns:[]},desired:null,supported_apply:false,apply_reason:'Local trial gated',ipv6_preserved:true,web_apply:false};
  await page.route(/\/api\/appliance\/storage\/status(?:\?|$)/,route=>route.fulfill({json:storageFixture}));
  await page.route(/\/api\/appliance\/network\/status(?:\?|$)/,route=>route.fulfill({json:networkFixture}));
+ await page.route(/\/api\/appliance\/storage\/prepare\/status(?:\?|$)/,route=>route.fulfill({json:preparationFixture}));
+ await page.route('**/api/appliance/storage/prepare/preview',route=>{
+  assert.equal(route.request().headers()['x-xcache-operation'],'1');assert.deepEqual(route.request().postDataJSON(),{});
+  preparationPosts.push('preview');
+  return route.fulfill({json:{action:'prepare-disk',nonce:preparationNonce,confirmation:preparationConfirm,expires_in:120,device:'/dev/sdc',identity:'wwn-0x1234',size_bytes:3000000000,filesystem:'xfs'}});
+ });
+ await page.route('**/api/appliance/storage/prepare/execute',route=>{
+  assert.deepEqual(route.request().postDataJSON(),{nonce:preparationNonce,confirmation:preparationConfirm});
+  preparationPosts.push('execute');
+  const job={id:'a'.repeat(32),action:'prepare-disk',target:'storage',actor:'admin',state:'succeeded',created_at:Date.now()/1000,
+    result:{verified:true,cache_enrolled:false,filesystem:'xfs',mount:'/mnt/xcache-prepared/12345678-0000-0000-0000-000000000001'}};
+  opsJobs.push(job);preparationFixture={available:false,reason:'Preparation approval consumed.'};
+  return route.fulfill({status:202,json:job});
+ });
  await page.route('**/api/appliance/storage/preview',route=>{
   assert.equal(route.request().headers()['x-xcache-operation'],'1');assert.deepEqual(route.request().postDataJSON(),{});
   adminPosts.push('growth-preview');return route.fulfill({json:{action:'grow',nonce:growthNonce,confirmation:growConfirm,device:'/dev/sdb',
@@ -473,7 +619,13 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  });
  await page.route('**/api/appliance/network/preview',route=>{
   const request=route.request().postDataJSON();assert.deepEqual(request,{mode:'static',address:'192.0.2.10/24',gateway:'192.0.2.1',dns:['192.0.2.53']});
-  adminPosts.push('network-preview');return route.fulfill({json:{...networkFixture,desired:request}});
+  adminPosts.push('network-preview');return route.fulfill({json:{...networkFixture,desired:request,...(webTrialEnabled?{web_apply:true,web_origin:'https://192.0.2.10:8443',nonce:fakeNonce}:{})}});
+ });
+ await page.route('**/api/appliance/network/trial',route=>route.fulfill({json:trialFixture}));
+ await page.route('**/api/appliance/network/execute',route=>{
+  assert.deepEqual(route.request().postDataJSON(),{nonce:fakeNonce,confirmation:'APPLY'});
+  trialFixture={state:'queued',origin:'https://192.0.2.10:8443',expires_in:180};
+  adminPosts.push('network-execute');return route.fulfill({status:202,json:trialFixture});
  });
  const maintenance=page.locator('.appliance-operations');
  const restartCollector=page.getByRole('button',{name:'Restart Collector',exact:true});
@@ -501,6 +653,7 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  assert.equal(await page.getByRole('button',{name:'Create backup',exact:true}).count(),0);
  assert.equal(await page.getByRole('button',{name:'Change dashboard password',exact:true}).isDisabled(),true);
  assert.equal(await page.getByRole('button',{name:'Reboot server',exact:true}).isDisabled(),true);
+ assert.equal(await page.getByRole('button',{name:'Shut down',exact:true}).isDisabled(),true);
  assert.equal(opsPosts.length,0);
  await openMaintenance('Services');
  opsWriteAllowed=true;
@@ -513,6 +666,9 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await inventory.getByText('/dev/sda',{exact:true}).waitFor();
  await inventory.getByText('System · protected',{exact:true}).waitFor();
  await maintenance.getByRole('list',{name:'Eligible independent disk candidates'}).getByText('/dev/sdc',{exact:true}).waitFor();
+ await maintenance.getByRole('list',{name:'Detected preparation candidates'}).getByText('wwn-0x1234',{exact:true}).waitFor();
+ await maintenance.getByText('Root approval required',{exact:true}).waitFor();
+ assert.equal(await maintenance.getByRole('button',{name:'Preview disk preparation',exact:true}).isDisabled(),true);
  const growPreview=maintenance.getByRole('button',{name:'Preview cache growth',exact:true});
  await growPreview.click();
  const growButton=maintenance.getByRole('button',{name:'Expand cache filesystem',exact:true});
@@ -526,6 +682,21 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  page.once('dialog',dialog=>dialog.accept());await growButton.click();
  await maintenance.getByText('Last growth operation: succeeded',{exact:false}).waitFor();
  assert.deepEqual(adminPosts,['growth-preview','growth-execute']);
+ preparationFixture={available:true,reason:'Exact remote-approved spare verified.',device:'/dev/sdc',identity:'wwn-0x1234',size_bytes:3000000000,filesystem:'xfs'};
+ await maintenance.getByRole('button',{name:'Refresh storage',exact:true}).click();
+ await maintenance.getByText('Approved for preview',{exact:true}).waitFor();
+ await maintenance.getByRole('button',{name:'Preview disk preparation',exact:true}).click();
+ const prepareButton=maintenance.getByRole('button',{name:'Partition and format spare disk',exact:true});
+ await prepareButton.waitFor();
+ assert.equal(await prepareButton.isDisabled(),true);
+ await maintenance.getByLabel('Confirm disk preparation',{exact:true}).fill('WRONG');
+ assert.equal(await prepareButton.isDisabled(),true);
+ await maintenance.getByLabel('Confirm disk preparation',{exact:true}).fill(preparationConfirm);
+ page.once('dialog',dialog=>dialog.dismiss());await prepareButton.click();
+ assert.deepEqual(preparationPosts,['preview']);
+ page.once('dialog',dialog=>dialog.accept());await prepareButton.click();
+ await maintenance.getByText('Last disk preparation operation: succeeded',{exact:false}).waitFor();
+ assert.deepEqual(preparationPosts,['preview','execute']);
  await shot('maintenance-storage');
  await openMaintenance('Network Settings');
  assert.equal(await inventory.count(),0);
@@ -539,7 +710,17 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  assert.equal(await maintenance.getByRole('button',{name:'Apply network settings',exact:true}).count(),0);
  assert.deepEqual(adminPosts,['growth-preview','growth-execute','network-preview']);
  await shot('maintenance-network');
- await openMaintenance('Services');
+ webTrialEnabled=true;
+ await maintenance.getByRole('button',{name:'Preview network configuration',exact:true}).click();
+ const applyNetwork=maintenance.getByRole('button',{name:'Apply network settings',exact:true});
+ await applyNetwork.waitFor();assert.equal(await applyNetwork.isDisabled(),true);
+ await maintenance.getByLabel('Type APPLY to start the timed trial').fill('APPLY');
+ page.once('dialog',dialog=>dialog.accept());await applyNetwork.click();
+ await maintenance.getByText('Applying timed network trial…',{exact:true}).waitFor();
+ assert.equal(await maintenance.getByRole('link',{name:'Open reviewed HTTPS management address'}).getAttribute('href'),'https://192.0.2.10:8443');
+ assert.equal(await maintenance.getByRole('button',{name:'Keep network settings'}).count(),0);
+ assert.equal(adminPosts.at(-1),'network-execute');
+ await openMaintenance('Services');trialFixture={state:'none'};
 
  assert.match(await maintenance.locator('[data-component="lancache"]').getAttribute('class'),/ops-tone-running/);
  assert.match(await maintenance.locator('[data-component="xcache-lancache.service"]').getAttribute('class'),/ops-tone-active/);
@@ -647,6 +828,30 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  assert.equal(opsPosts.at(-1)[1].confirmation,'REBOOT');
  await openMaintenance('Recent operations');
  await maintenance.getByRole('list',{name:'Recent operations'}).getByText('reboot / Server',{exact:true}).waitFor();
+ // Power is available only in the System section, with the original two confirmations.
+ await page.route(/\/api\/appliance\/power\/status(?:\?|$)/,route=>route.fulfill({json:{supported:true,busy:false,job:null}}));
+ await page.route(/\/api\/appliance\/power\/challenge$/,route=>route.fulfill({json:{nonce:'b'.repeat(64),expires_in:60}}));
+ await page.route(/\/api\/appliance\/power\/shutdown$/,route=>{
+  assert.deepEqual(route.request().postDataJSON(),{nonce:'b'.repeat(64),confirmation:'SHUTDOWN',out_of_band:true});
+  const job={id:'f'.repeat(32),action:'shutdown',target:'host',state:'shutdown_requested',created_at:Date.now()/1000};
+  opsJobs.push(job);
+  return route.fulfill({status:202,json:job});
+ });
+ await openMaintenance('System');
+ await page.locator('button:enabled').filter({hasText:/^Shut down$/}).waitFor();
+ await page.getByRole('button',{name:'Shut down',exact:true}).click();
+ await page.getByRole('group',{name:'Confirm shutdown'}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Request shutdown',exact:true}).isEnabled(),false);
+ await page.getByRole('textbox',{name:'Type SHUTDOWN'}).fill('SHUTDOWN');
+ assert.equal(await page.getByRole('button',{name:'Request shutdown',exact:true}).isEnabled(),false);
+ await page.getByRole('checkbox',{name:'I have independent ESXi/iLO/physical power-on access.'}).check();
+ await page.getByRole('button',{name:'Request shutdown',exact:true}).click();
+ await page.getByText('Shutdown request accepted.',{exact:false}).waitFor();
+ await openMaintenance('Recent operations');
+ await maintenance.getByRole('list',{name:'Recent operations'}).getByText('shutdown / Server',{exact:true}).waitFor();
+ await page.unroute(/\/api\/appliance\/power\/status(?:\?|$)/);
+ await page.unroute(/\/api\/appliance\/power\/challenge$/);
+ await page.unroute(/\/api\/appliance\/power\/shutdown$/);
  await go('Alert settings');
  await page.getByRole('heading',{name:'Alert settings',exact:true}).waitFor();
  await page.getByRole('heading',{name:'Alert history · last 100 transitions',exact:true}).waitFor();
@@ -670,15 +875,39 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await page.locator('dialog[open] .table-wrap tbody tr').filter({hasText:'192.0.2.10'}).waitFor();
  await page.getByRole('button',{name:'بستن ×',exact:true}).click();
  await page.setViewportSize({width:390,height:844});await fits();await shot('clients-mobile');
+ const iranMapRoute=route=>route.fulfill({json:[
+  {country:'IR',region:'Golestan Province',city:'Gorgan',asn:64512,isp:'ISP A',network_type:'public',total_bytes:3000000000,unique_ips:3,byte_hit_ratio:70,limited:true},
+  {country:'IR',region:'گلستان',city:'Gorgan',asn:64513,isp:'ISP B',network_type:'public',total_bytes:1000000000,unique_ips:2,byte_hit_ratio:50},
+  {country:'IR',region:'Tehran',city:'Tehran',asn:64512,isp:'ISP A',network_type:'public',total_bytes:2000000000,unique_ips:10,byte_hit_ratio:20},
+  {country:'IR',region:'Unknown',city:'Gorgan',asn:64512,isp:'ISP A',network_type:'public',total_bytes:500000000,unique_ips:1,byte_hit_ratio:0},
+  {country:'Unknown',region:'Unknown',city:'Unknown',asn:0,isp:'Unknown',network_type:'public',total_bytes:250000000,unique_ips:1,byte_hit_ratio:0},
+  {country:'IR',region:'Golestan',city:'Gorgan',asn:64512,isp:'ISP A',network_type:'cgnat',total_bytes:1000000000,unique_ips:1,byte_hit_ratio:0},
+ ]});
+ await page.route(/\/api\/geography(?:\?|$)/,iranMapRoute);
  await go('Geography');
- await page.getByRole('img',{name:/Country traffic/}).waitFor();
- assert.ok(await page.locator('.xc-atlas path').count()>150);
- await page.getByRole('button',{name:'Zoom in',exact:true}).click();
- assert.match(await page.locator('.xc-atlas svg g').getAttribute('transform'),/scale\(1\.5\)/);
- await page.locator('.xc-world').getByRole('button',{name:'Reset',exact:true}).click();
+ const iranMap=page.getByRole('group',{name:'Iran province traffic map'});
+ await iranMap.waitFor();
+ assert.equal(await iranMap.locator('[data-province]').count(),31);
+ const golestanShape=iranMap.locator('[data-province="Golestan"]');
+ await golestanShape.waitFor();
+ assert.match(await golestanShape.getAttribute('class'),/heat-5/);
+ await page.getByRole('group',{name:'Map metric'}).getByRole('button',{name:'Unique IPs',exact:true}).click();
+ assert.match(await iranMap.locator('[data-province="Tehran"]').getAttribute('class'),/heat-5/);
+ await golestanShape.focus();await golestanShape.press('Enter');
+ assert.equal(await golestanShape.getAttribute('aria-pressed'),'true');
+ const cities=page.getByRole('region',{name:'Observed cities in Golestan'});
+ await cities.getByText('Gorgan',{exact:true}).waitFor();
+ assert.equal(await cities.getByText('Gorgan',{exact:true}).count(),1);
+ assert.equal(await page.locator('.table-wrap tbody tr').filter({hasText:'Tehran'}).count(),0);
+ assert.equal(await page.locator('.table-wrap tbody tr').count(),2);
+ await page.getByRole('button',{name:'Clear province',exact:true}).click();
+ await page.getByRole('combobox',{name:'Country filter'}).selectOption('');
  await page.locator('.country-tile').filter({hasText:'Unknown'}).waitFor();
+ await page.getByText('Iran · unknown / unmatched province',{exact:true}).waitFor();
+ await page.getByText(/top 15,000 observed IPs/).waitFor();
  await fits();await shot('geography-mobile');
  await page.setViewportSize({width:2048,height:900});await shot('geography-light');
+ await page.unroute(/\/api\/geography(?:\?|$)/,iranMapRoute);
  await go('Live logs');
  await page.locator('.panel-head .tag').getByText('متصل',{exact:true}).waitFor();
  await page.getByText('Visible HTTP:',{exact:false}).waitFor();
@@ -731,35 +960,23 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  const idleRafDelta=await page.evaluate(start=>window.__xcacheRafCount-start,idleRafStart);
  assert.ok(idleRafDelta<10,'live chart animation must stop after leaving the dashboard; observed '+idleRafDelta+' RAF registrations in 500ms');
  await page.locator('.au-tile').waitFor();
- await go('Bandwidth Reports');
- await page.getByRole('heading',{name:'Bandwidth Reports · 30-day',exact:true}).waitFor();
- assert.equal(await page.getByRole('group',{name:'Dashboard time range'}).count(),0);
- assert.equal(await page.locator('.md-auto').count(),0);
- await page.getByRole('heading',{name:'Network cache performance',exact:true}).waitFor();
- assert.equal(await page.getByText(/LANCache/i).count(),0);
- await page.getByText('Served from cache',{exact:true}).waitFor();
- await page.getByText('Service performance',{exact:true}).waitFor();
- await page.getByText('Top subscriber networks',{exact:true}).waitFor();
- await page.evaluate(()=>{window.__xcachePrintCalled=false;window.print=()=>{window.__xcachePrintCalled=true}});
- await page.getByRole('button',{name:'Print / Save PDF',exact:true}).click();
- assert.equal(await page.evaluate(()=>window.__xcachePrintCalled),true,'report export should open the browser print dialog');
- await page.emulateMedia({media:'print'});
- assert.equal(await page.locator('.md-topbar').evaluate(el=>getComputedStyle(el).display),'none','print layout must hide dashboard navigation');
- assert.equal(await page.locator('.report-print-button').evaluate(el=>getComputedStyle(el).display),'none','print layout must hide print controls');
- await page.emulateMedia({media:'screen'});
+ // The retired report route must fall back to the real overview, not an empty page.
+ await page.goto(base+'/#30-day-report');
+ await page.getByRole('heading',{name:'Traffic overview',exact:true}).waitFor();
+ assert.equal(await page.locator('.xcc-report').count(),0);
 
  // Simulate an outer reverse proxy that blocks the telemetry WebSocket while REST remains available.
  const fallbackPage=await ctx.newPage(),fallbackErrors=[];
- let fallbackRequests=0;
+ let fallbackRequests=0,primaryFallbackRequests=0;
  fallbackPage.on('pageerror',e=>fallbackErrors.push(e.message));
- fallbackPage.on('request',r=>{const url=r.url();if(url.includes('/api/network')||url.includes('/api/resources')||url.includes('/api/storage-io'))fallbackRequests++});
+ fallbackPage.on('request',r=>{const url=new URL(r.url());if(['/api/network','/api/resources','/api/storage-io'].includes(url.pathname))fallbackRequests++;if(url.pathname==='/api/network'){assert.equal(url.searchParams.get('scope'),'appliance');assert.equal(url.searchParams.has('interface'),false);primaryFallbackRequests++}});
  await fallbackPage.routeWebSocket('**/api/telemetry*',ws=>ws.close({code:1011,reason:'simulated proxy WebSocket failure'}));
  await fallbackPage.goto(base);
  await fallbackPage.locator('.dash-network canvas').waitFor();
  await fallbackPage.locator('.dash-storage canvas').first().waitFor();
  await fallbackPage.locator('.dash-resources .resource-chart canvas').waitFor();
  await fallbackPage.locator('.dash-network .dash-legend').getByText('REST fallback · 2s').waitFor({timeout:15000});
- assert.ok(fallbackRequests>=3,'network, resource and storage REST fallback requests should run');
+ assert.ok(fallbackRequests>=3&&primaryFallbackRequests>=1,'primary network, resource and storage REST fallback requests should run');
  assert.deepEqual(fallbackErrors,[]);
  await fallbackPage.close();
 
@@ -800,5 +1017,5 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
    assert.equal(await setupExit,0);
   } finally {await setupContext.close()}
  } finally {if(setupProcess.exitCode===null)setupProcess.kill()}
- console.log('PASS: Chromium dashboard, Apps Usage, 30-day PDF-ready report, clients, geography, live WebSocket, REST telemetry fallback, search, categories, sessions, theme, mobile and navigation.');
+ console.log('PASS: Chromium dashboard, Apps Usage, primary network, clients, geography, live WebSocket, REST telemetry fallback, search, categories, sessions, theme, mobile and navigation.');
 }finally{await browser.close()}

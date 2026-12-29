@@ -528,3 +528,280 @@ def test_shutdown_api_secure_and_two_confirmations(ops_env,monkeypatch):
     body["out_of_band"]=True
     status,_=asyncio.run(call(app,"POST",base+"shutdown",ops_env,body))
     assert status==202 and calls[-1]=={"op":"shutdown_execute","actor":"admin",**body}
+
+
+def test_timezone_change_uses_host_list_nonce_and_verified_result(tmp_path):
+    current=["UTC"]; writes=[]
+    def runner(argv,timeout):
+        if argv==h.TZ_LIST: return SimpleNamespace(returncode=0,stdout="UTC\nAsia/Tehran\nEurope/Berlin\n")
+        if argv==h.TZ_CURRENT: return SimpleNamespace(returncode=0,stdout=current[0]+"\n")
+        if argv[:2]==h.TZ_SET:
+            writes.append(argv); current[0]=argv[2]
+            return SimpleNamespace(returncode=0,stdout="")
+        raise AssertionError(argv)
+    a=h.Agent(tmp_path,runner=runner,boot=lambda:"boot-1",delay=lambda _:None)
+    assert a.dispatch({"op":"timezone_status","actor":"admin"})["zones"]==["Asia/Tehran","Europe/Berlin","UTC"]
+    for zone in ("../../etc/passwd","--help","Asia/Tehran; reboot","Fake/Zone","UTC"):
+        with pytest.raises(h.Rejected):
+            a.dispatch({"op":"timezone_challenge","actor":"admin","timezone":zone})
+    plan=a.dispatch({"op":"timezone_challenge","actor":"admin","timezone":"Asia/Tehran"})
+    req={"op":"timezone_execute","actor":"admin","timezone":"Asia/Tehran","nonce":plan["nonce"],"confirmation":"CHANGE"}
+    for bad in ({**req,"actor":"other"},{**req,"timezone":"Europe/Berlin"},{**req,"confirmation":"SHUTDOWN"},{**req,"command":"date -s"}):
+        with pytest.raises(h.Rejected):a.dispatch(bad)
+    assert not writes
+    a.dispatch(req)
+    job=wait_job(a,"succeeded")
+    assert job["previous_timezone"]=="UTC" and job["result"]=={"verified":True,"timezone":"Asia/Tehran"}
+    assert writes==[(*h.TZ_SET,"Asia/Tehran")]
+    with pytest.raises(h.Rejected):a.dispatch(req)
+    plan=a.timezone_challenge("admin","Europe/Berlin")
+    current[0]="UTC" # Out-of-band change invalidates the preview.
+    a.timezone_submit("admin","Europe/Berlin",plan["nonce"],"CHANGE")
+    wait_job(a,"failed")
+    assert writes==[(*h.TZ_SET,"Asia/Tehran")]
+    assert a.timezone_status("another")["job"] is None
+
+
+def test_timezone_api_same_origin_and_strict_body(ops_env,monkeypatch):
+    app=FastAPI();app.include_router(appliance.router)
+    calls=[]
+    def relay(data):
+        calls.append(data);return {"nonce":"a"*64}
+    monkeypatch.setattr(appliance,"relay",relay)
+    base="/api/appliance/information/"
+    status,_=asyncio.run(call(app,"GET",base+"timezones",{**ops_env,"X-XCache-Relay":"b"*64}))
+    assert status==403 and not calls
+    status,_=asyncio.run(call(app,"GET",base+"timezones",ops_env))
+    assert status==200 and calls[-1]=={"op":"timezone_status","actor":"admin"}
+    body={"timezone":"Asia/Tehran"}
+    status,_=asyncio.run(call(app,"POST",base+"timezone/challenge",{**ops_env,"Origin":"https://other.example"},body))
+    assert status==403 and len(calls)==1
+    status,_=asyncio.run(call(app,"POST",base+"timezone/challenge",ops_env,body))
+    assert status==200 and calls[-1]=={"op":"timezone_challenge","actor":"admin",**body}
+    req={**body,"nonce":"a"*64,"confirmation":"CHANGE"}
+    status,_=asyncio.run(call(app,"POST",base+"timezone/execute",ops_env,{**req,"command":"date -s"}))
+    assert status==422 and len(calls)==2
+    status,_=asyncio.run(call(app,"POST",base+"timezone/execute",ops_env,req))
+    assert status==202 and calls[-1]=={"op":"timezone_execute","actor":"admin",**req}
+
+def test_frontend_worker_is_opt_in_hash_bound_and_actor_bound(agent,runner,monkeypatch):
+    from pathlib import Path
+    worker=Path(h.__file__).parent/"frontend-update.py"
+    assert h.digest(worker.read_bytes())==h.FRONTEND_UPDATE_SHA
+    monkeypatch.setattr(h,"frontend_worker_status",lambda _:{"supported":True,"plan_sha":"a"*64,"job":None})
+    with pytest.raises(h.Rejected):
+        agent.dispatch({"op":"frontend_update_challenge","actor":"admin"})
+    assert not runner.calls
+    monkeypatch.setattr(agent,"frontend_update_supported",True)
+    monkeypatch.setattr(agent,"power_profile_ready",lambda:True)
+    nonce=agent.dispatch({"op":"frontend_update_challenge","actor":"admin"})["nonce"]
+    body={"op":"frontend_update_execute","actor":"admin","nonce":nonce,"confirmation":"UPDATE","out_of_band":True}
+    for bad in ({**body,"actor":"other"},{**body,"out_of_band":False},{**body,"out_of_band":1},
+                {**body,"confirmation":"REFRESH"},{**body,"target":"lancache"},{**body,"image":"unreviewed:latest"}):
+        with pytest.raises(h.Rejected):
+            agent.dispatch(bad)
+    monkeypatch.setattr(h,"frontend_worker_status",lambda _:{"supported":True,"plan_sha":"b"*64,"job":None})
+    with pytest.raises(h.Rejected):
+        agent.dispatch(body)
+    assert not runner.calls
+    monkeypatch.setattr(h,"frontend_worker_status",lambda _:{"supported":True,"plan_sha":"a"*64,"job":None})
+    job=agent.dispatch(body)
+    assert wait_job(agent,"succeeded")["id"]==job["id"]
+    assert runner.calls==[("/usr/bin/python3","-I",h.FRONTEND_UPDATE_HELPER,"--apply","a"*64,job["id"])]
+    with pytest.raises(h.Rejected):
+        agent.dispatch(body)
+    monkeypatch.setattr(h,"frontend_worker_status",lambda _:{"supported":False,"plan_sha":None,"job":{"id":job["id"],"phase":"completed"}})
+    monkeypatch.setattr(h,"update_inventory",lambda *a,**kw:{"apply_supported":False})
+    status=agent.dispatch({"op":"updates_status","actor":"admin"})
+    assert status["frontend_update_job"]["phase"]=="completed"
+    assert status["frontend_update_supported"] is False
+    assert agent.dispatch({"op":"updates_status","actor":"another"})["frontend_update_job"] is None
+
+
+def test_frontend_update_secure_routes_no_caller_image_or_target(ops_env,monkeypatch):
+    app=FastAPI();app.include_router(appliance.router)
+    calls=[]
+    def relay(data):
+        calls.append(data);return {"nonce":"a"*64}
+    monkeypatch.setattr(appliance,"relay",relay)
+    path="/api/appliance/updates/frontend/"
+    status,_=asyncio.run(call(app,"POST",path+"challenge",{**ops_env,"Origin":"https://other.example"},{}))
+    assert status==403 and not calls
+    status,_=asyncio.run(call(app,"POST",path+"challenge",ops_env,{}))
+    assert status==200 and calls[-1]=={"op":"frontend_update_challenge","actor":"admin"}
+    body={"nonce":"a"*64,"confirmation":"UPDATE","out_of_band":True}
+    for field in ("target","image","command"):
+        status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,{**body,field:"lancache"}))
+        assert status==422 and len(calls)==1
+    status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,{**body,"out_of_band":False}))
+    assert status==400 and len(calls)==1
+    status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,body))
+    assert status==202 and calls[-1]=={"op":"frontend_update_execute","actor":"admin",**body}
+
+def test_prepare_disk_requires_actor_bound_review_and_exact_root_payload(tmp_path):
+    calls=[]
+    fields={"identity":"wwn-0x1234","device":"/dev/sdc","size_bytes":1073741824,"filesystem":"xfs"}
+    confirmation="PREPARE wwn-0x1234"
+    def helper(kind,payload,timeout=16):
+        assert kind=="prepare"
+        calls.append(payload.copy())
+        if payload=={"op":"status"}:
+            return {"schema":1,"ok":True,"status":{"available":True,"reason":"Approved.",**fields}}
+        if payload=={"op":"preview"}:
+            return {"schema":1,"ok":True,"preview":{"action":"prepare-disk","token":"a"*64,"confirmation":confirmation,
+                                                    "expires_in":120,**fields}}
+        assert payload=={"op":"apply","token":"a"*64,"confirmation":confirmation}
+        return {"schema":1,"ok":True,"result":{"verified":True,"cache_enrolled":False,"filesystem":"xfs",
+                "uuid":"12345678-0000-0000-0000-000000000001","mount":"/mnt/xcache-prepared/12345678-0000-0000-0000-000000000001"}}
+    a=h.Agent(tmp_path,admin_ready=lambda k:k=="prepare",admin_runner=helper,delay=lambda _:None,boot=lambda:"boot-1")
+    assert a.dispatch({"op":"storage_prepare_status","actor":"admin"})["available"]
+    with pytest.raises(h.Rejected):
+        a.dispatch({"op":"storage_prepare_preview","actor":"admin","device":"/dev/sda"})
+    p=a.dispatch({"op":"storage_prepare_preview","actor":"admin"})
+    assert "token" not in p and p["confirmation"]==confirmation
+    request={"op":"storage_prepare_execute","actor":"other","nonce":p["nonce"],"confirmation":confirmation}
+    with pytest.raises(h.Rejected): a.dispatch(request)
+    with pytest.raises(h.Rejected): a.dispatch(request|{"actor":"admin","confirmation":"PREPARE wwn-wrong"})
+    with pytest.raises(h.Rejected): a.dispatch(request|{"actor":"admin"})
+    p=a.storage_prepare_preview("admin")
+    result=a.storage_prepare_submit("admin",p["nonce"],confirmation)
+    assert wait_job(a,"succeeded")["id"]==result["id"]
+    assert a.jobs[-1]["result"]["cache_enrolled"] is False
+    assert [r["op"] for r in calls]==["status","preview","preview","apply"]
+    with pytest.raises(h.Rejected): a.storage_prepare_submit("admin",p["nonce"],confirmation)
+
+
+def test_prepare_disk_routes_are_mutation_authorized_and_no_arbitrary_disk(ops_env,monkeypatch):
+    app=FastAPI()
+    app.include_router(appliance.router)
+    calls=[]
+    monkeypatch.setattr(appliance,"relay",lambda data:calls.append(data) or {"available":False})
+    path="/api/appliance/storage/prepare/"
+    invalid={**ops_env,"X-XCache-Relay":"b"*64}
+    status,_=asyncio.run(call(app,"GET",path+"status",invalid))
+    assert status==403 and not calls
+    status,_=asyncio.run(call(app,"POST",path+"preview",invalid,{}))
+    assert status==403 and not calls
+    status,_=asyncio.run(call(app,"POST",path+"preview",ops_env,{"device":"/dev/sda"}))
+    assert status==422 and not calls
+    status,_=asyncio.run(call(app,"POST",path+"preview",ops_env,{}))
+    assert status==200 and calls==[{"op":"storage_prepare_preview","actor":"admin"}]
+    body={"nonce":"a"*64,"confirmation":"PREPARE wwn-0x1234"}
+    status,_=asyncio.run(call(app,"POST",path+"execute",invalid,body))
+    assert status==403 and len(calls)==1
+    status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,body|{"device":"/dev/sda"}))
+    assert status==422 and len(calls)==1
+    status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,body))
+    assert status==202 and calls[-1]=={"op":"storage_prepare_execute","actor":"admin",**body}
+
+
+def test_prepare_worker_uses_fixed_systemd_unit_and_does_not_retry(tmp_path,monkeypatch):
+    from pathlib import Path
+    assert h.digest((Path(__file__).parents[1]/"appliance/xcache-disk-prepare.service").read_bytes())==h.PREPARE_UNIT_SHA
+    monkeypatch.setattr(h,"PREPARE_SPOOL",tmp_path)
+    monkeypatch.setattr(h,"prepare_worker_ready",lambda:True)
+    real_lstat=Path.lstat
+    def lstat(path):
+        actual=real_lstat(path)
+        if path==tmp_path:
+            return SimpleNamespace(st_uid=0,st_mode=actual.st_mode)
+        return actual
+    monkeypatch.setattr(Path,"lstat",lstat)
+    calls=[]; fail=[False]
+    def command(argv,timeout=90):
+        calls.append(argv)
+        if argv==("/usr/bin/systemctl","show",h.PREPARE_WORKER,"-p","ActiveState","--value"):
+            return SimpleNamespace(returncode=0,stdout="inactive\n")
+        assert argv==("/usr/bin/systemctl","start","--wait",h.PREPARE_WORKER)
+        request=tmp_path/"disk-preparation-request.json"
+        if fail[0]:
+            return SimpleNamespace(returncode=1,stdout="")
+        data=json.loads(request.read_text())
+        assert data["payload"]=={"op":"status"}
+        request.unlink()
+        h.atomic_file(tmp_path/"disk-preparation-response.json",json.dumps({"request_id":data["request_id"],"reply":{"schema":1,"ok":True}}).encode())
+        return SimpleNamespace(returncode=0,stdout="")
+    monkeypatch.setattr(h,"command",command)
+    assert h.prepare_worker_request({"op":"status"})=={"schema":1,"ok":True}
+    assert not list(tmp_path.iterdir())
+    fail[0]=True
+    with pytest.raises(h.Rejected): h.prepare_worker_request({"op":"status"})
+    assert (tmp_path/"disk-preparation-request.json").exists()
+    with pytest.raises(h.Rejected): h.prepare_worker_request({"op":"status"})
+    assert sum(argv[2]=="--wait" for argv in calls if len(argv)>2)==2
+
+def test_os_upgrade_pins_actor_plan_and_worker_result(agent,runner,monkeypatch):
+    from pathlib import Path
+    assert h.digest((Path(h.__file__).parent/"os-upgrade.py").read_bytes())==h.OS_UPGRADE_HELPER_SHA
+    assert h.digest((Path(h.__file__).parent/"xcache-os-upgrade.service").read_bytes())==h.OS_UPGRADE_UNIT_SHA
+    observed={"supported":False,"plan_sha":None,"packages":[],"expires":None,"job":None,
+              "busy":False,"recovery_required":False}
+    monkeypatch.setattr(h,"os_worker_status",lambda _:dict(observed))
+    with pytest.raises(h.Rejected):
+        agent.dispatch({"op":"os_upgrade_challenge","actor":"admin"})
+    observed.update(supported=True,plan_sha="a"*64,packages=[{"name":"curl","from":"1","to":"2","arch":"amd64"}],
+                    expires=int(time.time())+600)
+    monkeypatch.setattr(agent,"power_profile_ready",lambda:True)
+    req={"op":"os_upgrade_execute","actor":"admin","nonce":agent.dispatch({"op":"os_upgrade_challenge","actor":"admin"})["nonce"],
+         "confirmation":"UPDATE","out_of_band":True}
+    for bad in ({**req,"actor":"other"},{**req,"confirmation":"REFRESH"},{**req,"out_of_band":False},
+                {**req,"out_of_band":1},{**req,"package":"curl"},{**req,"command":"apt upgrade"}):
+        with pytest.raises(h.Rejected):
+            agent.dispatch(bad)
+    observed["plan_sha"]="b"*64
+    with pytest.raises(h.Rejected):agent.dispatch(req)
+    assert not runner.calls
+    req["nonce"]=agent.dispatch({"op":"os_upgrade_challenge","actor":"admin"})["nonce"]
+    agent_runner=agent.runner
+    def execute(argv,timeout=90):
+        assert argv==h.OS_UPGRADE_START
+        activation=json.loads((agent.state/"os-upgrade-activation.json").read_text())
+        assert activation["plan_sha"]=="b"*64 and h.IDENT.fullmatch(activation["id"])
+        (agent.state/"os-upgrade-activation.json").unlink()
+        observed.update(job={"id":activation["id"],"phase":"completed","percent":100},supported=False)
+        return agent_runner(argv,timeout)
+    agent.runner=execute
+    job=agent.dispatch(req)
+    assert wait_job(agent,"succeeded")["id"]==job["id"]
+    result=agent.os_upgrade_status("admin")["job"]
+    assert result["phase"]=="completed" and result["percent"]==100 and result["result"]["verified"]
+    # Durable result reconciles a matching interrupted agent record.
+    agent.jobs[-1]["state"]="interrupted"; agent.persist()
+    assert agent.os_upgrade_status("admin")["job"]["state"]=="succeeded"
+    assert json.loads((agent.state/"jobs.json").read_text())[-1]["state"]=="succeeded"
+    assert agent.os_upgrade_status("other")["job"] is None
+    with pytest.raises(h.Rejected):agent.dispatch(req)
+    assert runner.calls==[h.OS_UPGRADE_START]
+    # An agent restart must not allow unrelated service mutations during an
+    # actual independent worker operation or its unresolved external recovery.
+    observed.update(busy=True,recovery_required=False)
+    with pytest.raises(h.Rejected):
+        agent.dispatch({"op":"challenge","actor":"admin","action":"restart","target":"frontend"})
+    observed.update(busy=False,recovery_required=True)
+    with pytest.raises(h.Rejected):
+        agent.dispatch({"op":"challenge","actor":"admin","action":"restart","target":"frontend"})
+
+
+def test_os_upgrade_secure_api_no_package_or_command_parameters(ops_env,monkeypatch):
+    app=FastAPI();app.include_router(appliance.router)
+    calls=[]
+    def relay(data):
+        calls.append(data);return {"nonce":"a"*64}
+    monkeypatch.setattr(appliance,"relay",relay)
+    path="/api/appliance/updates/os/"
+    status,_=asyncio.run(call(app,"GET",path+"status",{**ops_env,"X-XCache-Relay":"b"*64}))
+    assert status==403 and not calls
+    status,_=asyncio.run(call(app,"GET",path+"status",ops_env))
+    assert status==200 and calls[-1]=={"op":"os_upgrade_status","actor":"admin"}
+    status,_=asyncio.run(call(app,"POST",path+"challenge",{**ops_env,"Origin":"https://other.example"},{}))
+    assert status==403 and len(calls)==1
+    status,_=asyncio.run(call(app,"POST",path+"challenge",ops_env,{}))
+    assert status==200 and calls[-1]=={"op":"os_upgrade_challenge","actor":"admin"}
+    body={"nonce":"a"*64,"confirmation":"UPDATE","out_of_band":True}
+    for field in ("package","version","command","source"):
+        status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,{**body,field:"curl"}))
+        assert status==422 and len(calls)==2
+    status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,{**body,"out_of_band":False}))
+    assert status==400 and len(calls)==2
+    status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,body))
+    assert status==202 and calls[-1]=={"op":"os_upgrade_execute","actor":"admin",**body}

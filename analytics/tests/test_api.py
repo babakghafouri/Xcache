@@ -301,3 +301,23 @@ def test_appliance_scoped_telemetry_never_returns_generic_devices(monkeypatch):
     assert snapshot['network']==net and snapshot['storage']==disk
     delta=api.telemetry_payload('veth','sda',False,'appliance')
     assert delta['network']['point']['rx_bps']==1 and delta['storage']['point']['read_bps']==2
+
+
+def test_primary_network_scope_ignores_interface_hint_but_keeps_storage_selection(monkeypatch):
+    import backend.main as api
+    net={'available':True,'interface':'ens34','interfaces':['ens34'],'scope':'appliance','points':[{'ts':'test','rx_bps':8,'tx_bps':16}]}
+    disk={'available':True,'device':'sdb','points':[{'timestamp':'test','read_bps':2}]}
+    monkeypatch.setattr(api.network,'appliance_snapshot',lambda:dict(net))
+    def unexpected_generic_network(*args):
+        raise AssertionError('primary network scope must not read the generic interface selection')
+    monkeypatch.setattr(api.network,'snapshot',unexpected_generic_network)
+    def selected_storage(device):
+        assert device=='sdb'
+        return dict(disk)
+    monkeypatch.setattr(api.storage_io,'snapshot',selected_storage)
+    monkeypatch.setattr(api.resources,'snapshot',lambda:{'available':True,'points':[]})
+    snapshot=api.telemetry_payload('veth','sdb',True,'primary-network')
+    assert snapshot['network']==net and snapshot['storage']==disk
+    delta=api.telemetry_payload('br0','sdb',False,'primary-network')
+    assert delta['network']['point']==net['points'][0]
+    assert delta['storage']['point']==disk['points'][0]

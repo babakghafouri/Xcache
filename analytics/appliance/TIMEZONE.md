@@ -1,0 +1,5 @@
+# Change the host timezone
+
+Information now contains the observed configuration and Time Zone, with no duplicate power or backup controls. Select an installed host timezone, review the current and target values, then apply. The authenticated same-origin route and fixed local agent use `timedatectl list-timezones`; a typed shell/path or a timezone not in the host list is rejected. The one-use actor-bound confirmation expires after 60 seconds. The worker rechecks the previous observed zone and the target before invoking only `timedatectl set-timezone <validated-zone>`, then rereads the host timezone before success. The previous and target zone and result are recorded in Recent operations. If a change cannot be verified, inspect current status before retrying.
+
+This changes local time display and local-time schedules, not UTC time, NTP, hardware clock, cache data, DNS or Docker. Backup & Restore, reboot and guarded remote shutdown are available only in Maintenance. No production timezone or power state is changed by tests; agent tests use a fake timedatectl runner and the browser uses fixed mock API responses.

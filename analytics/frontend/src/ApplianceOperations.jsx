@@ -1,4 +1,5 @@
 import {StoragePanel,NetworkPanel} from './ApplianceAdmin.jsx';
+import {ShutdownControl} from './ShutdownControl.jsx';
 import React,{useEffect,useRef,useState} from 'react';
 import {get,fetchBackupArchive} from './api';
 import {operationLabels,operationComponents,summarizeOperations,jobStatus} from './operationsModel.js';
@@ -76,7 +77,7 @@ export function ApplianceOperations(){
   refresh();const timer=setInterval(refresh,5000);
   return ()=>{stopped=true;clearInterval(timer);request?.abort()}
  },[refreshKey]);
- const active=snapshot?.jobs?.some(j=>['queued','running','reboot_requested'].includes(j.state));
+ const active=snapshot?.jobs?.some(j=>['queued','running','reboot_requested','shutdown_requested'].includes(j.state));
  const writeAllowed=window.isSecureContext===true&&snapshot?.write_allowed!==false;
  const disabled=busy||!snapshot?.available||active||downloading!==null||!writeAllowed;
  const backups=(snapshot?.backup_ids||[]).filter(id=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)).slice().reverse();
@@ -84,7 +85,7 @@ export function ApplianceOperations(){
  const latestBackupJob=snapshot?.jobs?.find(job=>job.id===latestBackup);
  const backupPending=snapshot?.jobs?.some(job=>job.action==='backup'&&['queued','running'].includes(job.state));
  const components=operationComponents(snapshot),summary=summarizeOperations(components),total=summary.reduce((n,row)=>n+row.count,0);
- const growth=(snapshot?.jobs||[]).filter(job=>job.action==='grow').at(-1);
+ const growth=(snapshot?.jobs||[]).filter(job=>['grow','prepare-disk'].includes(job.action)).at(-1);
  const attention=summary.find(row=>row.tone==='danger')?.count||0;
  const transitioning=summary.find(row=>row.tone==='transition')?.count||0;
  const unknown=summary.find(row=>row.tone==='neutral')?.count||0;
@@ -194,10 +195,10 @@ export function ApplianceOperations(){
     </div>
     {active&&<p role="status" className="au-note">A host operation is in progress. Wait for its result before starting another.</p>}
     <div className="ops-disclosures">
-     <MaintenanceSection {...disclosure('network','Network Settings','Interface, IPv4, gateway and DNS · validated preview','⇄',{tone:snapshot.network_supported?'active':'neutral',label:snapshot.network_supported?'Preview only':'Unavailable'})}>
+     <MaintenanceSection {...disclosure('network','Network Settings','Interface, IPv4, gateway and DNS · validated timed trials','⇄',{tone:snapshot.network_supported?'active':'neutral',label:snapshot.network_supported?'Status & edit':'Unavailable'})}>
       <NetworkPanel {...adminProps} supported={snapshot.network_supported===true}/>
      </MaintenanceSection>
-     <MaintenanceSection {...disclosure('storage','Disks & Storage','Cache capacity, protected disks and enrolled-volume growth','▤',{tone:snapshot.storage_supported?'running':'neutral',label:snapshot.storage_supported?(snapshot.profile==='legacy'?'Read only':'Managed'):'Unavailable'})}>
+     <MaintenanceSection {...disclosure('storage','Disks & Storage','Cache capacity, protected disks and enrolled-volume growth','▤',{tone:snapshot.storage_supported?'running':'neutral',label:snapshot.storage_supported?(snapshot.profile==='legacy'?'Reviewed':'Managed'):'Unavailable'})}>
       <StoragePanel {...adminProps} supported={snapshot.storage_supported===true} job={growth} onAccepted={(job,message)=>{setNotice(message);setSnapshot(s=>s?{...s,jobs:[...(s.jobs||[]),job]}:s)}}/>
      </MaintenanceSection>
      <MaintenanceSection {...disclosure('services','Services','Observed host services and container restarts','◉',{tone:attention?'danger':transitioning?'transition':unknown||!total?'neutral':'running',label:attention?attention+' need attention':transitioning?transitioning+' transitioning':unknown?unknown+' unknown':total?total+' observed':'No data'})}>
@@ -241,7 +242,7 @@ export function ApplianceOperations(){
      </section>}
       </div>
      </MaintenanceSection>
-     <MaintenanceSection {...disclosure('system','System','Dashboard password and controlled server reboot','⚙',{tone:snapshot.password_recovery_required?'danger':'neutral',label:snapshot.password_recovery_required?'Recovery required':'Admin actions'})}>
+     <MaintenanceSection {...disclosure('system','System','Dashboard password and controlled server power','⚙',{tone:snapshot.password_recovery_required?'danger':'neutral',label:snapshot.password_recovery_required?'Recovery required':'Admin actions'})}>
       <div className="ops-action-grid">
      {(snapshot.password_supported||snapshot.password_recovery_required)&&<section className="ops-action-card"><h3>Change dashboard password</h3>
       <p>Changes the web dashboard only, not Linux, SSH, DNS or the cache. The current password is verified by the appliance; changing it briefly recreates the dashboard frontend. You may need to sign in again.</p>
@@ -258,13 +259,14 @@ export function ApplianceOperations(){
       <label className="field" htmlFor="ops-reboot"><span>Type REBOOT to confirm server reboot</span><input id="ops-reboot" value={rebootText} onChange={e=>setRebootText(e.target.value)} autoComplete="off"/></label>
       <button className="ops-danger-button" type="button" disabled={disabled||snapshot.reboot_supported===false||rebootText!=='REBOOT'} onClick={()=>perform('reboot','host',rebootText)}>Reboot server</button>
      </section>
+     <ShutdownControl disabled={disabled} post={post} onBusy={setBusy} refreshKey={refreshKey} onAccepted={job=>{setNotice("Power action accepted. Check recent operations; the dashboard may disconnect.");setSnapshot(s=>s?{...s,jobs:[...(s.jobs||[]),job]}:s)}}/>
       </div>
      </MaintenanceSection>
      <MaintenanceSection {...disclosure('recent','Recent operations','Operation status and rollback history','◷',{tone:lastJob?jobStatus(lastJob.state).tone:'neutral',label:lastJob?jobStatus(lastJob.state).label:'No activity'})}>
     {!snapshot.jobs?.length&&<p className="dash-note">No operations recorded yet.</p>}
     <div className="ops-job-list" role="list" aria-label="Recent operations">
      {(snapshot.jobs||[]).slice().reverse().map(job=><article role="listitem" className="ops-job" key={job.id}>
-      <div><strong>{job.action} / {nameFor(job.target)}</strong><small>{new Date(job.created_at*1000).toLocaleString()} · {job.id.slice(0,8)}</small>{job.action==='password'&&['failed','interrupted'].includes(job.state)&&<small>Check local recovery status before retrying.</small>}{job.rollback_id&&<small>Rollback {job.rollback_id.slice(0,8)}{job.rollback_state?' · '+job.rollback_state.replaceAll('_',' '): ''}</small>}</div>
+      <div><strong>{job.action==='prepare-disk'?'Prepare spare disk':job.action} / {job.action==='timezone'?job.target:nameFor(job.target)}</strong><small>{new Date(job.created_at*1000).toLocaleString()} · {job.id.slice(0,8)}</small>{job.action==='password'&&['failed','interrupted'].includes(job.state)&&<small>Check local recovery status before retrying.</small>}{job.rollback_id&&<small>Rollback {job.rollback_id.slice(0,8)}{job.rollback_state?' · '+job.rollback_state.replaceAll('_',' '): ''}</small>}</div>
       <StateChip state={jobStatus(job.state)}/>
      </article>)}
     </div>

@@ -212,5 +212,147 @@ class NetworkTests(unittest.TestCase):
         self.assertFalse(self.manager.marker.exists())
         self.assertNotIn((net.NETPLAN,"try","--timeout","120"), self.calls)
 
+LEGACY = VM_DHCP.replace(b"      optional: true\n      nameservers:\n        search: [example.net]", b"      optional: true\n      dhcp4-overrides: {use-dns: false}\n      dhcp6-overrides: {use-dns: false}\n      nameservers:\n        addresses: [192.0.2.53, 192.0.2.54]\n        search: [example.net]", 1)
+
+
+class RemoteNetworkTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.base=pathlib.Path(self.temp.name)
+        self.path=self.base/"00-installer-config.yaml"
+        self.path.write_bytes(LEGACY); self.path.chmod(0o600)
+        self.web_enable=self.base/"approved.json"
+        self.clock=100.0
+        self.calls=[]
+        self.failure=None
+        self.manager=FixtureManager(self.base,owner=os.geteuid(),web_enable=self.web_enable,
+            now=lambda:self.clock,runner=self.run_command,connectivity=lambda *_: True)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def approve(self,origin="https://192.0.2.20:8443"):
+        self.web_enable.write_text(json.dumps({"schema":1,"origin":origin,"out_of_band_verified":True}))
+        self.web_enable.chmod(0o600)
+
+    def run_command(self,argv,**kwargs):
+        self.calls.append(argv)
+        if argv==(net.NETPLAN,"get"): return 0,self.path.read_text()
+        if argv[:2]==(net.NETPLAN,"generate"): return 0,""
+        if argv==(net.NETPLAN,"apply"): return (1 if self.failure=="apply" and self.path.read_bytes()!=LEGACY else 0),""
+        if argv[:2]==(net.SYSTEMCTL,"is-enabled"): return 0,""
+        if argv[:2]==(net.SYSTEMCTL,"stop"): return 0,""
+        if argv[:2]==(net.SYSTEMD_RUN,"--unit=xcache-network-rollback"):
+            return (1 if self.failure=="timer" else 0),""
+        if argv[:2]==(net.SYSTEMD_RUN,"--unit=xcache-network-web-trial"):
+            return (1 if self.failure=="worker" else 0),""
+        chosen=net.simple_interface(net.parse_yaml(self.path.read_bytes()),"ens34")
+        if argv==(net.IP,"-j","-4","route","show","default"):
+            return 0,json.dumps([{"dst":"default","dev":"ens34","gateway":chosen["gateway"] or "192.0.2.1","metric":100}])
+        if argv==(net.IP,"-j","-4","addr","show","dev","ens34"):
+            address=chosen["address"] or "192.0.2.10/24"
+            ip,prefix=address.split("/")
+            return 0,json.dumps([{"ifname":"ens34","addr_info":[{"family":"inet","scope":"global","local":ip,"prefixlen":int(prefix)}]}])
+        if argv==(net.IP,"-j","link","show","dev","ens34"):
+            return 0,json.dumps([{"ifname":"ens34","link_type":"ether","address":VM_MAC}])
+        if argv==(net.RESOLVE,"dns","ens34"):
+            return 0,"Link 2 (ens34): "+ " ".join(chosen["dns"])+"\n"
+        raise AssertionError(argv)
+
+    def queue(self):
+        self.approve()
+        preview=self.manager.plan(NEW)["public"]
+        self.assertTrue(preview["web_apply"])
+        return self.manager.begin_remote(NEW,"admin",preview["fingerprint"],"APPLY")
+
+    def test_existing_legacy_dns_overrides_preserved_and_preview_only_without_review(self):
+        status=self.manager.plan()["public"]
+        self.assertEqual(status["configured"]["dns"],["192.0.2.53","192.0.2.54"])
+        p=self.manager.plan(NEW)
+        self.assertFalse(p["public"]["web_apply"])
+        self.assertIn(VM_BINDING,p["candidate"])
+        chosen=net.parse_yaml(p["candidate"])["network"]["ethernets"]["ens34"]
+        self.assertEqual(chosen["dhcp4-overrides"],{"use-dns":False})
+        self.assertEqual(chosen["dhcp6-overrides"],{"use-dns":False})
+        self.assertTrue(chosen["dhcp6"])
+        self.assertEqual(self.path.read_bytes(),LEGACY)
+
+    def test_web_trial_arms_timer_before_write_and_confirm_only_new_origin(self):
+        start=self.queue()
+        self.assertEqual(start["state"],"queued")
+        self.assertEqual(self.path.read_bytes(),LEGACY)
+        self.assertNotIn((net.NETPLAN,"apply"),self.calls)
+        self.assertTrue(self.manager.marker.exists())
+        self.assertLess(next(i for i,c in enumerate(self.calls) if c[:2]==(net.SYSTEMD_RUN,"--unit=xcache-network-rollback")),
+                        next(i for i,c in enumerate(self.calls) if c[:2]==(net.SYSTEMD_RUN,"--unit=xcache-network-web-trial")))
+        self.assertNotIn("token",self.manager.remote_status("admin",start["origin"]))
+        self.manager.apply_remote()
+        self.assertEqual(net.simple_interface(net.parse_yaml(self.path.read_bytes()),"ens34"),NEW)
+        self.assertNotIn("token",self.manager.remote_status("admin","https://192.0.2.10:8443"))
+        status=self.manager.remote_status("admin",start["origin"])
+        self.assertEqual(status["state"],"awaiting_confirmation")
+        with self.assertRaises(net.NetworkError):
+            self.manager.confirm_remote("other",start["origin"],status["token"],"KEEP")
+        with self.assertRaises(net.NetworkError):
+            self.manager.confirm_remote("admin","https://192.0.2.10:8443",status["token"],"KEEP")
+        self.assertEqual(self.manager.confirm_remote("admin",start["origin"],status["token"],"KEEP"),{"state":"confirmed"})
+        self.assertFalse(self.manager.marker.exists())
+        self.assertEqual(self.manager.remote_status("admin",start["origin"]),{"state":"none"})
+        with self.assertRaises(net.NetworkError):
+            self.manager.confirm_remote("admin",start["origin"],status["token"],"KEEP")
+
+    def test_expired_trial_and_reboot_recovery_restore_exact_legacy_bytes(self):
+        for boot in (False,True):
+            self.clock=100.0
+            start=self.queue()
+            self.manager.apply_remote()
+            status=self.manager.remote_status("admin",start["origin"])
+            self.clock+=net.WEB_TIMEOUT
+            with self.assertRaises(net.NetworkError):
+                self.manager.confirm_remote("admin",start["origin"],status["token"],"KEEP")
+            self.manager.recover(boot=boot)
+            self.assertEqual(self.path.read_bytes(),LEGACY)
+            self.assertFalse(self.manager.marker.exists())
+
+    def test_unavailable_timer_or_failed_apply_never_commits(self):
+        self.failure="timer"
+        self.approve()
+        p=self.manager.plan(NEW)["public"]
+        with self.assertRaisesRegex(net.NetworkError,"rollback timer"):
+            self.manager.begin_remote(NEW,"admin",p["fingerprint"],"APPLY")
+        self.assertEqual(self.path.read_bytes(),LEGACY)
+        self.assertFalse(self.manager.marker.exists())
+        self.failure="apply"
+        self.queue()
+        with self.assertRaisesRegex(net.NetworkError,"previous settings restored"):
+            self.manager.apply_remote()
+        self.assertEqual(self.path.read_bytes(),LEGACY)
+        self.assertFalse(self.manager.marker.exists())
+
+    def test_unapproved_or_stale_preview_cannot_start(self):
+        self.approve("https://192.0.2.10:8443")
+        p=self.manager.plan(NEW)["public"]
+        self.assertFalse(p["web_apply"])
+        with self.assertRaises(net.NetworkError):
+            self.manager.begin_remote(NEW,"admin",p["fingerprint"],"APPLY")
+        self.approve()
+        p=self.manager.plan(NEW)["public"]
+        self.path.write_bytes(LEGACY+b"# modified\n")
+        with self.assertRaises(net.NetworkError):
+            self.manager.begin_remote(NEW,"admin",p["fingerprint"],"APPLY")
+        self.assertFalse(self.manager.marker.exists())
+
+    def test_dhcp_custom_dns_preview_preserves_override_flags(self):
+        self.approve("https://192.0.2.10:8443")
+        desired={"mode":"dhcp","address":None,"gateway":None,"dns":["192.0.2.55"]}
+        p=self.manager.plan(desired)
+        self.assertTrue(p["public"]["web_apply"])
+        obj=net.parse_yaml(p["candidate"])["network"]["ethernets"]["ens34"]
+        self.assertEqual(obj["nameservers"]["addresses"],["192.0.2.55"])
+        self.assertEqual(obj["dhcp4-overrides"],{"use-dns":False})
+        self.assertEqual(obj["dhcp6-overrides"],{"use-dns":False})
+        self.assertEqual(self.path.read_bytes(),LEGACY)
+
+
 if __name__ == "__main__":
     unittest.main()

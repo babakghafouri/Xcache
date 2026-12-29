@@ -40,7 +40,7 @@ export function Topbar({tab,onNavigate,theme,toggleTheme,onRefresh,auto,setAuto,
   {nav&&<nav ref={menu} className="md-menu md-nav-grouped" id="xcache-navigation" aria-label="Pages" onBlur={e=>{if(e.relatedTarget&&!menu.current?.contains(e.relatedTarget)&&e.relatedTarget!==trigger.current)setNav(false)}}>
     {navigationGroups.map(group=><div className="md-nav-group" role="group" aria-labelledby={'nav-'+group.id} key={group.id}>
       <h2 className="md-nav-heading" id={'nav-'+group.id}>{group.label}</h2>
-      {group.keys.map(key=>{const [,name,icon]=pageMeta(key);return <button type="button" key={key} data-page={key} aria-current={key===tab?'page':undefined} onClick={()=>select(key)}><span className="md-nav-glyph" aria-hidden="true">{icon}</span><span>{name}</span>{key==='reports'&&<small className="md-nav-context" aria-hidden="true">30d</small>}</button>})}
+      {group.keys.map(key=>{const [,name,icon]=pageMeta(key);return <button type="button" key={key} data-page={key} aria-current={key===tab?'page':undefined} onClick={()=>select(key)}><span className="md-nav-glyph" aria-hidden="true">{icon}</span><span>{name}</span></button>})}
     </div>)}
   </nav>}
  </header>;
