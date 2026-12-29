@@ -74,9 +74,9 @@ The current fixture tests derive *different fixture image digests from the
 same actual code/base* and use genuine registry pulls and replacement;
 that is not certification of an unpublished real upgrade pair. The
 publisher must retain exact-pair evidence and sign only tested compatible
-transitions. The upcoming product publication pipeline must include this
-separate service catalog, candidate-specific tests and signature issuance
-before service availability becomes real.
+transitions. The protected source-only workflows described below enforce this separate
+service catalog and candidate-specific evidence; no catalog has been signed
+or published by implementing them.
 
 ClickHouse is excluded: an actual stateful database-version transition
 requires a version-specific migration/downgrade plan and a demonstrated
@@ -102,6 +102,11 @@ startup configuration and live service identity. Schema:
   `docker-compose.collector-update.yml`, with SHA field null).
   Cache project/service/workdir are strictly lancache/monolithic//opt/lancache;
   Collector lancache-analytics/collector//opt/xcache-analytics/analytics.
+  For Collector alongside coordinated Product updates, explicitly enroll the
+  canonical `docker-compose.product-update.yml` with `sha256:null` immediately
+  before the Collector's final override. Its exact two pinned Backend/Frontend
+  refs and actual healthy running identities must match the effective Compose
+  and reviewed startup invocation. It is never changed by the Collector worker.
   Other legacy override files are explicitly allowlisted. Changing the
   Compose topology or independently modifying a previously reviewed file
   requires re-enrollment; ordinary service releases don't.
@@ -139,3 +144,38 @@ and no other web mutation until independent recovery is reviewed.
 No automatic updates, pruning, OS install, database upgrade or reboot.
 Do not enable on production until the complete runtime rehearsal and
 publisher/registry trust are available.
+
+## Protected publisher workflows (manual; not a deployment)
+
+1. Once the source is reviewed and merged and an exact stable product release
+   exists for current main, dispatch **XCache verify actual service pair** for
+   one fixed service with two *already published* exact digest references and
+   the intended service version and increasing sequence. It performs real
+   forward and reverse transitions on the same retained synthetic data/state,
+   plus unrelated-service and same-version database recovery tests. A normal
+   PR fixture, tag-only test, or synthetic image variant cannot emit the
+   immutable actual-pair evidence required for publication.
+2. Dispatch **XCache stage tested service catalog**, providing the exact
+   latest stable product version, successful actual pair run ID and immutable
+   evidence artifact ID per intended service. The stage script verifies current
+   main, workflow identity/path, event, successful attempt, same commit and
+   artifact checksums, then produces an unsigned catalog and provenance receipt.
+3. Independently review the evidence and staged manifest; configure required
+   human reviewers and prevent self-review in the repository's `xcache-release`
+   protected environment. Keep the same out-of-band reviewed Ed25519 publisher
+   private key solely in the environment secret
+   `XCACHE_RELEASE_SIGNING_KEY_B64`; never a repo-level fallback. The workflow
+   only runs after explicit `PUBLISH TESTED XCACHE SERVICE CATALOG` confirmation
+   and environment approval; it refuses publication unless the environment API
+   confirms independent required reviewers and self-review disabled. It then
+   re-verifies exact main, stable release commit,
+   immutable stage receipt and original evidence before signing. It attaches
+   exactly the catalog and detached signature to the existing release, refuses
+   existing asset names and verifies the uploaded SHA/size. It never creates an
+   OCI tag, product release, or contacts a production host.
+
+If current main or stable release changes, the evidence must be rehearsed
+and staged again. A failed, expired, missing, synthetic or incompatible pair
+cannot be published. This workflow does not itself configure reviewer
+protection, enroll a host, or replace a running service. Actual-vendor pair
+and publisher approval remain prerequisites; ClickHouse update is excluded.

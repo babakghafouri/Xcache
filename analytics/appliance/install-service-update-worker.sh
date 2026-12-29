@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 [[ $(id -u) == 0 && "${1:-}" == --reviewed-service-worker && $# == 1 ]] || { echo 'Root review of the worker is required.' >&2; exit 1; }
 source=service-update.py
-expected=99923ef96e813f7684df193bd9ea1e0071d165c956a9d51583f094eb33bfcad8
+expected=8f33d72d8d6da34ef5d14bf353d36947c047cbe706b5a063809f5f4f99418c20
 [[ $(sha256sum "$source" | cut -d' ' -f1) == "$expected" ]] || { echo 'Source checksum differs.' >&2; exit 1; }
 dest=/usr/local/lib/xcache-ops/service-update.py
 install -d -o root -g root -m 755 /usr/local/lib/xcache-ops

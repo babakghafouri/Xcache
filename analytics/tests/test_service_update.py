@@ -71,6 +71,8 @@ def test_fixed_service_worker_argv_and_no_database_target():
     args=h.service_worker_command("cache","a"*64,"b"*32)
     assert args[-4:]==("--apply","cache","a"*64,"b"*32)
     assert "--property=ProtectSystem=strict" in args
+    cap=next(v for v in args if v.startswith("--property=CapabilityBoundingSet="))
+    assert "CAP_NET_ADMIN" in cap and all(k not in cap for k in ("CAP_SYS_ADMIN","CAP_SYS_BOOT","CAP_NET_RAW"))
     assert all("image@" not in arg for arg in args)
     with pytest.raises(ValueError):h.service_worker_command("clickhouse","a"*64,"b"*32)
     with pytest.raises(ValueError):h.service_worker_command("cache","../../bad","b"*32)
@@ -107,3 +109,11 @@ def test_backend_relay_scope_not_browser_image(monkeypatch):
     assert calls[-1]=={"op":"service_catalog","actor":"admin","kind":"cache","manifest":"fixture","signature":"fixture"}
     with pytest.raises(Exception):appliance.ServiceReview(kind="cache",image="lancachenet/monolithic:latest")
     with pytest.raises(Exception):appliance.ServiceReview(kind="clickhouse")
+
+
+def test_product_peer_exact_canonical_format_only():
+    repo=w.PRODUCT_REPOS
+    raw=("services:\n  backend:\n    image: "+repo["backend"]+"@sha256:"+"a"*64+"\n  frontend:\n    image: "+repo["frontend"]+"@sha256:"+"b"*64+"\n").encode()
+    assert w.validate_product_peer(raw)
+    for wrong in (raw+b"  collector:\n    image: forbidden:latest\n",raw.replace(b"sha256:",b"tag:"),raw.replace(b"ghcr.io",b"untrusted.example")):
+        with pytest.raises(w.Refused):w.validate_product_peer(wrong)

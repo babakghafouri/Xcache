@@ -6,8 +6,10 @@ Collector source. A valid candidate differs by a fixture label only; a bad
 one fails health. This exercises the complete service worker + registry
 digest transition, not compatibility of an unpublished real version pair.
 """
+import argparse
 import base64
 import hashlib
+import re
 import importlib.machinery
 import importlib.util
 import json
@@ -105,7 +107,64 @@ class CacheWorker(w.Worker):
         b.request("fixture.tls.example",443,"/xcache-ci.bin",cert=FIX/"cert.pem")
 
 
+def actual_pair(args,kind):
+    if args.actual_kind!=kind:return None
+    repo=w.SCOPES[kind]["repo"]
+    images=[]
+    for digest in (args.previous_digest,args.candidate_digest):
+        ref=repo+"@"+digest
+        docker("pull",ref,timeout=360)
+        image=dimage(ref)
+        if ref not in (image.get("RepoDigests") or []):raise RuntimeError("Actual registry digest not verified")
+        images.append((ref,image["Id"]))
+    if images[0]==images[1] or images[0][1]==images[1][1]:raise RuntimeError("Distinct real images required")
+    # Explicit reverse transition exercises the actual destination→source
+    # pair over the same cache and Collector state, without an invented tag.
+    return repo,images+[images[0]]
+
+
+def arguments():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--actual-kind",choices=("cache","collector"))
+    parser.add_argument("--previous-digest")
+    parser.add_argument("--candidate-digest")
+    parser.add_argument("--release-version")
+    parser.add_argument("--sequence",type=int)
+    parser.add_argument("--evidence-out",type=Path)
+    args=parser.parse_args()
+    if args.actual_kind:
+        if (os.environ.get("GITHUB_EVENT_NAME")!="workflow_dispatch" or os.environ.get("GITHUB_REF")!="refs/heads/main"
+                or os.environ.get("GITHUB_REPOSITORY")!="babakghafouri/Xcache"
+                or not re.fullmatch(r"[a-f0-9]{40}",os.environ.get("GITHUB_SHA",""))
+                or not os.environ.get("GITHUB_RUN_ID","").isdigit() or not os.environ.get("GITHUB_RUN_ATTEMPT","").isdigit()
+                or not all(isinstance(d,str) and w.IMAGE_ID.fullmatch(d) for d in (args.previous_digest,args.candidate_digest))
+                or args.previous_digest==args.candidate_digest or not args.release_version or not w.VERSION.fullmatch(args.release_version)
+                or type(args.sequence) is not int or not 1<=args.sequence<2**31 or args.evidence_out is None):
+            parser.error("Actual pair evidence requires a main/manual exact digest pair and immutable workflow identity")
+        if run("git","-c","safe.directory="+str(ROOT),"-C",ROOT,"rev-parse","HEAD").stdout.strip()!=os.environ["GITHUB_SHA"]:
+            parser.error("Evidence checkout is not the exact workflow SHA")
+    elif any(x is not None for x in (args.previous_digest,args.candidate_digest,args.release_version,args.sequence,args.evidence_out)):
+        parser.error("Synthetic fixture cannot emit actual candidate evidence")
+    return args
+
+
+def emit_evidence(args,images):
+    if not args.actual_kind:return
+    checks=["real_registry_digests","forward_update","reverse_update_same_state","unchanged_related_services","unchanged_guard_mount_network","clickhouse_same_version_backup_restore"]
+    if args.actual_kind=="cache":checks+=["miss_hit","persistent_hit","tls_passthrough"]
+    if args.actual_kind=="collector":checks+=["persistent_spool_cursor","new_events_without_duplicates","unchanged_analytics_schema"]
+    raw={"schema":1,"rehearsal":"real-published-digest-pair","kind":args.actual_kind,
+         "commit":os.environ["GITHUB_SHA"],"run_id":int(os.environ["GITHUB_RUN_ID"]),"run_attempt":int(os.environ["GITHUB_RUN_ATTEMPT"]),
+         "version":args.release_version,"sequence":args.sequence,"previous":images[0][0],"previous_id":images[0][1],
+         "candidate":images[1][0],"candidate_id":images[1][1],"compatibility":w.SCOPES[args.actual_kind]["contract"],"checks":sorted(checks)}
+    if args.evidence_out.exists() or args.evidence_out.is_symlink():raise RuntimeError("Evidence output already exists")
+    with args.evidence_out.open("xb") as f:f.write(w.canonical(raw))
+    args.evidence_out.chmod(0o644)
+    print("Actual published digest pair verified; immutable evidence generated without publication.")
+
+
 def main():
+    args=arguments()
     if os.geteuid()!=0 or os.environ.get("GITHUB_ACTIONS")!="true":
         raise RuntimeError("Only disposable root GitHub Actions runner may execute")
     if any(p.exists() or p.is_symlink() for p in (BASE,ANALYTICS,FIX,MOUNT,UNIT,RULES,Path("/opt/lancache"),Path("/opt/xcache-analytics"))):
@@ -137,7 +196,7 @@ def main():
             time.sleep(1)
         else:raise RuntimeError("Fixture registry unavailable")
         docker("pull",PIN,timeout=300)
-        cache_repo,cache_images=candidate_images("cache",PIN,"HEALTHCHECK --interval=3s --timeout=3s --retries=5 CMD nginx -t >/dev/null 2>&1 || exit 1")
+        cache_repo,cache_images=actual_pair(args,"cache") or candidate_images("cache",PIN,"HEALTHCHECK --interval=3s --timeout=3s --retries=5 CMD nginx -t >/dev/null 2>&1 || exit 1")
         # Fixed old/new scope mirrors legacy names and project but only the
         # disposable registry is injected; production CLI has immutable scopes.
         c=w.SCOPES["cache"].copy()
@@ -188,7 +247,7 @@ def main():
         geodir=FIX/"geoip";geodir.mkdir(mode=0o755)
         access=logdir/"access.log";access.touch();access.chmod(0o644)
         docker("build","-f",ROOT/"analytics/collector/Dockerfile","-t","xcache-ci-collector:base",ROOT/"analytics",timeout=480)
-        collector_repo,collector_images=candidate_images("collector","xcache-ci-collector:base",None)
+        collector_repo,collector_images=actual_pair(args,"collector") or candidate_images("collector","xcache-ci-collector:base",None)
         scopes["collector"]=w.SCOPES["collector"].copy();scopes["collector"]["repo"]=collector_repo;scopes["collector"]["workdir"]=str(ANALYTICS)
         init=ANALYTICS/"init.sql";shutil.copyfile(ROOT/"analytics/clickhouse/init.sql",init);init.chmod(0o644)
         backup_cfg=ANALYTICS/"backup.xml"
@@ -246,11 +305,14 @@ def main():
             assert worker.layout(inspected(target))==layout and worker.siblings(kind)==siblings
             if kind=="collector":append_log(access,2);wait_count(2)
             sign(kind,images,1,2,2);approval=worker.status()["services"][kind];assert approval["supported"],approval
-            assert worker.apply(kind,approval["plan_sha"],("c" if kind=="cache" else "d")*32)==1
-            assert worker.record(kind)["phase"]=="rolled_back" and inspected(target)["Image"]==images[1][1],worker.record(kind)
+            result=worker.apply(kind,approval["plan_sha"],("c" if kind=="cache" else "d")*32)
+            if args.actual_kind==kind:
+                assert result==0 and worker.record(kind)["phase"]=="completed" and inspected(target)["Image"]==images[0][1],worker.record(kind)
+            else:
+                assert result==1 and worker.record(kind)["phase"]=="rolled_back" and inspected(target)["Image"]==images[1][1],worker.record(kind)
             assert worker.layout(inspected(target))==layout and worker.siblings(kind)==siblings
             if kind=="collector":append_log(access,3);wait_count(3)
-            print(kind+": real signed registry digest update and failed-health rollback; continuity and sibling identity verified")
+            print(kind+": real signed registry digest update and "+("reverse exact-pair update" if args.actual_kind==kind else "failed-health rollback")+"; continuity and sibling identity verified")
         # Same-version backup/restore only. A ClickHouse image replacement or
         # downgrade is NOT implemented or certified by this test.
         def sql(query):
@@ -262,6 +324,7 @@ def main():
         query("RESTORE TABLE analytics.traffic AS analytics.restore_fixture FROM Disk('backups','xcache-ci-backup')")
         assert query("SELECT count(),uniqExact(event_id),sum(bytes) FROM analytics.traffic FINAL")==query("SELECT count(),uniqExact(event_id),sum(bytes) FROM analytics.restore_fixture FINAL")
         print("ClickHouse same-version real backup/restore and event integrity verified; upgrade remains disabled")
+        emit_evidence(args,cache_images if args.actual_kind=="cache" else collector_images)
     finally:
         if ANALYTICS.exists():compose(ANALYTICS,"lancache-analytics",collector_files,"down","--volumes",check=False)
         if BASE.exists():compose(BASE,"lancache",cache_files,"down","--volumes",check=False)

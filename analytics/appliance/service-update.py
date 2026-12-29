@@ -29,6 +29,8 @@ JOB=re.compile(r"[a-f0-9]{32}\Z")
 IMAGE_ID=re.compile(r"sha256:[a-f0-9]{64}\Z")
 VERSION=re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,47}\Z")
 TERMINAL={"completed","rolled_back","failed_before_change","recovery_required"}
+PRODUCT_OVERRIDE="docker-compose.product-update.yml"
+PRODUCT_REPOS={"backend":"ghcr.io/babakghafouri/xcache-backend","frontend":"ghcr.io/babakghafouri/xcache-frontend"}
 SCOPES={
  "cache":{"project":"lancache","service":"monolithic","container":"lancache",
           "workdir":"/opt/lancache","network":"lancache_default","repo":"lancachenet/monolithic","override":"docker-compose.cache-update.yml",
@@ -184,6 +186,16 @@ def normalize_guard(obj):
     return sha(canonical(items))
 
 
+def validate_product_peer(raw,repos=PRODUCT_REPOS):
+    pattern=(r"services:\n  backend:\n    image: ("+re.escape(repos["backend"])+r"@sha256:[a-f0-9]{64})\n"
+             r"  frontend:\n    image: ("+re.escape(repos["frontend"])+r"@sha256:[a-f0-9]{64})\n")
+    try:text=raw.decode("ascii")
+    except UnicodeError:raise Refused("Unreviewed product peer override") from None
+    matched=re.fullmatch(pattern,text)
+    if not matched:raise Refused("Product peer override must contain only pinned web pair images")
+    return {"backend":matched[1],"frontend":matched[2]}
+
+
 def validate_policy(data,scope,kind):
     fields={"files","env_sha","config_sha","initial_ref","initial_id","sequence","mount_uuid","guard_unit_sha","guard_rules_sha","guard_config_sha","canary"}
     if not isinstance(data,dict) or set(data)!=fields: raise Refused("Incomplete service enrollment")
@@ -199,11 +211,12 @@ def validate_policy(data,scope,kind):
     names=[]
     for row in files:
         if not isinstance(row,dict) or set(row)!={"name","sha256"} or row["name"] not in scope["files"]:raise Refused("Invalid Compose file")
-        if row["name"]==scope["override"]:
-            if row["sha256"] is not None:raise Refused("Final override is managed separately")
+        if row["name"]==scope["override"] or (kind=="collector" and row["name"]==PRODUCT_OVERRIDE and row["sha256"] is None):
+            if row["sha256"] is not None:raise Refused("Managed override is reviewed separately")
         elif not isinstance(row["sha256"],str) or not HEX.fullmatch(row["sha256"]):raise Refused("Unreviewed Compose file")
         names.append(row["name"])
     if names[0]!="docker-compose.yml" or names[-1]!=scope["override"] or len(set(names))!=len(names):raise Refused("Exact enrolled Compose order required")
+    if kind=="collector" and PRODUCT_OVERRIDE in names and (names[-2]!=PRODUCT_OVERRIDE or files[-2]["sha256"] is not None):raise Refused("Product peer must be explicitly enrolled immediately before Collector override")
     if kind=="cache":
         c=data["canary"]
         if (not isinstance(c,dict) or set(c)!={"address","host","path","sha256"}
@@ -221,10 +234,10 @@ def validate_policy(data,scope,kind):
 
 class Worker:
     def __init__(self,state=STATE,policy=POLICY,key=KEY,catalog=CATALOG,scopes=SCOPES,runner=run,now=time.time,sleep=time.sleep,health_timeout=180,
-                 guard_path=Path("/etc/systemd/system/xcache-sni-loop-guard.service"),guard_config=Path("/etc/xcache-sni-loop-guard.nft")):
+                 guard_path=Path("/etc/systemd/system/xcache-sni-loop-guard.service"),guard_config=Path("/etc/xcache-sni-loop-guard.nft"),peer_repos=PRODUCT_REPOS):
         self.state,self.policy_path,self.key,self.catalog=map(Path,(state,policy,key,catalog))
         self.scopes,self.runner,self.now,self.sleep=scopes,runner,now,sleep
-        self.health_timeout=health_timeout;self.guard_path=Path(guard_path);self.guard_config=Path(guard_config)
+        self.health_timeout=health_timeout;self.guard_path=Path(guard_path);self.guard_config=Path(guard_config);self.peer_repos=peer_repos
 
     def call(self,argv,timeout=15):
         result=self.runner(tuple(map(str,argv)),timeout)
@@ -294,11 +307,33 @@ class Worker:
             path=work/entry["name"]
             if entry["name"]==scope["override"]:
                 if read(path)!=override_bytes(scope,ref):raise Refused("Managed image override changed")
+            elif k=="collector" and entry["name"]==PRODUCT_OVERRIDE and entry["sha256"] is None:
+                self.verify_product_peer(p,validate_product_peer(read(path),self.peer_repos))
             elif sha(read(path))!=entry["sha256"]:raise Refused("Reviewed Compose file changed")
         env=work/".env"
         if p["env_sha"] is None:
             if os.path.lexists(env):raise Refused("Unexpected environment file")
         elif sha(read(env,private=True))!=p["env_sha"]:raise Refused("Reviewed environment changed")
+
+    def verify_product_peer(self,p,refs):
+        # Both signed web containers are managed by the other fixed worker.
+        # A manually modified peer file must never be treated as an enrolled
+        # running pair or silently applied by a Collector update.
+        scope=self.scopes["collector"]
+        paths=",".join(str(Path(scope["workdir"])/e["name"]) for e in p["files"])
+        for kind,ref in refs.items():
+            obj=decode(self.call((DOCKER,"container","inspect","lancache-analytics-"+kind+"-1")))
+            image=decode(self.call((DOCKER,"image","inspect",ref)))
+            if len(obj)!=1 or len(image)!=1:raise Refused("Product peer identity unavailable")
+            row=obj[0];labels=row.get("Config",{}).get("Labels") or {}
+            if (row.get("Config",{}).get("Image")!=ref or row.get("Image")!=image[0].get("Id")
+                    or ref not in (image[0].get("RepoDigests") or []) or not row.get("State",{}).get("Running")
+                    or row.get("State",{}).get("Health",{}).get("Status")!="healthy"
+                    or labels.get("com.docker.compose.project")!=scope["project"]
+                    or labels.get("com.docker.compose.service")!=kind
+                    or labels.get("com.docker.compose.project.working_dir")!=scope["workdir"]
+                    or labels.get("com.docker.compose.project.config_files")!=paths):
+                raise Refused("Managed product peer does not match running healthy signed pair")
 
     def compose(self,k,p,last=None):
         scope=self.scopes[k];work=Path(scope["workdir"])
@@ -316,6 +351,9 @@ class Worker:
                 or service.get("pid")=="host" or service.get("ipc")=="host" or service.get("cap_add")
                 or not isinstance(health,dict) or health.get("disable") or (health and not health.get("test"))):
             raise Refused("Only reviewed bridge, health-checked service may update")
+        if k=="collector" and any(row["name"]==PRODUCT_OVERRIDE and row["sha256"] is None for row in p["files"]):
+            peer=validate_product_peer(read(Path(scope["workdir"])/PRODUCT_OVERRIDE),self.peer_repos)
+            if any(obj.get("services",{}).get(name,{}).get("image")!=ref for name,ref in peer.items()):raise Refused("Effective product peer override differs")
         return obj
 
     def verify_identity(self,k,p,obj,ref,image_id,health=False):
@@ -498,7 +536,7 @@ class Worker:
             if canonical(self.config(k,p))!=canonical(expected):raise Refused("Effective Compose changed")
             self.replace(k,p);self.stage(k,r,"verifying")
             self.wait(k,p,row["candidate"],row["candidate_id"],layout)
-            self.guard(p);self.canary(k,p,job)
+            self.guard(p);self.canary(k,p,job);self.file_check(k,p,row["candidate"])
             if self.siblings(k)!=before or canonical(self.config(k,p))!=canonical(expected) or self.database_schema(k)!=schema:raise Refused("Post-update service scope or analytics schema changed")
             self.stage(k,r,"completed");return 0
         except Exception:
@@ -519,7 +557,7 @@ class Worker:
                 if canonical(self.config(k,p))!=canonical(old_config) or self.image(scope,row["previous"])!=row["previous_id"]:
                     raise Refused("Previous release or configuration unavailable")
                 self.guard(p);self.replace(k,p);self.wait(k,p,row["previous"],row["previous_id"],layout)
-                self.guard(p);self.canary(k,p,job)
+                self.guard(p);self.canary(k,p,job);self.file_check(k,p,row["previous"])
                 if self.siblings(k)!=before or self.database_schema(k)!=schema:raise Refused("Unexpected unrelated service or schema change")
                 self.stage(k,r,"rolled_back")
             except Exception:self.stage(k,r,"recovery_required")

@@ -966,7 +966,7 @@ def frontend_worker_status(runner):
 
 
 SERVICE_UPDATE_HELPER = "/usr/local/lib/xcache-ops/service-update.py"
-SERVICE_UPDATE_SHA = "99923ef96e813f7684df193bd9ea1e0071d165c956a9d51583f094eb33bfcad8"
+SERVICE_UPDATE_SHA = "8f33d72d8d6da34ef5d14bf353d36947c047cbe706b5a063809f5f4f99418c20"
 SERVICE_KINDS = {"cache","collector"}
 SERVICE_PHASES = FRONTEND_UPDATE_PHASES
 SERVICE_TERMINAL = {"completed","rolled_back","failed_before_change","recovery_required"}
@@ -1047,7 +1047,8 @@ def service_worker_command(kind,plan,job):
             "--property=ReadWritePaths=/opt/lancache /opt/xcache-analytics/analytics /var/lib/xcache-ops",
             "--property=ProtectHome=yes","--property=PrivateTmp=yes","--property=ProtectKernelTunables=yes",
             "--property=ProtectKernelModules=yes","--property=ProtectControlGroups=yes","--property=LockPersonality=yes",
-            "--property=RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6","--",
+            "--property=RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6",
+            "--property=CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_CHOWN","--",
             "/usr/bin/python3","-I",SERVICE_UPDATE_HELPER,"--apply",kind,plan,job)
 
 
