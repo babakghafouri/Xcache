@@ -5,6 +5,7 @@ Creates only synthetic stateless Frontend images and a sibling container;
 no production paths, data, host service upgrades, or customer data.
 """
 import importlib.util
+import grp
 import json
 import os
 from pathlib import Path
@@ -99,7 +100,15 @@ def approve(previous,candidate):
     w.atomic(planfile,w.canonical(plan))
     return w.sha(w.read(planfile,private=True))
 
+created_group=False
 try:
+    # Production installer already enrolls GID 10001. A fresh runner does not.
+    # Recreate that prerequisite rather than weakening the service's Group.
+    try:
+        grp.getgrgid(10001)
+    except KeyError:
+        cli("groupadd","--gid","10001","xcache-update-ci")
+        created_group=True
     cli("docker","run","-d","--name",registry,"-p","127.0.0.1:5000:5000","registry:2")
     for i in range(40):
         try:
@@ -112,7 +121,7 @@ try:
     good=make_image("candidate",True)
     bad=make_image("unhealthy",False)
     base.write_text("name: "+w.PROJECT+"\nservices:\n  frontend:\n    image: "+old+
-        "\n    healthcheck:\n      test: [CMD-SHELL, 'test -f /ready']\n      interval: 1s\n      timeout: 1s\n      retries: 1\n  sibling:\n    image: "+old+"\n")
+        "\n    stop_grace_period: 1s\n    healthcheck:\n      test: [CMD-SHELL, 'test -f /ready']\n      interval: 1s\n      timeout: 1s\n      retries: 1\n  sibling:\n    stop_grace_period: 1s\n    image: "+old+"\n")
     override.write_bytes(w.override_bytes(old))
     cli(*stack,"up","-d","--no-build")
     fixture={"files":[{"name":base.name},{"name":override.name}]}
@@ -146,3 +155,5 @@ finally:
     subprocess.run(["docker","rm","-f",registry],check=False)
     shutil.rmtree(root,ignore_errors=True)
     shutil.rmtree(state,ignore_errors=True)
+    if created_group:
+        subprocess.run(['groupdel','xcache-update-ci'],check=False)
