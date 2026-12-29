@@ -129,3 +129,31 @@ the reviewed helper/unit/agent update, daemon-reload and explicitly restart
 the host agent in a maintenance window, then recreate the reviewed backend
 and frontend. Installing these features does not grow any disk or change
 any IP address.
+
+
+## Update Center (read-only)
+
+Management → Update Center reports the actual host's /etc/os-release, candidates
+from the **existing local APT package indexes** and allowlisted running Docker
+containers, their immutable image IDs and local tag candidates. Cached package
+indexes may be stale; their newest package-list timestamp is informational, not
+a freshness guarantee. Missing indexes, failed probes and unmatched output are
+explicitly unavailable or incomplete, never a fabricated zero. Image differences
+do not establish version order. Repo digests and XCache build revisions are shown
+when available in local Docker metadata. No registry or XCache release query is
+performed; latest online versions remain unknown.
+
+The authenticated HTTPS/approved sensitive-management-origin GET route uses the
+existing relay and the bounded local agent, never the Docker socket in the web
+container. It permits fixed read-only local commands only, no request-supplied
+targets, no package-index refresh, no image pull, no OS upgrade, no reboot, and
+no write or apply route. Inventory is cached for 30 seconds; concurrent calls
+are refused. This requires an updated, compatible enabled host agent; the old
+legacy deployment without this agent explicitly shows unavailable.
+
+To upgrade, an operator must separately review trusted package sources/release
+notes, exact versions/digests, dependencies, service downtime and reboot
+requirements, backup and recovery verification, health checks and rollback before
+approving execution in a maintenance session. A future executor must bind
+confirmation to the precise reviewed plan; it is deliberately not implemented
+by this read-only release. No automatic update or upgrade is enabled.

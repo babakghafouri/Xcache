@@ -178,7 +178,7 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await brand.focus();await brand.press('Enter');
  const grouped=page.getByRole('navigation',{name:'Pages'});
  await grouped.waitFor();
- assert.equal(await grouped.getByRole('button').count(),13);
+ assert.equal(await grouped.getByRole('button').count(),14);
  assert.equal(await grouped.getByRole('button',{name:'Gaming CDN',exact:true}).count(),0);
  for(const label of ['Monitoring','Analytics','Management'])await grouped.getByRole('group',{name:label,exact:true}).waitFor();
  assert.equal(await grouped.getByRole('button',{name:'Traffic overview',exact:true}).evaluate(e=>e===document.activeElement),true);
@@ -308,6 +308,22 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await page.unroute(/\/api\/domains(?:\?|$)/,emptyDomains);
  await page.getByRole('button',{name:'Refresh',exact:true}).click();
  await insights.getByText('cache.steamcontent.com',{exact:true}).waitFor();
+ await go('Update Center');
+ await page.getByRole('heading',{name:'Update Center',exact:true}).waitFor();
+ await page.getByText('Update inventory unavailable.',{exact:false}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Apply upgrade (not enabled)',exact:true}).isEnabled(),false);
+ const updateCalls=[];
+ await page.route(/\/api\/appliance\/updates\/status(?:\?|$)/,route=>{
+  updateCalls.push(route.request().method());
+  return route.fulfill({json:{observed_at:1700000000,os:{PRETTY_NAME:'Ubuntu 24.04 LTS'},packages:{state:'cached',count:1,index_timestamp:1699999999,items:[{package:'curl',installed:'1',candidate:'2',architecture:'amd64'}]},containers:[{name:'lancache-analytics-backend-1',configured:'xcache:current',state:'local-different',running:{id:'sha256:'+'1'.repeat(64),digests:[],revision:'abc1234'},local_candidate:{id:'sha256:'+'2'.repeat(64),digests:[],revision:null}}],apply_supported:false}});
+ });
+ await page.getByRole('button',{name:'Refresh inventory',exact:true}).click();
+ await page.getByRole('table',{name:'Cached package update candidates'}).getByText('curl',{exact:true}).waitFor();
+ await page.getByRole('table',{name:'Container update inventory'}).getByText('Different local image; review required',{exact:true}).waitFor();
+ await page.getByText('Ubuntu 24.04 LTS',{exact:true}).waitFor();
+ assert.deepEqual(updateCalls,['GET']);
+ assert.equal(await page.getByRole('button',{name:'Apply upgrade (not enabled)',exact:true}).isEnabled(),false);
+ await page.unroute(/\/api\/appliance\/updates\/status(?:\?|$)/);
  await go('XCache Maintenance');
  await page.getByRole('heading',{name:'XCache Maintenance',exact:true}).waitFor();
  assert.equal(await page.getByRole('group',{name:'Dashboard time range'}).count(),0);
