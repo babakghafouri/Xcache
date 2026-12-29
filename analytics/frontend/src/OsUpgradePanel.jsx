@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {get} from './api';
+import {OsPolicyPanel} from './OsPolicyPanel';
 
 const active=job=>job&&['queued','running'].includes(job.state);
 const phases=[['verifying','Verifying approved release'],['simulating','Checking exact changes'],['applying','Installing reviewed update'],['verifying-result','Verifying installed software']];
@@ -23,7 +24,7 @@ function SystemInstallProgress({job,unverified}){
  </div>;
 }
 
-export function OsUpgradePanel({blocked=false,refreshKey=0}){
+function LegacyOsUpgradePanel({blocked=false,refreshKey=0}){
  const [snapshot,setSnapshot]=useState(null),[job,setJob]=useState(null),[challenge,setChallenge]=useState(null);
  const [confirm,setConfirm]=useState(''),[recovery,setRecovery]=useState(false),[busy,setBusy]=useState(false);
  const [error,setError]=useState(''),[tick,setTick]=useState(0),[uncertain,setUncertain]=useState(false);
@@ -73,3 +74,5 @@ export function OsUpgradePanel({blocked=false,refreshKey=0}){
    </div>}
   </div>;
 }
+
+export function OsUpgradePanel(props){return <OsPolicyPanel {...props} scope="routine"><LegacyOsUpgradePanel {...props}/></OsPolicyPanel>}

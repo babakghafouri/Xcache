@@ -6,6 +6,7 @@ on:
       - 'analytics/appliance/xcache-disk-prepare.service'
       - 'appliance/console/tests/test_prepare_disk.py'
       - 'appliance/console/tests/prepare_disk_rehearsal.py'
+      - 'analytics/appliance/host_agent.py'
       - '.github/workflows/xcache-disk-preparation.yml'
   pull_request:
     paths:
@@ -13,6 +14,7 @@ on:
       - 'analytics/appliance/xcache-disk-prepare.service'
       - 'appliance/console/tests/test_prepare_disk.py'
       - 'appliance/console/tests/prepare_disk_rehearsal.py'
+      - 'analytics/appliance/host_agent.py'
       - '.github/workflows/xcache-disk-preparation.yml'
   workflow_dispatch:
 permissions:

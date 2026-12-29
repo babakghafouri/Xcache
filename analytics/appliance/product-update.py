@@ -29,7 +29,9 @@ PROJECT = "lancache-analytics"
 KINDS = ("backend","frontend")
 TARGETS = {kind: PROJECT+"-"+kind+"-1" for kind in KINDS}
 OVERRIDE = "docker-compose.product-update.yml"
-ALLOWED = {"docker-compose.yml","docker-compose.override.yml","docker-compose.operations.yml",OVERRIDE}
+PEER_OVERRIDE = "docker-compose.collector-update.yml"
+PEER_REPO = "ghcr.io/babakghafouri/xcache-collector"
+ALLOWED = {"docker-compose.yml","docker-compose.override.yml","docker-compose.operations.yml",OVERRIDE,PEER_OVERRIDE}
 HEX = re.compile(r"[a-f0-9]{64}\Z")
 JOB = re.compile(r"[a-f0-9]{32}\Z")
 IMAGE_ID = re.compile(r"sha256:[a-f0-9]{64}\Z")
@@ -115,13 +117,14 @@ def override_bytes(images):
 
 class Worker:
     def __init__(self, workdir=WORKDIR, plan=PLAN, state=STATE, public=PUBLIC_KEY,
-                 protocol=None, repos=None, runner=run, now=time.time, sleep=time.sleep, health_timeout=120, channel_policy_sha=None):
+                 protocol=None, repos=None, runner=run, now=time.time, sleep=time.sleep, health_timeout=120, channel_policy_sha=None, peer_repo=PEER_REPO):
         self.workdir,self.plan_path,self.state,self.public=map(Path,(workdir,plan,state,public))
         self.p=protocol or protocol_source()
         self.repos=repos or self.p.IMAGE_REPOS  # isolated test constructor only
         self.runner,self.now,self.sleep=runner,now,sleep
         self.health_timeout=health_timeout
         self.channel_policy_sha=channel_policy_sha
+        self.peer_repo=peer_repo
         self.marker=self.state/"product-update-state.json"
         self.override=self.workdir/OVERRIDE
 
@@ -179,8 +182,9 @@ class Worker:
                     or not isinstance(row["sha256"],str) or not HEX.fullmatch(row["sha256"])):
                 raise Refused("Unapproved Compose file")
             names.append(row["name"])
-        if names[0]!="docker-compose.yml" or names[-1]!=OVERRIDE or len(set(names))!=len(names):
-            raise Refused("Final enrolled product override required")
+        if (names[0]!="docker-compose.yml" or len(set(names))!=len(names) or
+                (names[-2:]!=[OVERRIDE,PEER_OVERRIDE] if PEER_OVERRIDE in names else names[-1]!=OVERRIDE)):
+            raise Refused("Exact enrolled disjoint product/collector override order required")
         previous,oldsha=self.signed("previous")
         candidate,newsha=self.signed("candidate")
         if (oldsha!=plan["previous_sha"] or newsha!=plan["candidate_sha"] or oldsha==newsha
@@ -198,8 +202,35 @@ class Worker:
         for row in plan["files"]:
             if (include_override or row["name"]!=OVERRIDE) and sha(read(self.workdir/row["name"]))!=row["sha256"]:
                 raise Refused("Reviewed Compose files changed")
+        if any(row["name"]==PEER_OVERRIDE for row in plan["files"]):
+            self.peer_reference()
         if sha(read(self.workdir/".env",private=True))!=plan["env_sha"]:
             raise Refused("Reviewed environment changed")
+
+    def peer_reference(self):
+        raw=read(self.workdir/PEER_OVERRIDE)
+        try:
+            text=raw.decode("ascii")
+        except UnicodeError:raise Refused("Invalid peer override")
+        match=re.fullmatch(r"services:\n  collector:\n    image: ("+re.escape(self.peer_repo)+r"@sha256:[a-f0-9]{64})\n",text)
+        if not match:raise Refused("Peer override may contain only one pinned Collector image")
+        return match.group(1)
+
+    def verify_peer(self,plan,config):
+        if not any(row["name"]==PEER_OVERRIDE for row in plan["files"]):return
+        ref=self.peer_reference()
+        if config["services"]["collector"].get("image")!=ref:raise Refused("Collector peer override mismatch")
+        objects=json.loads(self.call([DOCKER,"container","inspect",PROJECT+"-collector-1"]))
+        images=json.loads(self.call([DOCKER,"image","inspect",ref]))
+        if len(objects)!=1 or len(images)!=1:raise Refused("Collector peer identity unavailable")
+        obj=objects[0];labels=obj.get("Config",{}).get("Labels") or {};state=obj.get("State",{})
+        paths=",".join(str(self.workdir/r["name"]) for r in plan["files"])
+        if (obj.get("Config",{}).get("Image")!=ref or obj.get("Image")!=images[0].get("Id") or ref not in (images[0].get("RepoDigests") or []) or
+                labels.get("com.docker.compose.project")!=PROJECT or labels.get("com.docker.compose.service")!="collector" or
+                labels.get("com.docker.compose.project.working_dir")!=str(self.workdir) or
+                labels.get("com.docker.compose.project.config_files")!=paths or
+                not state.get("Running") or state.get("Health",{}).get("Status")!="healthy"):
+            raise Refused("Collector peer is not the enrolled healthy service")
 
     def state_value(self):
         try:
@@ -324,7 +355,7 @@ class Worker:
     def apply(self,token,job):
         if not HEX.fullmatch(token) or not JOB.fullmatch(job):raise Refused("Invalid job identity")
         trusted_dirs(self.state/"lock")
-        lockfd=os.open(self.state/"product-update.lock",os.O_CREAT|os.O_NOFOLLOW|os.O_RDWR,0o600)
+        lockfd=os.open(self.state/"maintenance.lock",os.O_CREAT|os.O_NOFOLLOW|os.O_RDWR,0o600)
         try:
             st=os.fstat(lockfd)
             if not stat.S_ISREG(st.st_mode) or st.st_uid!=0 or st.st_nlink!=1 or st.st_mode&0o077:
@@ -348,6 +379,7 @@ class Worker:
         try:
             self.stage(record,"preflight")
             old_cfg=self.config(plan)
+            self.verify_peer(plan,old_cfg)
             if sha(canonical(old_cfg))!=plan["config_sha"] or not self.healthy(plan,old,True):
                 raise Refused("Baseline changed")
             for kind in KINDS:
@@ -432,18 +464,18 @@ class Channel:
     """
     def __init__(self, workdir=WORKDIR, state=STATE, public=PUBLIC_KEY,
                  policy=CHANNEL_POLICY, protocol=None, repos=None, runner=run,
-                 now=time.time, sleep=time.sleep, health_timeout=120):
+                 now=time.time, sleep=time.sleep, health_timeout=120, peer_repo=PEER_REPO):
         self.policy_path=Path(policy)
         self.state=Path(state)
         self.stage_dir=self.state/"product-channel"
         self.worker=Worker(workdir,self.stage_dir/"plan.json",state,public,protocol=protocol,
-                           repos=repos,runner=runner,now=now,sleep=sleep,health_timeout=health_timeout)
+                           repos=repos,runner=runner,now=now,sleep=sleep,health_timeout=health_timeout,peer_repo=peer_repo)
         self.p=self.worker.p
 
     @staticmethod
-    def scope_hash(config):
+    def scope_hash(config,peer=False):
         normalized=json.loads(canonical(config))
-        for kind in KINDS:normalized["services"][kind]["image"]="APPROVED-SIGNED-IMAGE"
+        for kind in KINDS+(("collector",) if peer else ()):normalized["services"][kind]["image"]="APPROVED-SIGNED-IMAGE"
         return sha(canonical(normalized))
 
     def policy(self):
@@ -461,10 +493,10 @@ class Channel:
         names=[]
         for row in rows:
             if (not isinstance(row,dict) or set(row)!={"name","sha256"} or row["name"] not in ALLOWED-{OVERRIDE}
-                    or not isinstance(row["sha256"],str) or not HEX.fullmatch(row["sha256"])):
+                    or (row["sha256"] is not None if row["name"]==PEER_OVERRIDE else not isinstance(row["sha256"],str) or not HEX.fullmatch(row["sha256"]))):
                 raise Refused("Invalid policy file")
             names.append(row["name"])
-        if names[0]!="docker-compose.yml" or len(set(names))!=len(names):
+        if names[0]!="docker-compose.yml" or len(set(names))!=len(names) or (PEER_OVERRIDE in names and names[-1]!=PEER_OVERRIDE):
             raise Refused("Invalid policy file ordering")
         self.worker.channel_policy_sha=sha(raw)
         trusted_dirs(self.stage_dir/"plan.json")
@@ -500,15 +532,21 @@ class Channel:
             raise Refused("Release requires separate migration approval or is not newer")
         if read(self.worker.override)!=override_bytes(old["images"]):
             raise Refused("Enrolled product override differs")
+        peer=any(row["name"]==PEER_OVERRIDE for row in obj["files"])
+        managed=[{"name":OVERRIDE,"sha256":sha(read(self.worker.override))}]
+        if peer:
+            self.worker.peer_reference()
+            managed.append({"name":PEER_OVERRIDE,"sha256":sha(read(self.worker.workdir/PEER_OVERRIDE))})
         plan={"schema":1,"profile":"reviewed-legacy-web-v1","expires_at":int(self.worker.now())+180,
               "snapshot":"RECOVERY TESTED AND SNAPSHOT VERIFIED","previous_sha":oldsha,"candidate_sha":candidate_sha,
               "channel_policy_sha":policy_sha,
-              "files":obj["files"]+[{"name":OVERRIDE,"sha256":sha(read(self.worker.override))}],
+              "files":[row for row in obj["files"] if row["name"]!=PEER_OVERRIDE]+managed,
               "env_sha":obj["env_sha"],"schema_fingerprint":obj["schema_fingerprint"],
               "container_ids":{k:self.worker.inspect(k)["Id"] for k in KINDS}}
         self.worker.check_files(plan)
         candidate_config=self.worker.config(plan)
-        if self.scope_hash(candidate_config)!=obj["scope_sha"] or not self.worker.healthy(plan,old,True):
+        self.worker.verify_peer(plan,candidate_config)
+        if self.scope_hash(candidate_config,peer)!=obj["scope_sha"] or not self.worker.healthy(plan,old,True):
             raise Refused("Enrolled local scope or current web health changed")
         for kind in KINDS:
             if candidate_config["services"][kind].get("image")!=old["images"][kind]["ref"]:

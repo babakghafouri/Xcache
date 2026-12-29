@@ -4,11 +4,13 @@ on:
     paths:
       - 'appliance/console/xcache-network'
       - 'appliance/console/tests/network_rehearsal.py'
+      - 'analytics/appliance/host_agent.py'
       - '.github/workflows/xcache-network-rehearsal.yml'
   pull_request:
     paths:
       - 'appliance/console/xcache-network'
       - 'appliance/console/tests/network_rehearsal.py'
+      - 'analytics/appliance/host_agent.py'
       - '.github/workflows/xcache-network-rehearsal.yml'
   workflow_dispatch:
 permissions:

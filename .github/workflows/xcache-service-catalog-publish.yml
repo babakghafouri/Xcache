@@ -1,0 +1,44 @@
+name: XCache explicitly publish tested service catalog
+on:
+  workflow_dispatch:
+    inputs:
+      stable_version:
+        description: Existing latest stable product release
+        type: string
+        required: true
+      stage_run:
+        description: Successful exact service catalog staging run ID
+        type: string
+        required: true
+      stage_artifact:
+        description: Immutable catalog staging artifact ID
+        type: string
+        required: true
+      confirmation:
+        description: Type PUBLISH TESTED XCACHE SERVICE CATALOG
+        type: string
+        required: true
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.repository == 'babakghafouri/Xcache'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: xcache-release
+    concurrency:
+      group: xcache-service-catalog-publication
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Independently reverify actual pair evidence, sign and attach only tested catalog
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.stable_version }}
+          STAGE_RUN: ${{ inputs.stage_run }}
+          STAGE_ARTIFACT: ${{ inputs.stage_artifact }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          XCACHE_RELEASE_SIGNING_KEY_B64: ${{ secrets.XCACHE_RELEASE_SIGNING_KEY_B64 }}
+        run: |
+          python3 -B analytics/appliance/service_catalog_release.py publish --release "$RELEASE" --stage-run "$STAGE_RUN" --stage-artifact "$STAGE_ARTIFACT" --confirmation "$CONFIRMATION"

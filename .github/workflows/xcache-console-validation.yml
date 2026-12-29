@@ -6,6 +6,7 @@ on:
       - 'analytics/frontend/Dockerfile'
       - 'analytics/frontend/nginx.conf'
       - 'analytics/frontend/**/auth*'
+      - 'analytics/appliance/host_agent.py'
       - '.github/workflows/xcache-console-validation.yml'
   pull_request:
     paths:
@@ -13,6 +14,7 @@ on:
       - 'analytics/frontend/Dockerfile'
       - 'analytics/frontend/nginx.conf'
       - 'analytics/frontend/**/auth*'
+      - 'analytics/appliance/host_agent.py'
       - '.github/workflows/xcache-console-validation.yml'
   workflow_dispatch:
 permissions:

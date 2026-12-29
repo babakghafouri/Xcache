@@ -336,10 +336,11 @@ def verify_simulation(output, p):
 
 @contextlib.contextmanager
 def lock():
-    fd = os.open(ROOT / "worker.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    secure_dir(ACTIVATION.parent)
+    fd = os.open(ACTIVATION.parent / "maintenance.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         s = os.fstat(fd)
-        require(stat.S_ISREG(s.st_mode) and s.st_uid == 0 and not s.st_mode & 0o077, "unsafe worker lock")
+        require(stat.S_ISREG(s.st_mode) and s.st_uid == 0 and s.st_nlink == 1 and not s.st_mode & 0o077, "unsafe worker lock")
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield
     finally:

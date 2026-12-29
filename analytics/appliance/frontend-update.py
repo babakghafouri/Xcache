@@ -277,7 +277,7 @@ class Worker:
         if not HEX.fullmatch(token) or not JOB.fullmatch(job):
             raise Refused("Invalid plan or job identity")
         trusted_dirs(self.state/"lock")
-        lockfd=os.open(self.state/"frontend-update.lock",os.O_CREAT|os.O_NOFOLLOW|os.O_RDWR,0o600)
+        lockfd=os.open(self.state/"maintenance.lock",os.O_CREAT|os.O_NOFOLLOW|os.O_RDWR,0o600)
         try:
             st=os.fstat(lockfd)
             if not stat.S_ISREG(st.st_mode) or st.st_uid!=0 or st.st_nlink!=1 or st.st_mode&0o077:

@@ -27,6 +27,9 @@ WORKFLOWS = {
     "XCache storage rehearsal":470878744,
     "XCache independent disk preparation rehearsal":472955409,
     "XCache reviewed OS update rehearsal":472968299,
+    "XCache SNI loop guard validation":471112669,
+    "XCache once-enrolled Ubuntu update policy rehearsal":473084924,
+    "XCache signed service update rehearsal":473101387,
 }
 MANIFEST_NAME = "xcache-release.json"
 SIGNATURE_NAME = "xcache-release.json.sig"

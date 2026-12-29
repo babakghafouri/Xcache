@@ -13,7 +13,7 @@ cd "$(dirname "$0")"
 [[ -f /etc/xcache-legacy-ops.json && ! -L /etc/xcache-legacy-ops.json ]] || {
     echo 'Only the reviewed legacy profile is supported.' >&2; exit 1;
 }
-[[ "$(sha256sum frontend-update.py | cut -d' ' -f1)" = 832ae9973bd9599b8bfa97c4e63d517cd1c183cde8173711c010cccdefab7585 ]] || {
+[[ "$(sha256sum frontend-update.py | cut -d' ' -f1)" = 2442d5f7d8f09627597df904a4a5f37012a4805b5bb1a91c28a6089eb7757645 ]] || {
     echo 'Unexpected worker bytes.' >&2; exit 1;
 }
 dst=/usr/local/lib/xcache-ops/frontend-update.py

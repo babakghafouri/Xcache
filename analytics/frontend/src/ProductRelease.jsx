@@ -1,5 +1,6 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {get} from './api';
+import {OsPolicyPanel} from './OsPolicyPanel';
 import './update-center.css';
 
 const labels={
@@ -62,13 +63,14 @@ function ProductProgress({job,unverified}){
  </div>;
 }
 
-export function ProductVersionCard({release,revision,onCheck,disabled,children}){
+export function ProductVersionCard({release,revision,onCheck,onBusy,disabled,children}){
  const [installation,setInstallation]=useState(null),[installError,setInstallError]=useState(''),[review,setReview]=useState(false),[typed,setTyped]=useState(''),[recovery,setRecovery]=useState(false),[submitting,setSubmitting]=useState(false);
  const refreshInstall=useCallback(async()=>{
    try{const data=await get('appliance/product-release/install/status');if(typeof data?.supported!=='boolean')throw Error('Invalid status');setInstallation(current=>productActive(current?.job)&&data.job?.id!==current.job.id?{...current,supported:false}:data);setInstallError('')}
    catch(e){setInstallError('Product install status not verified.');}
  },[]);
  useEffect(()=>{refreshInstall();const timer=setInterval(refreshInstall,productActive(installation?.job)?2000:15000);return()=>clearInterval(timer)},[refreshInstall,installation?.job?.state,installation?.job?.phase,release?.state?.checked_at]);
+ useEffect(()=>{onBusy?.(!!(productActive(installation?.job)||submitting));return()=>onBusy?.(false)},[onBusy,installation?.job?.state,installation?.job?.phase,submitting]);
  const install=async()=>{
    if(submitting||typed!=='UPDATE'||!recovery||!installation?.supported)return;
    setSubmitting(true);setInstallError('');
@@ -114,7 +116,7 @@ export function ProductVersionCard({release,revision,onCheck,disabled,children})
  </section>;
 }
 
-export function KernelUpdateCard({kernel,children}){
+export function KernelUpdateCard({kernel,children,blocked=false,refreshKey=0,onBusy}){
  const known=kernel?.candidate_state==='cached'||kernel?.candidate_state==='partial';
  const list=kernel?.candidates||[];
  const candidate=list.find(row=>row.package?.startsWith('linux-image'));
@@ -131,7 +133,9 @@ export function KernelUpdateCard({kernel,children}){
    {installed?.map(row=><p key={row.package}>{row.package}: {row.version}{row.running?' (running)':''}</p>)}
    {list.map(row=><p key={row.package}>{row.package}: {row.installed} → {row.candidate}</p>)}
   </details>}
-  <button type="button" className="xc-update-button primary" disabled>Install kernel update</button>
-  <small>Requires a separately reviewed maintenance window, verified snapshot and independent recovery access. No automatic reboot.</small>
+  <OsPolicyPanel scope="kernel" blocked={blocked} refreshKey={refreshKey} onBusy={onBusy}>
+   <button type="button" className="xc-update-button primary" disabled>Install kernel update</button>
+   <small>Requires a separately reviewed maintenance window, verified snapshot and independent recovery access. No automatic reboot.</small>
+  </OsPolicyPanel>
  </section>;
 }

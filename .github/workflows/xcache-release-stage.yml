@@ -6,7 +6,7 @@ on:
         description: 'Stable release tag (vMAJOR.MINOR.PATCH)'
         required: true
       commit:
-        description: 'Exact current main commit with all seven successful validation workflows'
+        description: 'Exact current main commit with all required successful validation workflows'
         required: true
 permissions:
   contents: read

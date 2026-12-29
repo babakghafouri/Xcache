@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 from backend.ops_origins import management_origins, policy_for_headers
 from backend.product_release import release_cache
+from backend.service_release import service_catalog_cache
 
 router = APIRouter(prefix="/api/appliance")
 HEX = re.compile(r"[0-9a-f]{64}\Z")
@@ -306,6 +307,44 @@ class FrontendUpdateExecution(BaseModel):
     out_of_band: StrictBool
 
 
+class ServiceReview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["cache","collector"]
+
+
+class ServiceExecution(ServiceReview):
+    nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: Literal["UPDATE"]
+    out_of_band: StrictBool
+
+
+@router.get("/updates/service/status")
+def service_update_status(request: Request):
+    return relay({"op":"service_update_status","actor":actor(request,sensitive=True)})
+
+
+@router.post("/updates/service/check")
+def service_update_check(request: Request, body: ServiceReview):
+    username=actor(request,mutate=True)
+    release=service_catalog_cache.check()
+    if release["state"]!="available":
+        return {"catalog_state":release["state"],"services":{}}
+    result=relay({"op":"service_catalog","actor":username,"kind":body.kind,
+                  "manifest":release["manifest"],"signature":release["signature"]})
+    return {"catalog_state":"reviewed",**result}
+
+
+@router.post("/updates/service/challenge")
+def service_update_challenge(request: Request, body: ServiceReview):
+    return relay({"op":"service_update_challenge","actor":actor(request,mutate=True),"kind":body.kind})
+
+
+@router.post("/updates/service/execute",status_code=202)
+def service_update_execute(request: Request, body: ServiceExecution):
+    if not body.out_of_band:raise HTTPException(400,"Confirm independent recovery access")
+    return relay({"op":"service_update_execute","actor":actor(request,mutate=True),**body.model_dump()})
+
+
 @router.post("/updates/frontend/challenge")
 def frontend_update_challenge(request: Request, body: EmptyAdminRequest):
     return relay({"op":"frontend_update_challenge","actor":actor(request,mutate=True)})
@@ -376,6 +415,31 @@ def os_upgrade_execute(request: Request, body: OSUpgradeExecution):
         raise HTTPException(400,"Confirm independent console and snapshot recovery")
     return relay({"op":"os_upgrade_execute","actor":actor(request,mutate=True),**body.model_dump()})
 
+
+
+class PolicyUpdateSelection(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    kind: Literal["routine","kernel"]
+    action: Literal["prepare","apply"]
+
+class PolicyUpdateExecution(PolicyUpdateSelection):
+    nonce: str=Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: Literal["REVIEW","UPDATE"]
+    out_of_band: StrictBool
+
+@router.get("/updates/policy/status")
+def policy_update_status(request: Request):
+    return relay({"op":"policy_update_status","actor":actor(request,sensitive=True)})
+
+@router.post("/updates/policy/challenge")
+def policy_update_challenge(request: Request, body: PolicyUpdateSelection):
+    return relay({"op":"policy_update_challenge","actor":actor(request,mutate=True),**body.model_dump()})
+
+@router.post("/updates/policy/execute",status_code=202)
+def policy_update_execute(request: Request, body: PolicyUpdateExecution):
+    if (body.action=="apply" and (body.confirmation!="UPDATE" or not body.out_of_band)) or (body.action=="prepare" and (body.confirmation!="REVIEW" or body.out_of_band)):
+        raise HTTPException(400,"Review update scope and recovery confirmation")
+    return relay({"op":"policy_update_execute","actor":actor(request,mutate=True),**body.model_dump()})
 
 class ShutdownExecution(BaseModel):
     model_config = ConfigDict(extra="forbid")

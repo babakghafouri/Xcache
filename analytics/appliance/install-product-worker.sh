@@ -11,8 +11,8 @@ for ancestor in / /usr /usr/local /usr/local/lib "$dir"; do
   mode=$(stat -c '%a' "$ancestor")
   (( (8#$mode & 8#022) == 0 )) || exit 1
 done
-expected_helper=ad6b7318a6a897cf73096ebf4600484d87daaff32598961e3f22dfe9682372f0
-expected_protocol=97cf9844c4e85b9f9ef7b8030addfbf7729ee99b40ca9eb33b2e170d9c7330b0
+expected_helper=2020208184f2ddeefe9a85bb22c6cdb4756b6cab6947792522bcda363cf5a694
+expected_protocol=3947461114f7aafb921cc30c88413b828fa357eba94273b25d9ebd1649d646c1
 verify() { [[ "$(sha256sum -- "$1" | cut -d' ' -f1)" == "$2" ]]; }
 verify "$source_dir/product-update.py" "$expected_helper"
 verify "$source_dir/../common/release_protocol.py" "$expected_protocol"
