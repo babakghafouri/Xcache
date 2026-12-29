@@ -324,17 +324,29 @@ def product_candidate():
     return bundle["sha256"]
 
 
+def product_bundle(bundle):
+    if not bundle:return {"candidate":None,"manifest":None,"signature":None}
+    raw=bundle["raw"];signature=bundle["signature"]
+    if not isinstance(raw,bytes) or not 1<=len(raw)<=4096 or not isinstance(signature,bytes) or len(signature)!=64:
+        raise HTTPException(409,"Release exceeds reviewed worker format")
+    return {"candidate":bundle["sha256"],"manifest":base64.b64encode(raw).decode(),
+            "signature":base64.b64encode(signature).decode()}
+
+
+
 @router.get("/product-release/install/status")
 def product_install_status(request: Request):
     operator=actor(request,sensitive=True)
     bundle=release_cache.approved_bundle()
-    return relay({"op":"product_update_status","actor":operator,"candidate":bundle["sha256"] if bundle else None})
+    return relay({"op":"product_update_status","actor":operator,**product_bundle(bundle)})
 
 
 @router.post("/product-release/install/challenge")
 def product_install_challenge(request: Request, body: EmptyAdminRequest):
     operator=actor(request,mutate=True)
-    return relay({"op":"product_update_challenge","actor":operator,"candidate":product_candidate()})
+    bundle=release_cache.approved_bundle()
+    if not bundle:raise HTTPException(409,"No fresh verified newer release available")
+    return relay({"op":"product_update_challenge","actor":operator,**product_bundle(bundle)})
 
 
 @router.post("/product-release/install/execute",status_code=202)

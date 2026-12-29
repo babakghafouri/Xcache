@@ -6,6 +6,7 @@ worker. An independently reviewed root plan and enrolled immutable Compose
 baseline are required. No package updates, source execution, or data migration.
 """
 import argparse
+import base64
 import fcntl
 import hashlib
 import importlib.util
@@ -22,6 +23,7 @@ WORKDIR = Path("/opt/xcache-analytics/analytics")
 PLAN = Path("/etc/xcache/product-update-plan.json")
 STATE = Path("/var/lib/xcache-ops")
 PUBLIC_KEY = Path("/etc/xcache/product-release-public.pem")
+CHANNEL_POLICY = Path("/etc/xcache/product-channel-policy.json")
 DOCKER = "/usr/bin/docker"
 PROJECT = "lancache-analytics"
 KINDS = ("backend","frontend")
@@ -113,12 +115,13 @@ def override_bytes(images):
 
 class Worker:
     def __init__(self, workdir=WORKDIR, plan=PLAN, state=STATE, public=PUBLIC_KEY,
-                 protocol=None, repos=None, runner=run, now=time.time, sleep=time.sleep, health_timeout=120):
+                 protocol=None, repos=None, runner=run, now=time.time, sleep=time.sleep, health_timeout=120, channel_policy_sha=None):
         self.workdir,self.plan_path,self.state,self.public=map(Path,(workdir,plan,state,public))
         self.p=protocol or protocol_source()
         self.repos=repos or self.p.IMAGE_REPOS  # isolated test constructor only
         self.runner,self.now,self.sleep=runner,now,sleep
         self.health_timeout=health_timeout
+        self.channel_policy_sha=channel_policy_sha
         self.marker=self.state/"product-update-state.json"
         self.override=self.workdir/OVERRIDE
 
@@ -131,6 +134,9 @@ class Worker:
     def signed(self,stem):
         manifest=read(self.plan_path.parent/(stem+".json"),8192,private=True)
         signature=read(self.plan_path.parent/(stem+".sig"),64,private=True)
+        return self.verify_signed(manifest,signature)
+
+    def verify_signed(self,manifest,signature):
         key=read(self.public,4096)
         if len(signature)!=64:
             raise Refused("Missing Ed25519 release signature")
@@ -152,10 +158,12 @@ class Worker:
         plan=json.loads(raw)
         fields={"schema","profile","expires_at","snapshot","previous_sha","candidate_sha","container_ids","files",
                 "env_sha","config_sha","schema_fingerprint"}
+        if self.channel_policy_sha:fields.add("channel_policy_sha")
         if (not isinstance(plan,dict) or set(plan)!=fields or type(plan["schema"]) is not int or plan["schema"]!=1
                 or plan["profile"]!="reviewed-legacy-web-v1" or type(plan["expires_at"]) is not int
                 or not self.now()<plan["expires_at"]<=self.now()+86400
-                or plan["snapshot"]!="RECOVERY TESTED AND SNAPSHOT VERIFIED"):
+                or plan["snapshot"]!="RECOVERY TESTED AND SNAPSHOT VERIFIED"
+                or (self.channel_policy_sha and plan.get("channel_policy_sha")!=self.channel_policy_sha)):
             raise Refused("Root-reviewed expiring recovery plan required")
         if any(not isinstance(plan[k],str) or not HEX.fullmatch(plan[k]) for k in ("previous_sha","candidate_sha","env_sha","config_sha","schema_fingerprint")):
             raise Refused("Unreviewed digest")
@@ -330,6 +338,10 @@ class Worker:
         plan,old,new,token2=self.plan()
         if token!=token2:raise Refused("Plan changed")
         record={"job":job,"plan_sha":token,"previous":old,"candidate":new}
+        if self.channel_policy_sha:
+            record.update(channel_policy_sha=self.channel_policy_sha,
+                previous_sig=base64.b64encode(read(self.plan_path.parent/"previous.sig",64,private=True)).decode(),
+                candidate_sig=base64.b64encode(read(self.plan_path.parent/"candidate.sig",64,private=True)).decode())
         backup=self.state/("product-rollback-"+job+".yml")
         temp=self.state/("product-candidate-"+job+".yml")
         changed=False
@@ -399,19 +411,164 @@ class Worker:
         finally:
             temp.unlink(missing_ok=True)
 
+
+def decode_bundle(raw64,sig64):
+    if (not isinstance(raw64,str) or not 1<=len(raw64)<=5500 or
+            not isinstance(sig64,str) or len(sig64)!=88):
+        raise Refused("Invalid release bundle length")
+    raw=base64.b64decode(raw64,validate=True)
+    sig=base64.b64decode(sig64,validate=True)
+    if not 1<=len(raw)<=4096 or len(sig)!=64:
+        raise Refused("Invalid release bundle bytes")
+    return raw,sig
+
+
+class Channel:
+    """Once-enrolled stable policy, no routine host-console pull.
+
+    Root enrollment is deliberately separate and never performed by CI or
+    the Web API. Only the exact publisher-signed same-fingerprint pair
+    and a healthy unchanged local scope may generate a short-lived plan.
+    """
+    def __init__(self, workdir=WORKDIR, state=STATE, public=PUBLIC_KEY,
+                 policy=CHANNEL_POLICY, protocol=None, repos=None, runner=run,
+                 now=time.time, sleep=time.sleep, health_timeout=120):
+        self.policy_path=Path(policy)
+        self.state=Path(state)
+        self.stage_dir=self.state/"product-channel"
+        self.worker=Worker(workdir,self.stage_dir/"plan.json",state,public,protocol=protocol,
+                           repos=repos,runner=runner,now=now,sleep=sleep,health_timeout=health_timeout)
+        self.p=self.worker.p
+
+    @staticmethod
+    def scope_hash(config):
+        normalized=json.loads(canonical(config))
+        for kind in KINDS:normalized["services"][kind]["image"]="APPROVED-SIGNED-IMAGE"
+        return sha(canonical(normalized))
+
+    def policy(self):
+        raw=read(self.policy_path,16384,private=True)
+        obj=json.loads(raw)
+        fields={"schema","profile","public_sha","baseline_sha","schema_fingerprint","files","env_sha","scope_sha","recovery"}
+        if (not isinstance(obj,dict) or set(obj)!=fields or type(obj["schema"]) is not int or obj["schema"]!=1
+                or obj["profile"]!="reviewed-stable-web-v1" or obj["recovery"]!="LEGACY VM AND SNAPSHOT RECOVERY REHEARSED"
+                or any(not isinstance(obj[k],str) or not HEX.fullmatch(obj[k]) for k in
+                    ("public_sha","baseline_sha","schema_fingerprint","env_sha","scope_sha"))
+                or sha(read(self.worker.public,4096))!=obj["public_sha"]):
+            raise Refused("Stable channel is not root-enrolled")
+        rows=obj["files"]
+        if not isinstance(rows,list) or not 1<=len(rows)<len(ALLOWED):raise Refused("Invalid policy Compose scope")
+        names=[]
+        for row in rows:
+            if (not isinstance(row,dict) or set(row)!={"name","sha256"} or row["name"] not in ALLOWED-{OVERRIDE}
+                    or not isinstance(row["sha256"],str) or not HEX.fullmatch(row["sha256"])):
+                raise Refused("Invalid policy file")
+            names.append(row["name"])
+        if names[0]!="docker-compose.yml" or len(set(names))!=len(names):
+            raise Refused("Invalid policy file ordering")
+        self.worker.channel_policy_sha=sha(raw)
+        trusted_dirs(self.stage_dir/"plan.json")
+        st=self.stage_dir.lstat()
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid!=0 or st.st_mode&0o077:
+            raise Refused("Private channel state required")
+        return obj,sha(raw)
+
+    def baseline(self,policy,policy_sha):
+        record=self.worker.state_value()
+        if record and record.get("phase") not in TERMINAL-{"recovery_required"}:
+            raise Refused("Interrupted transaction requires recovery")
+        if record and record.get("channel_policy_sha")==policy_sha:
+            key="candidate" if record["phase"]=="completed" else "previous"
+            raw=self.p.canonical(record[key]);sig=base64.b64decode(record[key+"_sig"],validate=True)
+        else:
+            raw=read(self.policy_path.parent/"channel-baseline.json",4096,private=True)
+            sig=read(self.policy_path.parent/"channel-baseline.sig",64,private=True)
+            if sha(raw)!=policy["baseline_sha"]:raise Refused("Root-reviewed baseline differs")
+        old,token=self.worker.verify_signed(raw,sig)
+        if old["schema_fingerprint"]!=policy["schema_fingerprint"]:
+            raise Refused("Baseline schema fingerprint differs")
+        return old,raw,sig,token
+
+    def review(self,raw64,sig64,write=False):
+        obj,policy_sha=self.policy()
+        old,oldraw,oldsig,oldsha=self.baseline(obj,policy_sha)
+        raw,sig=decode_bundle(raw64,sig64)
+        candidate,candidate_sha=self.worker.verify_signed(raw,sig)
+        if (candidate["schema_fingerprint"]!=obj["schema_fingerprint"]
+                or candidate["commit"]==old["commit"]
+                or tuple(map(int,candidate["version"][1:].split(".")))<=tuple(map(int,old["version"][1:].split(".")))):
+            raise Refused("Release requires separate migration approval or is not newer")
+        if read(self.worker.override)!=override_bytes(old["images"]):
+            raise Refused("Enrolled product override differs")
+        plan={"schema":1,"profile":"reviewed-legacy-web-v1","expires_at":int(self.worker.now())+180,
+              "snapshot":"RECOVERY TESTED AND SNAPSHOT VERIFIED","previous_sha":oldsha,"candidate_sha":candidate_sha,
+              "channel_policy_sha":policy_sha,
+              "files":obj["files"]+[{"name":OVERRIDE,"sha256":sha(read(self.worker.override))}],
+              "env_sha":obj["env_sha"],"schema_fingerprint":obj["schema_fingerprint"],
+              "container_ids":{k:self.worker.inspect(k)["Id"] for k in KINDS}}
+        self.worker.check_files(plan)
+        candidate_config=self.worker.config(plan)
+        if self.scope_hash(candidate_config)!=obj["scope_sha"] or not self.worker.healthy(plan,old,True):
+            raise Refused("Enrolled local scope or current web health changed")
+        for kind in KINDS:
+            if candidate_config["services"][kind].get("image")!=old["images"][kind]["ref"]:
+                raise Refused("Enrolled effective baseline changed")
+            self.worker.image(kind,old)
+        plan["config_sha"]=sha(canonical(candidate_config))
+        result={"supported":True,"plan_sha":None,"candidate_sha":candidate_sha,"job":self.worker.status().get("job")}
+        if write:
+            # No Docker mutation. Plan is only usable for the exact root
+            # policy and signed candidate; actual execution needs actor
+            # nonce + explicit UPDATE and independent recovery checkbox.
+            for name,data in (("previous.json",oldraw),("previous.sig",oldsig),("candidate.json",raw),("candidate.sig",sig)):
+                atomic(self.stage_dir/name,data)
+            atomic(self.stage_dir/"plan.json",canonical(plan))
+            result=self.worker.status()
+            if not result["supported"] or result["candidate_sha"]!=candidate_sha:
+                raise Refused("Prepared plan not verified")
+        return result
+
+    def apply(self,token,job):
+        # Re-evaluate the root policy and current baseline at execution, not
+        # only when the challenge was issued. No external mutable plan can
+        # authorize a different candidate.
+        candidate=read(self.stage_dir/"candidate.json",4096,private=True)
+        signature=read(self.stage_dir/"candidate.sig",64,private=True)
+        reviewed=self.review(base64.b64encode(candidate).decode(),base64.b64encode(signature).decode())
+        current=self.worker.status()
+        if current["plan_sha"]!=token or reviewed["candidate_sha"]!=current["candidate_sha"]:
+            raise Refused("Enrolled policy or prepared plan changed")
+        return self.worker.apply(token,job)
+
 def main():
     if os.geteuid()!=0 or Path(__file__).resolve()!=Path("/usr/local/lib/xcache-ops/product-update.py"):
         raise SystemExit("Fixed root-enrolled product worker required")
     parser=argparse.ArgumentParser()
     parser.add_argument("--status",action="store_true")
     parser.add_argument("--apply",nargs=2,metavar=("PLAN_SHA","JOB_ID"))
+    parser.add_argument("--channel-check",nargs=2,metavar=("MANIFEST_B64","SIGNATURE_B64"))
+    parser.add_argument("--channel-prepare",nargs=2,metavar=("MANIFEST_B64","SIGNATURE_B64"))
     args=parser.parse_args()
-    if args.status==bool(args.apply):parser.error("Choose status or apply")
-    worker=Worker()
+    if sum(map(bool,(args.status,args.apply,args.channel_check,args.channel_prepare)))!=1:
+        parser.error("Choose one fixed product operation")
+    enrolled=CHANNEL_POLICY.exists() or CHANNEL_POLICY.is_symlink()
+    channel=Channel() if enrolled else None
+    worker=channel.worker if channel else Worker()
     if args.status:
+        if channel:
+            try:channel.policy()
+            except Exception:pass
         print(json.dumps(worker.status(),separators=(",",":")))
         return 0
-    try:return worker.apply(*args.apply)
+    if args.channel_check or args.channel_prepare:
+        try:
+            if channel is None:raise Refused("Channel not enrolled")
+            result=channel.review(*(args.channel_check or args.channel_prepare),write=bool(args.channel_prepare))
+        except Exception:
+            result={"supported":False,"plan_sha":None,"candidate_sha":None,"job":worker.status().get("job")}
+        print(json.dumps(result,separators=(",",":")))
+        return 0
+    try:return (channel or worker).apply(*args.apply)
     except Exception:return 1
 
 

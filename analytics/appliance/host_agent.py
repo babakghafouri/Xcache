@@ -968,23 +968,25 @@ def frontend_worker_status(runner):
 
 PRODUCT_UPDATE_HELPER="/usr/local/lib/xcache-ops/product-update.py"
 PRODUCT_UPDATE_PROTOCOL="/usr/local/lib/xcache-ops/release_protocol.py"
-PRODUCT_UPDATE_SHA="7447d0973b22b7044e986a1c807d4d115d873eb7296e1a6734d64d94d5855550"
+PRODUCT_UPDATE_SHA="ad6b7318a6a897cf73096ebf4600484d87daaff32598961e3f22dfe9682372f0"
 PRODUCT_PROTOCOL_SHA="97cf9844c4e85b9f9ef7b8030addfbf7729ee99b40ca9eb33b2e170d9c7330b0"
 
-def product_worker_status(runner):
+def product_worker_status(runner, bundle=None, prepare=False):
     empty={"supported":False,"plan_sha":None,"candidate_sha":None,"job":None}
     try:
         if (digest(safe_read(Path(PRODUCT_UPDATE_HELPER)))!=PRODUCT_UPDATE_SHA or
                 digest(safe_read(Path(PRODUCT_UPDATE_PROTOCOL)))!=PRODUCT_PROTOCOL_SHA):
             return empty
-        result=runner(("/usr/bin/python3","-I",PRODUCT_UPDATE_HELPER,"--status"),timeout=4)
+        args=("/usr/bin/python3","-I",PRODUCT_UPDATE_HELPER,"--status") if bundle is None else (
+            "/usr/bin/python3","-I",PRODUCT_UPDATE_HELPER,"--channel-prepare" if prepare else "--channel-check",*bundle)
+        result=runner(args,timeout=10 if bundle else 4)
         if result.returncode or len(result.stdout)>4096:return empty
         data=json.loads(result.stdout)
         if not isinstance(data,dict) or set(data)!=set(empty):return empty
         token=data["plan_sha"]
         candidate=data["candidate_sha"]
-        supported=(data["supported"] is True and isinstance(token,str) and HEX64.fullmatch(token)
-                   and isinstance(candidate,str) and HEX64.fullmatch(candidate))
+        supported=(data["supported"] is True and ((bundle is not None and not prepare and token is None) or
+                   (isinstance(token,str) and HEX64.fullmatch(token))) and isinstance(candidate,str) and HEX64.fullmatch(candidate))
         job=data["job"]
         if (not isinstance(job,dict) or set(job)!={"id","phase"} or
                 not isinstance(job["id"],str) or not IDENT.fullmatch(job["id"]) or
@@ -1940,8 +1942,27 @@ class Agent:
                 "frontend_update_supported":bool(approved["supported"]), "frontend_update_job":front,
                 "operation_busy":active or os_state["busy"] or os_state["recovery_required"]}
 
-    def product_update_status(self,actor,candidate):
+    def product_bundle(self,candidate,manifest,signature):
+        if manifest is None and signature is None:return None
+        try:
+            if (not isinstance(candidate,str) or not HEX64.fullmatch(candidate) or
+                    not isinstance(manifest,str) or not 1<=len(manifest)<=5500 or
+                    not isinstance(signature,str) or len(signature)!=88):
+                raise ValueError()
+            raw=base64.b64decode(manifest,validate=True)
+            sig=base64.b64decode(signature,validate=True)
+            if not 1<=len(raw)<=4096 or len(sig)!=64 or digest(raw)!=candidate:
+                raise ValueError()
+            return (manifest,signature)
+        except Exception:
+            raise Rejected(400,"Invalid signed release bundle")
+
+    def product_update_status(self,actor,candidate,manifest=None,signature=None):
+        bundle=self.product_bundle(candidate,manifest,signature)
         approval=product_worker_status(self.runner)
+        if self.product_update_supported and bundle and (not approval["supported"] or approval["candidate_sha"]!=candidate):
+            channel=product_worker_status(self.runner,bundle)
+            if channel["supported"]:approval=channel
         with self.lock:
             self.expire()
             owned=next((dict(j) for j in reversed(self.jobs) if j["actor"]==actor and j["action"]=="updates-product"),None)
@@ -1952,13 +1973,18 @@ class Agent:
                 and approval["candidate_sha"]==candidate and not any(j["state"] not in TERMINAL for j in self.jobs))
             return {"supported":supported,"job":owned}
 
-    def product_update_challenge(self,actor,candidate):
+    def product_update_challenge(self,actor,candidate,manifest=None,signature=None):
         if not isinstance(candidate,str) or not HEX64.fullmatch(candidate):
             raise Rejected(400,"Invalid signed release identity")
+        bundle=self.product_bundle(candidate,manifest,signature)
         with self.lock:
             self.expire()
+            if (not self.product_update_supported or not self.power_profile_ready() or any(j["state"] not in TERMINAL for j in self.jobs)):
+                raise Rejected(409,"Root-reviewed stable profile or safe maintenance required")
             approval=product_worker_status(self.runner)
-            if (not self.product_update_supported or not self.power_profile_ready()
+            if bundle and (not approval["supported"] or approval["candidate_sha"]!=candidate):
+                approval=product_worker_status(self.runner,bundle,prepare=True)
+            if (not self.product_update_supported
                     or not approval["supported"] or approval["candidate_sha"]!=candidate
                     or any(j["state"] not in TERMINAL for j in self.jobs)):
                 raise Rejected(409,"Root-reviewed signed product release required")
@@ -2302,8 +2328,8 @@ class Agent:
                  "updates_challenge":{"op","actor"}, "updates_refresh":{"op","actor","nonce","confirmation"},
                  "timezone_status":{"op","actor"}, "timezone_challenge":{"op","actor","timezone"},
                  "timezone_execute":{"op","actor","timezone","nonce","confirmation"},
-                 "product_update_status":{"op","actor","candidate"},
-                 "product_update_challenge":{"op","actor","candidate"},
+                 "product_update_status":{"op","actor","candidate","manifest","signature"},
+                 "product_update_challenge":{"op","actor","candidate","manifest","signature"},
                  "product_update_execute":{"op","actor","candidate","nonce","confirmation","out_of_band"},
                  "frontend_update_challenge":{"op","actor"},
                  "frontend_update_execute":{"op","actor","nonce","confirmation","out_of_band"},
@@ -2367,9 +2393,9 @@ class Agent:
             candidate=data["candidate"]
             if candidate is not None and (not isinstance(candidate,str) or not HEX64.fullmatch(candidate)):
                 raise Rejected(400,"Invalid signed release identity")
-            return self.product_update_status(actor,candidate)
+            return self.product_update_status(actor,candidate,data["manifest"],data["signature"])
         if op == "product_update_challenge":
-            return self.product_update_challenge(actor,data["candidate"])
+            return self.product_update_challenge(actor,data["candidate"],data["manifest"],data["signature"])
         if op == "product_update_execute":
             return self.product_update_submit(actor,data["candidate"],data["nonce"],data["confirmation"],data["out_of_band"])
         if op == "frontend_update_challenge":

@@ -11,7 +11,7 @@ for ancestor in / /usr /usr/local /usr/local/lib "$dir"; do
   mode=$(stat -c '%a' "$ancestor")
   (( (8#$mode & 8#022) == 0 )) || exit 1
 done
-expected_helper=7447d0973b22b7044e986a1c807d4d115d873eb7296e1a6734d64d94d5855550
+expected_helper=ad6b7318a6a897cf73096ebf4600484d87daaff32598961e3f22dfe9682372f0
 expected_protocol=97cf9844c4e85b9f9ef7b8030addfbf7729ee99b40ca9eb33b2e170d9c7330b0
 verify() { [[ "$(sha256sum -- "$1" | cut -d' ' -f1)" == "$2" ]]; }
 verify "$source_dir/product-update.py" "$expected_helper"
@@ -24,4 +24,12 @@ for item in product-update.py release_protocol.py; do
 done
 install -m 0644 -o root -g root "$source_dir/product-update.py" "$dir/product-update.py"
 install -m 0644 -o root -g root "$source_dir/../common/release_protocol.py" "$dir/release_protocol.py"
+state=/var/lib/xcache-ops
+[[ -d "$state" && ! -L "$state" && $(stat -c '%u' "$state") == 0 ]] || exit 1
+mode=$(stat -c '%a' "$state")
+(( (8#$mode & 8#077) == 0 )) || exit 1
+if [[ -e "$state/product-channel" || -L "$state/product-channel" ]]; then
+  [[ -d "$state/product-channel" && ! -L "$state/product-channel" && $(stat -c '%u' "$state/product-channel") == 0 ]] || exit 1
+fi
+install -d -m 0700 -o root -g root "$state/product-channel"
 echo "Worker files staged; release installation remains unavailable without separately reviewed signed baseline, candidate and local recovery plan."

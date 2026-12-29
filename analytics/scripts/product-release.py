@@ -82,14 +82,19 @@ def sha_file(path):
 def schema_fingerprint():
     # Deliberately conservative: changed startup/storage code, dependencies
     # or collector schema require a separately reviewed migration.
-    files=("analytics/backend/main.py","analytics/backend/alert_store.py","analytics/backend/requirements.txt",
-           "analytics/backend/Dockerfile","analytics/common/db.py","analytics/collector/history.py")
+    # All Backend/common/collector source and dependency/build declarations
+    # are included. A routine channel release therefore cannot silently
+    # change startup/import behavior; changed sources require re-enrollment.
+    files=[]
+    for directory in ("analytics/backend","analytics/common","analytics/collector"):
+        for path in (ROOT/directory).rglob("*"):
+            if path.is_file() and (path.suffix in (".py",".sql",".txt") or path.name=="Dockerfile"):
+                if path.is_symlink():fail("Schema-sensitive symlink refused")
+                files.append(path.relative_to(ROOT).as_posix())
+    if not files:fail("Missing schema-sensitive inventory")
     h=hashlib.sha256()
-    for name in files:
-        path=ROOT/name
-        if not path.is_file():
-            fail("Schema-sensitive source inventory changed; review before publishing")
-        h.update(name.encode()+b"\x00"+path.read_bytes()+b"\x00")
+    for name in sorted(files):
+        h.update(name.encode()+b"\x00"+(ROOT/name).read_bytes()+b"\x00")
     return h.hexdigest()
 
 
