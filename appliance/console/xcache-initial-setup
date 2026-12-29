@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+"""Root-console launched, one-shot loopback graphical initial password setup."""
+import hmac
+from http import cookies
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import importlib.machinery
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import stat
+import sys
+import time
+
+# No persistent privileged listener, host socket, public bind or dashboard API.
+PORT = 18089
+HELPER = Path("/usr/local/sbin/xcache-dashboard-password")
+ASSETS = Path("/opt/xcache-analytics/analytics/frontend/public")
+PASSWORD = re.compile(r"[A-Za-z0-9._~!@%+=,:/-]{16,72}\Z")
+TOKEN = re.compile(r"[A-Za-z0-9_-]{43}\Z")
+COOKIE = "xcache_setup"
+LIFETIME = 600
+MAX_BODY = 4096
+MAX_ATTEMPTS = 8
+
+FORM = """<form id="setupLogin" autocomplete="off">
+<label for="username">Initial username</label><div class="field"><input id="username" value="admin" required maxlength="16"></div>
+<label for="password">Initial password</label><div class="field"><input id="password" type="password" required maxlength="16" autocomplete="off"></div>
+<div id="proofFallback"><label for="proof">One-time local console code</label><div class="field"><input id="proof" type="password" required maxlength="43" autocomplete="off"></div></div>
+<button type="submit" class="submit-button">Continue to change password</button>
+</form>
+<form id="setupChange" hidden autocomplete="off">
+<p>Before any dashboard access, set your own password (16–72 ASCII characters from letters, digits and ._~!@%+=,:/-).</p>
+<label for="newPassword">New password</label><div class="field"><input id="newPassword" type="password" minlength="16" maxlength="72" required autocomplete="new-password"></div>
+<label for="repeat">Repeat password</label><div class="field"><input id="repeat" type="password" minlength="16" maxlength="72" required autocomplete="new-password"></div>
+<button type="submit" class="submit-button">Change password and unlock dashboard</button>
+</form>
+<p id="setupMessage" class="login-error" role="status"></p>"""
+
+SCRIPT = """'use strict';
+const byId=id=>document.getElementById(id);
+const login=byId('setupLogin'),change=byId('setupChange'),message=byId('setupMessage');
+// Fragment never traverses HTTP: remove immediately to minimize browser history.
+let proofFromLink=/^[A-Za-z0-9_-]{43}$/.test(location.hash.slice(1))?location.hash.slice(1):'';
+if(proofFromLink){history.replaceState(null,'',location.pathname);byId('proof').required=false;byId('proofFallback').hidden=true}
+function stage(){login.hidden=true;change.hidden=false;byId('newPassword').focus()}
+async function post(path,payload){
+ const r=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+ return {ok:r.ok,data:await r.json()};
+}
+fetch('/setup/state',{cache:'no-store',credentials:'same-origin'}).then(r=>r.json()).then(v=>{if(v.authorized)stage()}).catch(()=>{});
+login.addEventListener('submit',async e=>{
+ e.preventDefault();const button=login.querySelector('button');button.disabled=true;
+ try{
+  const result=await post('/setup/login',{username:byId('username').value,password:byId('password').value,proof:proofFromLink||byId('proof').value});
+  byId('password').value='';byId('proof').value='';
+  if(result.ok){proofFromLink='';message.textContent='Initial login confirmed. Mandatory password change required.';stage()}
+  else message.textContent=result.data.message||'Initial setup login refused.';
+ }catch{message.textContent='Local setup service unavailable. Return to the root console.'}
+ finally{byId('password').value='';byId('proof').value='';button.disabled=false}
+});
+change.addEventListener('submit',async e=>{
+ e.preventDefault();const button=change.querySelector('button');button.disabled=true;
+ if(byId('newPassword').value!==byId('repeat').value){message.textContent='Passwords do not match.';button.disabled=false;return}
+ try{
+  message.textContent='Changing the dashboard password. Please wait…';
+  const result=await post('/setup/change',{new_password:byId('newPassword').value,repeat_password:byId('repeat').value});
+  if(result.ok){message.textContent='Password changed. Open the normal dashboard and sign in with your new password. This setup session is closed.';change.hidden=true;return}
+  message.textContent=result.data.message||'Password change not confirmed. Check the root console.';
+ }catch{message.textContent='Result not confirmed. Check the root console before retrying.'}
+ finally{byId('newPassword').value='';byId('repeat').value='';button.disabled=false}
+});
+"""
+
+def trusted_asset(path, limit=131072):
+    # Root-owned source only; never allow an arbitrary path or unsafe symlink.
+    for parent in path.parents:
+        info=parent.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+            raise OSError("Untrusted setup asset parent")
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    try:
+        info=os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid!=0 or info.st_mode & 0o022 or info.st_size>limit:
+            raise OSError("Untrusted setup asset")
+        with os.fdopen(fd,"rb",closefd=False) as f:
+            data=f.read(limit+1)
+        if len(data)>limit:
+            raise OSError("Oversize setup asset")
+        return data
+    finally:
+        os.close(fd)
+
+def pages():
+    html=trusted_asset(ASSETS/"login.html").decode("utf-8")
+    a=html.index('<form id="loginForm"')
+    b=html.index("</form>",a)+len("</form>")
+    html=(html[:a]+FORM+html[b:]).replace("/login.js","/setup.js").replace("Welcome back","Initial setup")
+    html=html.replace("Sign in to your XCache dashboard.","Local administrator access only. Change the initial password before using the dashboard.")
+    # Existing graphical page includes a normal dashboard notice; it is hidden.
+    return html.encode(),trusted_asset(ASSETS/"login.css")+b"\n[hidden]{display:none!important}\n"
+
+def same(a,b):
+    return isinstance(a,str) and isinstance(b,str) and a.isascii() and b.isascii() and hmac.compare_digest(a,b)
+
+class Setup:
+    def __init__(self,rotate,clock=time.monotonic):
+        self.rotate,self.clock=rotate,clock
+        self.proof=secrets.token_urlsafe(32)
+        self.deadline=clock()+LIFETIME
+        self.session=None
+        self.attempts=0
+        self.finished=False
+        self.succeeded=False
+    def open(self):
+        return not self.finished and self.clock()<self.deadline and self.attempts<MAX_ATTEMPTS
+    def login(self,body):
+        if not self.open() or self.session is not None:
+            return None
+        self.attempts+=1
+        if not isinstance(body,dict) or set(body)!={"username","password","proof"}:
+            return None
+        # Always compare all fields; default credential alone grants nothing.
+        if not (same(body["username"],"admin") & same(body["password"],"xcache") & same(body["proof"],self.proof)):
+            return None
+        self.session=secrets.token_urlsafe(32)
+        self.proof=None
+        self.attempts=0
+        return self.session
+    def authorized(self,token):
+        return self.open() and isinstance(token,str) and TOKEN.fullmatch(token) is not None and same(token,self.session)
+    def change(self,token,body):
+        if not self.authorized(token):
+            return 403,"Initial setup session unavailable."
+        if not isinstance(body,dict) or set(body)!={"new_password","repeat_password"}:
+            return 400,"Invalid password request."
+        new=body["new_password"]
+        if not isinstance(new,str) or not PASSWORD.fullmatch(new) or not same(new,body["repeat_password"]):
+            return 400,"Use matching passwords of 16–72 supported ASCII characters."
+        # Consume before mutation. Failed recovery requires a fresh root-console
+        # invocation; the rotator's durable rollback marker blocks unsafe retry.
+        self.session=None
+        self.finished=True
+        try:
+            self.rotate({"current_password":"xcache","new_password":new},initial_setup=True)
+        except Exception:
+            return 503,"Password change not confirmed. Check the root console before retrying."
+        self.succeeded=True
+        return 200,"Password changed."
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version="HTTP/1.1"
+    server_version="XCache"
+    sys_version=""
+    def log_message(self,*_):
+        pass
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(8)
+    def token(self):
+        try:
+            jar=cookies.SimpleCookie()
+            jar.load(self.headers.get("Cookie",""))
+            value=jar[COOKIE].value if COOKIE in jar else ""
+            return value if TOKEN.fullmatch(value) else ""
+        except cookies.CookieError:
+            return ""
+    def send(self,code,body=b"",kind="application/json",cookie=None):
+        self.send_response(code)
+        for key,value in (("Cache-Control","no-store"),("Connection","close"),("Content-Type",kind),
+                          ("Content-Length",str(len(body))),("X-Content-Type-Options","nosniff"),
+                          ("Referrer-Policy","no-referrer"),("X-Frame-Options","DENY"),
+                          ("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")):
+            self.send_header(key,value)
+        if cookie is not None:
+            self.send_header("Set-Cookie",f"{COOKIE}={cookie}; Path=/setup; HttpOnly; SameSite=Strict; Max-Age={LIFETIME if cookie else 0}")
+        self.end_headers()
+        if body:
+            try: self.wfile.write(body)
+            except OSError: pass
+        self.close_connection=True
+    def reply(self,code,data,cookie=None):
+        self.send(code,json.dumps(data,separators=(",",":")).encode(),cookie=cookie)
+    def host_ok(self):
+        return self.headers.get("Host","")==self.server.authority
+    def do_GET(self):
+        if not self.host_ok():
+            self.reply(403,{"message":"Use the exact local setup address."});return
+        if self.path=="/":
+            self.send(200,self.server.html,"text/html; charset=utf-8")
+        elif self.path=="/login.css":
+            self.send(200,self.server.css,"text/css; charset=utf-8")
+        elif self.path=="/setup.js":
+            self.send(200,SCRIPT.encode(),"text/javascript; charset=utf-8")
+        elif self.path=="/setup/state":
+            self.reply(200,{"authorized":self.server.gate.authorized(self.token())})
+        else:
+            self.reply(404,{"message":"Not found."})
+    def do_POST(self):
+        if (not self.host_ok() or self.headers.get("Origin","")!="http://"+self.server.authority
+                or self.headers.get("Sec-Fetch-Site","") not in ("","same-origin")):
+            self.reply(403,{"message":"Local same-origin access required."});return
+        try:
+            if (self.headers.get("Content-Type","").split(";",1)[0].strip().lower()!="application/json"
+                    or self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length",[]))!=1):
+                raise ValueError()
+            length=int(self.headers["Content-Length"])
+            if not 0<length<=MAX_BODY:
+                raise ValueError()
+            body=json.loads(self.rfile.read(length))
+        except (ValueError,UnicodeError,OSError):
+            self.reply(400,{"message":"Invalid setup request."});return
+        if self.path=="/setup/login":
+            token=self.server.gate.login(body)
+            self.reply(200 if token else 403,{"message":"Continue to password change." if token else "Initial login refused."},cookie=token)
+        elif self.path=="/setup/change":
+            code,message=self.server.gate.change(self.token(),body)
+            self.reply(code,{"message":message},cookie="" if self.server.gate.finished else None)
+        else:
+            self.reply(404,{"message":"Not found."})
+
+def main():
+    if os.geteuid()!=0 or not sys.stdin.isatty() or not sys.stdout.isatty():
+        print("Run from an authenticated local root administrator terminal.",file=sys.stderr);return 1
+    try:
+        # Trust the exact installed root-managed helper before importing it.
+        trusted_asset(HELPER)
+        loader=importlib.machinery.SourceFileLoader("xcache_password_setup",str(HELPER))
+        spec=importlib.util.spec_from_loader(loader.name,loader)
+        mod=importlib.util.module_from_spec(spec);loader.exec_module(mod)
+        rot=mod.Rotator();rot.initial_ready()
+        html,css=pages()
+        gate=Setup(rot.rotate)
+        with HTTPServer(("127.0.0.1",PORT),Handler) as server:
+            server.authority=f"127.0.0.1:{PORT}"
+            server.html,server.css,server.gate=html,css,gate
+            server.timeout=1
+            print("Open this one-time link only in your local administrator browser (or loopback SSH tunnel):")
+            print(f"http://{server.authority}/#{gate.proof}",flush=True)
+            print("Initial username: admin; password: xcache. Link proof stays in a browser fragment, not HTTP requests or logs.")
+            print("Setup expires in 10 minutes. No public listener or normal dashboard session.",flush=True)
+            while gate.open():
+                server.handle_request()
+        print("Initial password changed. Open the normal dashboard." if gate.succeeded else "Setup closed; dashboard remains locked unless rotation succeeded. Review local status.")
+        return 0 if gate.succeeded else 1
+    except (OSError,ValueError,RuntimeError,KeyboardInterrupt):
+        print("Initial setup unavailable. Review local state or use the root-only --initial-setup fallback.",file=sys.stderr)
+        return 1
+    except Exception:
+        print("Initial setup could not start. No automatic retry.",file=sys.stderr)
+        return 1
+
+if __name__=="__main__":
+    raise SystemExit(main())

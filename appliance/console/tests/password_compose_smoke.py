@@ -97,7 +97,9 @@ def main():
         compose.write_text(json.dumps({"name": "lancache-analytics", "services": {
             "frontend": {"image": IMAGE, "environment": {
                 "DASHBOARD_USER": "${DASHBOARD_USER}",
-                "DASHBOARD_PASSWORD": "${DASHBOARD_PASSWORD}"},
+                "DASHBOARD_PASSWORD": "${DASHBOARD_PASSWORD}",
+                "DASHBOARD_SETUP_REQUIRED":"${DASHBOARD_SETUP_REQUIRED:-0}",
+                "XCACHE_DASHBOARD_BIND":"${DASHBOARD_BIND:-127.0.0.1}"},
                 "ports": [f"127.0.0.1:{port}:8080"],
                 "healthcheck": {"test": ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health"],
                                 "interval": "3s", "timeout": "2s", "retries": 15}},
@@ -162,6 +164,22 @@ def main():
                 assert login(port, NEW)[0] == 204
             assert not rot.rollback.exists()
             print("Real frontend rollback and unaffected observer verified.")
+            # A fresh marked installer state on this isolated fixture is locked, even
+            # though the initial password hash exists. No normal web session or API access.
+            envfile.write_text("DASHBOARD_USER=admin\nDASHBOARD_PASSWORD=xcache\nDASHBOARD_SETUP_REQUIRED=1\nDASHBOARD_BIND=127.0.0.1\nUNRELATED=keep-unchanged\n")
+            call(args+("up","-d","--no-deps","--force-recreate","--no-build","--wait","--wait-timeout","60","frontend"),cwd=base)
+            assert rot.hash_status("admin","xcache")==0
+            assert basic_status(port,"xcache")==401
+            assert login(port,"xcache")[0]==423
+            assert http(port,"/auth/setup-state")[0]==200
+            rot.initial_ready()
+            rot.rotate({"current_password":"xcache","new_password":THIRD},initial_setup=True)
+            assert "DASHBOARD_SETUP_REQUIRED=0" in envfile.read_text()
+            assert basic_status(port,"xcache")==401 and basic_status(port,THIRD)==200
+            assert login(port,THIRD)[0]==204
+            assert identifier("lancache-analytics-backend-1")==observer
+            assert not rot.rollback.exists()
+            print("Real locked initial install and two-phase rotation verified.")
         finally:
             call(args + ("down", "--volumes", "--remove-orphans"), cwd=base, check=False)
 

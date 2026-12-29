@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {mkdir,readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
+import {spawn} from 'node:child_process';
+import {createInterface} from 'node:readline';
 import {pathToFileURL} from 'node:url';
 const {chromium}=await import(pathToFileURL(process.env.XCACHE_BROWSER_MODULE).href);
 const browser=await chromium.launch({headless:true});
@@ -714,5 +716,35 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  assert.equal((await ctx.request.get(base+'/api/kpi')).status(),401);
  assert.equal((await ctx.cookies()).some(c=>c.name==='xcache_session'),false);
  assert.deepEqual(errors,[]);
+
+ // Render the actual one-shot local graphical setup (synthetic root rotator).
+ const setupProcess=spawn('python3',['scripts/setup-browser-fixture.py'],{stdio:['ignore','pipe','inherit']});
+ const setupExit=new Promise((resolve,reject)=>{setupProcess.once('exit',resolve);setupProcess.once('error',reject)});
+ try {
+  const lines=createInterface({input:setupProcess.stdout});
+  const setupURL=await Promise.race([new Promise((resolve,reject)=>{lines.once('line',resolve);setupProcess.once('error',reject)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('setup fixture unavailable')),10000))]);
+  const setupBase=new URL(setupURL).origin;
+  const setupContext=await browser.newContext({viewport:{width:1440,height:900}});
+  try {
+   const setupPage=await setupContext.newPage();
+   await setupPage.goto(setupURL);
+   await setupPage.getByRole('heading',{name:'Initial setup',exact:true}).waitFor();
+   await setupPage.waitForFunction(()=>location.hash==='');
+   assert.equal(await setupPage.locator('#proofFallback').isVisible(),false);
+   await setupPage.getByLabel('Initial username',{exact:true}).fill('admin');
+   await setupPage.getByLabel('Initial password',{exact:true}).fill('xcache');
+   await setupPage.getByRole('button',{name:'Continue to change password',exact:true}).click();
+   await setupPage.getByLabel('New password',{exact:true}).waitFor();
+   assert.equal((await setupContext.cookies()).some(c=>c.name==='xcache_session'),false);
+   assert.equal((await setupContext.cookies()).some(c=>c.name==='xcache_setup'&&c.httpOnly&&c.sameSite==='Strict'),true);
+   assert.equal((await setupContext.request.get(setupBase+'/api/kpi')).status(),404);
+   await setupPage.getByLabel('New password',{exact:true}).fill('fixture-strong-Password_123');
+   await setupPage.getByLabel('Repeat password',{exact:true}).fill('fixture-strong-Password_123');
+   await setupPage.getByRole('button',{name:'Change password and unlock dashboard',exact:true}).click();
+   await setupPage.getByText('Password changed. Open the normal dashboard',{exact:false}).waitFor();
+   assert.equal((await setupContext.cookies()).some(c=>c.name==='xcache_setup'||c.name==='xcache_session'),false);
+   assert.equal(await setupExit,0);
+  } finally {await setupContext.close()}
+ } finally {if(setupProcess.exitCode===null)setupProcess.kill()}
  console.log('PASS: Chromium dashboard, Apps Usage, 30-day PDF-ready report, clients, geography, live WebSocket, REST telemetry fallback, search, categories, sessions, theme, mobile and navigation.');
 }finally{await browser.close()}

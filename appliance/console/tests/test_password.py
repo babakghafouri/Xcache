@@ -46,6 +46,8 @@ class RotationTests(unittest.TestCase):
                     return 0, b"other-project"
                 return 0, (f"{self.base}|{self.base}/docker-compose.yml,{self.generated},"
                            f"{self.base}/docker-compose.operations.yml|lancache-analytics|frontend").encode()
+            if "NetworkSettings.Ports" in argv[3]:
+                return 0, b'[{"HostIp":"127.0.0.1","HostPort":"8088"}]'
             return 0, b"true healthy"
         if argv[1:3] == ("exec", "-i"):
             return (0 if kwargs["data"].strip().decode() == self.active else 3), b""
@@ -137,6 +139,18 @@ class RotationTests(unittest.TestCase):
         self.assertNotIn(str(self.generated), command)
         self.assertEqual(command[-1], "frontend")
 
+    def test_initial_setup_never_uses_legacy_profile(self):
+        raw=b"DASHBOARD_USER=admin\nDASHBOARD_PASSWORD=xcache\nDASHBOARD_SETUP_REQUIRED=1\nDASHBOARD_BIND=127.0.0.1\n"
+        self.env.write_bytes(raw)
+        self.active="xcache"
+        self.rot = pw.Rotator(self.base, self.generated, owner=os.geteuid(),
+                              runner=self.run_command, verify_paths=False, legacy_profile=True)
+        with self.assertRaisesRegex(pw.RotationError,"not a legacy profile"):
+            self.rot.rotate({"current_password":"xcache","new_password":NEW},initial_setup=True)
+        self.assertEqual(self.env.read_bytes(),raw)
+        self.assertEqual(self.up_count,0)
+        self.assertFalse(self.rot.rollback.exists())
+
     def test_unrecognized_compose_does_not_change_env(self):
         self.failure = "labels"
         with self.assertRaisesRegex(pw.RotationError, "Unsupported running"):
@@ -164,6 +178,38 @@ class RotationTests(unittest.TestCase):
         with self.assertRaises(OSError):
             self.change()
         self.assertEqual(self.calls, [])
+
+    def test_initial_setup_is_explicit_and_two_phase(self):
+        raw=b"DASHBOARD_USER=admin\nDASHBOARD_PASSWORD=xcache\nDASHBOARD_SETUP_REQUIRED=1\nDASHBOARD_BIND=127.0.0.1\nUNRELATED=keep\n"
+        self.env.write_bytes(raw)
+        self.active="xcache"
+        with self.assertRaises(pw.RotationError):
+            self.change("xcache",NEW)
+        self.rot.initial_ready()
+        self.rot.rotate({"current_password":"xcache","new_password":NEW},initial_setup=True)
+        self.assertEqual(self.env.read_bytes(),raw.replace(b"xcache",NEW.encode()).replace(b"REQUIRED=1",b"REQUIRED=0"))
+        self.assertEqual(self.up_count,2)
+        self.assertFalse(self.rot.rollback.exists())
+        with self.assertRaises(pw.RotationError):
+            self.rot.rotate({"current_password":"xcache","new_password":NEW},initial_setup=True)
+
+    def test_initial_candidate_failure_restores_locked_state(self):
+        raw=b"DASHBOARD_USER=admin\nDASHBOARD_PASSWORD=xcache\nDASHBOARD_SETUP_REQUIRED=1\nDASHBOARD_BIND=127.0.0.1\n"
+        self.env.write_bytes(raw);self.active="xcache";self.failure="update"
+        with self.assertRaisesRegex(pw.RotationError,"previous password restored"):
+            self.rot.rotate({"current_password":"xcache","new_password":NEW},initial_setup=True)
+        self.assertEqual(self.env.read_bytes(),raw)
+        self.assertEqual(self.active,"xcache")
+        self.assertFalse(self.rot.rollback.exists())
+
+    def test_initial_setup_refuses_public_bind_and_unmarked_default(self):
+        self.env.write_bytes(b"DASHBOARD_USER=admin\nDASHBOARD_PASSWORD=xcache\nDASHBOARD_SETUP_REQUIRED=1\nDASHBOARD_BIND=0.0.0.0\n")
+        with self.assertRaises(pw.RotationError):
+            self.rot.rotate({"current_password":"xcache","new_password":NEW},initial_setup=True)
+        self.env.write_bytes(b"DASHBOARD_USER=admin\nDASHBOARD_PASSWORD=xcache\n")
+        with self.assertRaises(pw.RotationError):
+            self.rot.rotate({"current_password":"xcache","new_password":NEW},initial_setup=True)
+        self.assertEqual(self.calls,[])
 
 
 if __name__ == "__main__":
