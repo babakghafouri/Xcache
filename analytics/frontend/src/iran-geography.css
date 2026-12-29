@@ -1,0 +1,23 @@
+.iran-geo{--iran-no-data:#7c879326;--iran-1:#9ecbb9;--iran-2:#69c3a3;--iran-3:#35ad88;--iran-4:#148366;--iran-5:#075943;--iran-stroke:var(--line,#718096);color:var(--text-main,var(--text));padding:clamp(10px,2vw,20px);border:1px solid var(--line);border-radius:12px;margin:12px 0;min-width:0}
+.iran-geo-header,.iran-geo-list-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.iran-geo-header h3,.iran-geo h4{font-size:1rem;font-weight:700;margin:0 0 4px}.iran-geo-header p,.iran-geo-footnote{font-size:.77rem;line-height:1.55;color:var(--text-muted,var(--muted));margin:6px 0}
+.iran-geo-toggle{display:flex;gap:6px;flex-wrap:wrap}.iran-geo-toggle button[aria-pressed=true],.iran-geo-rank[aria-pressed=true]{border-color:#35ad88;background:#35ad881c;color:var(--text-main,var(--text))}
+.iran-geo-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px;margin:15px 0}
+.iran-geo-metric{display:flex;flex-direction:column;gap:3px;border:1px solid var(--line);border-radius:8px;padding:10px;overflow-wrap:anywhere;min-width:0}
+.iran-geo-metric strong{font-family:var(--font-mono,var(--mono));font-size:1rem}.iran-geo-metric small,.iran-geo-metric span{font-size:.75rem;color:var(--text-muted,var(--muted))}
+.iran-geo-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:20px;align-items:start}
+.iran-geo-map{display:flex;flex-direction:column;gap:8px;min-width:0}.iran-geo-map svg{width:100%;height:auto;max-height:530px;display:block;padding:7px;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.iran-geo .heat-0{--heat:var(--iran-no-data)}.iran-geo .heat-1{--heat:var(--iran-1)}.iran-geo .heat-2{--heat:var(--iran-2)}.iran-geo .heat-3{--heat:var(--iran-3)}.iran-geo .heat-4{--heat:var(--iran-4)}.iran-geo .heat-5{--heat:var(--iran-5)}
+.iran-geo-shape{fill:var(--heat);fill-rule:evenodd;stroke:var(--iran-stroke);stroke-width:1;vector-effect:non-scaling-stroke;cursor:pointer;transition:fill .1s}
+.iran-geo-shape:hover,.iran-geo-shape:focus-visible,.iran-geo-shape.is-selected{stroke:#f5ae42;stroke-width:2.4;outline:none}
+.iran-geo-legend{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:7px;font-size:.73rem;color:var(--text-muted,var(--muted))}
+.iran-geo-swatches{display:flex;align-items:center;gap:2px}.iran-geo-swatches i{width:19px;height:12px;border:1px solid var(--line);background:var(--heat);border-radius:2px}
+.iran-geo-list{min-width:0}.iran-geo-ranking{display:flex;flex-direction:column;gap:5px;max-height:415px;overflow-y:auto;padding-right:2px}
+.iran-geo-rank{min-width:0;text-align:left;white-space:normal;display:flex;flex-direction:column;gap:5px;background:transparent;padding:7px 9px;border-radius:8px}
+.iran-geo-rank-main{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.iran-geo-rank-main small,.iran-geo-rank-meta{font-size:.70rem;color:var(--text-muted,var(--muted));overflow-wrap:anywhere}
+.iran-geo-bar{display:block;height:5px;border-radius:10px;background:var(--line);overflow:hidden}.iran-geo-bar i{display:block;background:var(--iran-3);height:100%;border-radius:inherit}
+.iran-geo-cities{margin-top:15px;border-top:1px solid var(--line);padding-top:12px}.iran-geo-city-list{max-height:230px;overflow-y:auto}.iran-geo-city-list>div{display:grid;grid-template-columns:minmax(0,1fr) max-content max-content;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:.8rem;overflow-wrap:anywhere}.iran-geo-city-list small{color:var(--text-muted,var(--muted))}
+@media(max-width:850px){.iran-geo-grid{grid-template-columns:minmax(0,1fr);gap:12px}.iran-geo-map svg{max-height:430px}.iran-geo-ranking{max-height:300px}}
+@media(max-width:480px){.iran-geo{padding:9px}.iran-geo-city-list>div{grid-template-columns:minmax(0,1fr) max-content}.iran-geo-city-list small{grid-column:2}.iran-geo-legend{justify-content:flex-start}.iran-geo-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.iran-geo-labels{pointer-events:none;user-select:none}.iran-geo-labels text{text-anchor:middle;dominant-baseline:central;font-weight:700;font-size:19px;fill:#fff;stroke:#182f2c;stroke-width:3;paint-order:stroke;stroke-linejoin:round}
+.geo-country-filter{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0;color:var(--text-muted,var(--muted));font-size:.82rem}

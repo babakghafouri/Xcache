@@ -670,15 +670,39 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await page.locator('dialog[open] .table-wrap tbody tr').filter({hasText:'192.0.2.10'}).waitFor();
  await page.getByRole('button',{name:'بستن ×',exact:true}).click();
  await page.setViewportSize({width:390,height:844});await fits();await shot('clients-mobile');
+ const iranMapRoute=route=>route.fulfill({json:[
+  {country:'IR',region:'Golestan Province',city:'Gorgan',asn:64512,isp:'ISP A',network_type:'public',total_bytes:3000000000,unique_ips:3,byte_hit_ratio:70,limited:true},
+  {country:'IR',region:'گلستان',city:'Gorgan',asn:64513,isp:'ISP B',network_type:'public',total_bytes:1000000000,unique_ips:2,byte_hit_ratio:50},
+  {country:'IR',region:'Tehran',city:'Tehran',asn:64512,isp:'ISP A',network_type:'public',total_bytes:2000000000,unique_ips:10,byte_hit_ratio:20},
+  {country:'IR',region:'Unknown',city:'Gorgan',asn:64512,isp:'ISP A',network_type:'public',total_bytes:500000000,unique_ips:1,byte_hit_ratio:0},
+  {country:'Unknown',region:'Unknown',city:'Unknown',asn:0,isp:'Unknown',network_type:'public',total_bytes:250000000,unique_ips:1,byte_hit_ratio:0},
+  {country:'IR',region:'Golestan',city:'Gorgan',asn:64512,isp:'ISP A',network_type:'cgnat',total_bytes:1000000000,unique_ips:1,byte_hit_ratio:0},
+ ]});
+ await page.route(/\/api\/geography(?:\?|$)/,iranMapRoute);
  await go('Geography');
- await page.getByRole('img',{name:/Country traffic/}).waitFor();
- assert.ok(await page.locator('.xc-atlas path').count()>150);
- await page.getByRole('button',{name:'Zoom in',exact:true}).click();
- assert.match(await page.locator('.xc-atlas svg g').getAttribute('transform'),/scale\(1\.5\)/);
- await page.locator('.xc-world').getByRole('button',{name:'Reset',exact:true}).click();
+ const iranMap=page.getByRole('group',{name:'Iran province traffic map'});
+ await iranMap.waitFor();
+ assert.equal(await iranMap.locator('[data-province]').count(),31);
+ const golestanShape=iranMap.locator('[data-province="Golestan"]');
+ await golestanShape.waitFor();
+ assert.match(await golestanShape.getAttribute('class'),/heat-5/);
+ await page.getByRole('group',{name:'Map metric'}).getByRole('button',{name:'Unique IPs',exact:true}).click();
+ assert.match(await iranMap.locator('[data-province="Tehran"]').getAttribute('class'),/heat-5/);
+ await golestanShape.focus();await golestanShape.press('Enter');
+ assert.equal(await golestanShape.getAttribute('aria-pressed'),'true');
+ const cities=page.getByRole('region',{name:'Observed cities in Golestan'});
+ await cities.getByText('Gorgan',{exact:true}).waitFor();
+ assert.equal(await cities.getByText('Gorgan',{exact:true}).count(),1);
+ assert.equal(await page.locator('.table-wrap tbody tr').filter({hasText:'Tehran'}).count(),0);
+ assert.equal(await page.locator('.table-wrap tbody tr').count(),2);
+ await page.getByRole('button',{name:'Clear province',exact:true}).click();
+ await page.getByRole('combobox',{name:'Country filter'}).selectOption('');
  await page.locator('.country-tile').filter({hasText:'Unknown'}).waitFor();
+ await page.getByText('Iran · unknown / unmatched province',{exact:true}).waitFor();
+ await page.getByText(/top 15,000 observed IPs/).waitFor();
  await fits();await shot('geography-mobile');
  await page.setViewportSize({width:2048,height:900});await shot('geography-light');
+ await page.unroute(/\/api\/geography(?:\?|$)/,iranMapRoute);
  await go('Live logs');
  await page.locator('.panel-head .tag').getByText('متصل',{exact:true}).waitFor();
  await page.getByText('Visible HTTP:',{exact:false}).waitFor();
