@@ -1,0 +1,20 @@
+[Unit]
+Description=XCache exact approved spare disk preparation
+# Not enabled at boot; started only by the fixed-operation management agent.
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/xcache-prepare-disk --worker
+TimeoutStartSec=480
+TimeoutStopSec=30
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_CHOWN CAP_MKNOD
+LockPersonality=yes
+# This dedicated fixed-purpose worker deliberately has no private mount
+# namespace. A verified UUID mount must persist in the host namespace.
+PrivateMounts=no
+PrivateDevices=no

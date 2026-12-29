@@ -6,14 +6,18 @@ The new independent disk workflow prepares and mounts a **separate spare**.
 It does not enroll the spare into the cache, remove, shrink, or migrate any
 existing volume. The web panel discovers standalone disks and stable identities. A fixed
 administrator-only preparation job can be enabled only by separately reviewed
-installation of the root helper and an exact root-approved **remote** device.
+installation of the fixed dedicated systemd worker and root helper, and an exact
+root-approved **remote** device. The existing maintenance agent does not gain
+new kernel privileges, mount access, or writable system paths.
 No remote formatting is enabled by default, including on legacy deployments.
 
 ## Review and rehearsal
 
 Run the disposable CI test before considering a real installation. It creates
-two new file-backed loop devices, partitions and formats them as XFS and ext4,
-mounts through a temporary fstab, and verifies remount persistence. It must not
+two new file-backed loop devices, forwards the bounded request through a
+separate one-shot worker under the planned unit's security profile, partitions
+and formats them as XFS and ext4, mounts through a temporary fstab, and verifies
+host-namespace mount visibility after the worker exits and remount persistence. It must not
 run on an appliance. The separate unit test covers protected system and cache
 ancestry, approval and blank-device rejection. CI tests are not evidence of
 production rollout or authorization to format any disk.
@@ -30,7 +34,14 @@ production rollout or authorization to format any disk.
 2. A root administrator reviews and explicitly installs the helper from this
    pinned source with mode 0755, root ownership, and no web/container access.
    It is **not auto-installed** by the appliance installer or legacy
-   deployment. Create the approval in a root-owned, non-writable-to-others directory. The root-owned, mode-0600 file is
+   deployment. For remote operation, also install the exact reviewed
+   `analytics/appliance/xcache-disk-prepare.service` in
+   `/etc/systemd/system/xcache-disk-prepare.service` with root ownership, mode
+   0644 and no overrides, then reload systemd. The unit is not enabled at boot;
+   the agent verifies its exact content and rejects drop-ins. A failed/interrupted
+   worker leaves the request or response in the root-owned management spool for
+   local review rather than silently retrying an irreversible action.
+   Create the approval in a root-owned, non-writable-to-others directory. The root-owned, mode-0600 file is
    `/etc/xcache/disk-preparation-approved.json` containing exactly the new
    by-id **basename**, size in bytes and chosen filesystem (XFS or ext4).
    For example, with deliberately illustrative values:

@@ -585,3 +585,39 @@ def test_prepare_disk_routes_are_mutation_authorized_and_no_arbitrary_disk(ops_e
     assert status==422 and len(calls)==1
     status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,body))
     assert status==202 and calls[-1]=={"op":"storage_prepare_execute","actor":"admin",**body}
+
+
+def test_prepare_worker_uses_fixed_systemd_unit_and_does_not_retry(tmp_path,monkeypatch):
+    from pathlib import Path
+    assert h.digest((Path(__file__).parents[1]/"appliance/xcache-disk-prepare.service").read_bytes())==h.PREPARE_UNIT_SHA
+    monkeypatch.setattr(h,"PREPARE_SPOOL",tmp_path)
+    monkeypatch.setattr(h,"prepare_worker_ready",lambda:True)
+    real_lstat=Path.lstat
+    def lstat(path):
+        actual=real_lstat(path)
+        if path==tmp_path:
+            return SimpleNamespace(st_uid=0,st_mode=actual.st_mode)
+        return actual
+    monkeypatch.setattr(Path,"lstat",lstat)
+    calls=[]; fail=[False]
+    def command(argv,timeout=90):
+        calls.append(argv)
+        if argv==("/usr/bin/systemctl","show",h.PREPARE_WORKER,"-p","ActiveState","--value"):
+            return SimpleNamespace(returncode=0,stdout="inactive\n")
+        assert argv==("/usr/bin/systemctl","start","--wait",h.PREPARE_WORKER)
+        request=tmp_path/"disk-preparation-request.json"
+        if fail[0]:
+            return SimpleNamespace(returncode=1,stdout="")
+        data=json.loads(request.read_text())
+        assert data["payload"]=={"op":"status"}
+        request.unlink()
+        h.atomic_file(tmp_path/"disk-preparation-response.json",json.dumps({"request_id":data["request_id"],"reply":{"schema":1,"ok":True}}).encode())
+        return SimpleNamespace(returncode=0,stdout="")
+    monkeypatch.setattr(h,"command",command)
+    assert h.prepare_worker_request({"op":"status"})=={"schema":1,"ok":True}
+    assert not list(tmp_path.iterdir())
+    fail[0]=True
+    with pytest.raises(h.Rejected): h.prepare_worker_request({"op":"status"})
+    assert (tmp_path/"disk-preparation-request.json").exists()
+    with pytest.raises(h.Rejected): h.prepare_worker_request({"op":"status"})
+    assert sum(argv[2]=="--wait" for argv in calls if len(argv)>2)==2

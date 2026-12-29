@@ -46,6 +46,12 @@ ADMIN_HELPERS = {
     "prepare": ("/usr/local/sbin/xcache-prepare-disk", b"XCache disk preparation JSON protocol: 1"),
     "network": ("/usr/local/sbin/xcache-network", b"XCache managed network:"),
 }
+PREPARE_WORKER = "xcache-disk-prepare.service"
+PREPARE_UNIT = Path("/etc/systemd/system/xcache-disk-prepare.service")
+PREPARE_UNIT_SHA = "4ccb899fb9feed2d0660c519ac9074607e15d643c7bf22ad20e4caff517c31a4"
+PREPARE_SPOOL = Path("/var/lib/xcache-ops")
+PREPARE_APPROVAL = Path("/etc/xcache/disk-preparation-approved.json")
+PREPARE_WORKER_LOCK = threading.Lock()
 ADMIN_OUTPUT_LIMIT = 65536
 MAX_BYTES = (1 << 53) - 1
 PREPARE_ID = re.compile(r"(?:wwn-|scsi-|nvme-|ata-|virtio-)[A-Za-z0-9._:+-]{1,120}\Z")
@@ -205,6 +211,68 @@ def password_command(current, new):
             raise RuntimeError("Password helper failed")
 
 
+def prepare_worker_ready():
+    """Only the fixed reviewed systemd unit may perform remote preparation."""
+    try:
+        if digest(safe_read(PREPARE_UNIT))!=PREPARE_UNIT_SHA:
+            return False
+        # The file is a separate root opt-in for this exact device; a local-only
+        # approval or missing file must not start a privileged worker.
+        approval=json.loads(local_private_read(PREPARE_APPROVAL,8192))
+        if approval.get("remote") is not True:
+            return False
+        result=command(("/usr/bin/systemctl","show",PREPARE_WORKER,
+                        "-p","LoadState","-p","FragmentPath","-p","DropInPaths"),timeout=3)
+        props=dict(line.split("=",1) for line in result.stdout.splitlines() if "=" in line)
+        return (not result.returncode and props.get("LoadState")=="loaded"
+                and props.get("FragmentPath")==str(PREPARE_UNIT) and props.get("DropInPaths")=="")
+    except (OSError,ValueError,KeyError,TypeError,AttributeError,subprocess.SubprocessError):
+        return False
+
+
+def prepare_worker_request(payload,timeout=520):
+    """Relay one fixed request through the separate host mount namespace worker.
+
+    The agent unit retains its existing read-only system protection. No disk
+    mutation or fstab write runs in that sandbox, and no dynamic systemd unit or
+    arbitrary command is constructed from request data.
+    """
+    if not PREPARE_WORKER_LOCK.acquire(blocking=False):
+        raise Rejected(409,"Disk preparation worker is already busy")
+    try:
+        if not prepare_worker_ready():
+            raise Rejected(409,"Reviewed preparation worker or exact root approval unavailable")
+        info=PREPARE_SPOOL.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid!=0 or info.st_mode & 0o077:
+            raise OSError("Untrusted preparation spool")
+        req=PREPARE_SPOOL/"disk-preparation-request.json"
+        res=PREPARE_SPOOL/"disk-preparation-response.json"
+        state=command(("/usr/bin/systemctl","show",PREPARE_WORKER,"-p","ActiveState","--value"),timeout=3)
+        if state.returncode or state.stdout.strip() not in ("inactive","failed") or os.path.lexists(req) or os.path.lexists(res):
+            raise Rejected(409,"Previous preparation request requires local review")
+        request_id=secrets.token_hex(16)
+        raw=json.dumps({"request_id":request_id,"payload":payload},separators=(",",":")).encode()
+        if len(raw)>2048:
+            raise Rejected(400,"Invalid preparation request")
+        atomic_file(req,raw)
+        # systemd starts a single reviewed oneshot. Timeout/failure is uncertain:
+        # never resubmit or discard the spool automatically.
+        result=command(("/usr/bin/systemctl","start","--wait",PREPARE_WORKER),timeout=timeout)
+        if result.returncode:
+            raise Rejected(409,"Preparation worker failed; inspect local state before retrying")
+        data=json.loads(local_private_read(res,ADMIN_OUTPUT_LIMIT))
+        if (not isinstance(data,dict) or set(data)!={"request_id","reply"}
+                or data["request_id"]!=request_id or not isinstance(data["reply"],dict)
+                or os.path.lexists(req)):
+            raise Rejected(409,"Unverified preparation worker result; inspect local state")
+        res.unlink()
+        return data["reply"]
+    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
+        raise Rejected(409,"Preparation worker result unavailable; inspect before retrying") from None
+    finally:
+        PREPARE_WORKER_LOCK.release()
+
+
 def admin_helper_ready(kind):
     if kind not in ADMIN_HELPERS:
         return False
@@ -213,7 +281,8 @@ def admin_helper_ready(kind):
         p = Path(path)
         content = safe_read(p)
         st = p.lstat()
-        return st.st_nlink == 1 and bool(st.st_mode & stat.S_IXUSR) and marker in content
+        return (st.st_nlink == 1 and bool(st.st_mode & stat.S_IXUSR) and marker in content
+                and (kind!="prepare" or prepare_worker_ready()))
     except OSError:
         return False
 
@@ -223,6 +292,8 @@ def admin_helper(kind, payload, timeout=16):
     # or unfiltered diagnostics from a privileged subprocess.
     if not admin_helper_ready(kind):
         raise Rejected(409, "Reviewed administration helper unavailable")
+    if kind=="prepare":
+        return prepare_worker_request(payload,timeout=timeout)
     raw = json.dumps(payload, separators=(",", ":")).encode()
     if len(raw) > 2048:
         raise Rejected(400, "Invalid administration request")
@@ -1096,7 +1167,7 @@ class Agent:
 
     def storage_prepare_status(self):
         if not self.admin_ready("prepare"):
-            return {"available":False,"reason":"Reviewed disk preparation helper is not installed."}
+            return {"available":False,"reason":"Reviewed disk preparation worker or exact root approval is unavailable."}
         try:
             return self.read_admin("prepare",{"op":"status"},prepare_disk_status_data)
         except Rejected:

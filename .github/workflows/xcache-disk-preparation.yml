@@ -3,12 +3,14 @@ on:
   push:
     paths:
       - 'appliance/console/xcache-prepare-disk'
+      - 'analytics/appliance/xcache-disk-prepare.service'
       - 'appliance/console/tests/test_prepare_disk.py'
       - 'appliance/console/tests/prepare_disk_rehearsal.py'
       - '.github/workflows/xcache-disk-preparation.yml'
   pull_request:
     paths:
       - 'appliance/console/xcache-prepare-disk'
+      - 'analytics/appliance/xcache-disk-prepare.service'
       - 'appliance/console/tests/test_prepare_disk.py'
       - 'appliance/console/tests/prepare_disk_rehearsal.py'
       - '.github/workflows/xcache-disk-preparation.yml'

@@ -365,9 +365,39 @@ def json_main():
         return 1
 
 
+def worker_main(*, spool=Path("/var/lib/xcache-ops"), dispatcher=json_dispatch):
+    """Fixed root systemd worker; receives one bounded request from host agent."""
+    if os.geteuid()!=0:
+        raise ValueError("Root required for disk preparation worker.")
+    info=spool.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid!=0 or info.st_mode & 0o077:
+        raise ValueError("Untrusted preparation spool.")
+    req=spool/"disk-preparation-request.json"
+    res=spool/"disk-preparation-response.json"
+    if os.path.lexists(res):
+        raise ValueError("Prior preparation result requires review.")
+    data=secure_json(req)
+    if (not isinstance(data,dict) or set(data)!={"request_id","payload"}
+            or not isinstance(data["request_id"],str) or not re.fullmatch(r"[a-f0-9]{32}",data["request_id"])
+            or not isinstance(data["payload"],dict)):
+        raise ValueError("Invalid preparation worker envelope.")
+    req.unlink()  # never replay a request whose worker may already have run
+    try:
+        reply=dispatcher(data["payload"])
+    except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
+        reply={"schema":1,"ok":False,"error":"Disk preparation refused or not verified; inspect before retrying."}
+    atomic_write(res,json.dumps({"request_id":data["request_id"],"reply":reply},
+                                separators=(",",":"),allow_nan=False).encode())
+    return 0
+
+
 def main(argv=None):
     argv=sys.argv[1:] if argv is None else argv
+    if argv==["--worker"]:
+        raise SystemExit(worker_main())
     if argv==["--stdin"]:
+        # For local fixture testing only; the management agent always uses
+        # the fixed dedicated systemd worker, never direct mutation in its sandbox.
         raise SystemExit(json_main())
     if os.geteuid()!=0 or not os.isatty(0) or not os.isatty(1):
         raise ValueError("Local root console required.")
