@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Real Docker/Compose rehearsal on an isolated GitHub-hosted CI VM.
+
+Creates only synthetic stateless Frontend images and a sibling container;
+no production paths, data, host service upgrades, or customer data.
+"""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import time
+import urllib.request
+
+assert os.geteuid()==0
+source=Path(__file__).resolve().parents[1]/"frontend-update.py"
+spec=importlib.util.spec_from_file_location("frontend_update",source)
+worker_module=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(worker_module)
+w=worker_module
+assert not subprocess.check_output(["docker","ps","-aq","--filter","label=com.docker.compose.project="+w.PROJECT],text=True).strip(), "Isolated runner required"
+root=Path(tempfile.mkdtemp(prefix="xcache-test-frontend-",dir="/opt"))
+work=root/"analytics"
+state=root/"state"
+work.mkdir(mode=0o700)
+state.mkdir(mode=0o700)
+planfile=root/"plan.json"
+registry="xcache-update-fixture-registry"
+repository="127.0.0.1:5000/xcache/frontend"
+base=work/"docker-compose.yml"
+override=work/w.OVERRIDE
+env=work/".env"
+env.touch(mode=0o600)
+worker=w.Worker(work,planfile,state,health_timeout=15)
+stack=["docker","compose","--project-directory",str(work),"--project-name",w.PROJECT,
+       "--env-file",str(env),"-f",str(base),"-f",str(override)]
+
+def cli(*args):
+    return subprocess.check_output(args,text=True).strip()
+
+def make_image(tag, ready):
+    build=root/("image-"+tag)
+    build.mkdir()
+    (build/"Dockerfile").write_text("FROM busybox:1.36.1\n" +
+        ("RUN touch /ready\n" if ready else "RUN rm -f /ready\n") +
+        "LABEL org.opencontainers.image.revision="+tag+"\nCMD [\"sleep\",\"86400\"]\n")
+    ref=repository+":"+tag
+    cli("docker","build","-t",ref,str(build))
+    cli("docker","push",ref)
+    digests=json.loads(cli("docker","image","inspect","--format","{{json .RepoDigests}}",ref))
+    return next(d for d in digests if d.startswith(repository+"@sha256:"))
+
+def approve(previous,candidate):
+    # These are generated, reviewed fixtures, not a way to enroll the live stack.
+    current=worker.inspect()
+    plan={"schema":1,"profile":"legacy","expires_at":int(time.time())+600,
+          "previous":previous,"candidate":candidate,"container_id":current["Id"],"image_id":current["Image"],
+          "files":[{"name":p.name,"sha256":w.sha(w.read(p))} for p in (base,override)],
+          "env_sha":w.sha(w.read(env,private=True))}
+    plan["config_sha"]=w.sha(w.canonical(worker.config(plan)))
+    w.atomic(planfile,w.canonical(plan))
+    return w.sha(w.read(planfile,private=True))
+
+try:
+    cli("docker","run","-d","--name",registry,"-p","127.0.0.1:5000:5000","registry:2")
+    for i in range(40):
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:5000/v2/",timeout=1) as response:
+                if response.status==200: break
+        except Exception:
+            time.sleep(.5)
+    else: raise AssertionError("Fixture registry unavailable")
+    old=make_image("previous",True)
+    good=make_image("candidate",True)
+    bad=make_image("unhealthy",False)
+    base.write_text("name: "+w.PROJECT+"\nservices:\n  frontend:\n    image: "+old+
+        "\n    healthcheck:\n      test: [CMD-SHELL, 'test -f /ready']\n      interval: 1s\n      timeout: 1s\n      retries: 1\n  sibling:\n    image: "+old+"\n")
+    override.write_bytes(w.override_bytes(old))
+    cli(*stack,"up","-d","--no-build")
+    fixture={"files":[{"name":base.name},{"name":override.name}]}
+    worker.wait_healthy(fixture,old,worker.inspected_image(old))
+    sibling_before=worker.siblings()
+    token=approve(old,good)
+    assert worker.status()["supported"] is True
+    # A changed root-reviewed environment must refuse the job.
+    env.write_text("FIXTURE=changed\n")
+    assert worker.status()["supported"] is False
+    env.write_text("")
+    assert worker.status()["plan_sha"]==token
+    assert worker.apply(token,"1"*32)==0
+    assert worker.status()["job"]["phase"]=="completed"
+    assert worker.healthy(fixture,good,worker.inspected_image(good))
+    assert worker.siblings()==sibling_before
+    assert override.read_bytes()==w.override_bytes(good)
+    assert (state/("frontend-rollback-"+"1"*32+".yml")).read_bytes()==w.override_bytes(old)
+    assert worker.status()["supported"] is False
+    token2=approve(good,bad)
+    assert worker.status()["supported"] is True
+    assert worker.apply(token2,"2"*32)==1
+    assert worker.status()["job"]["phase"]=="rolled_back"
+    assert worker.healthy(fixture,good,worker.inspected_image(good))
+    assert worker.siblings()==sibling_before
+    assert override.read_bytes()==w.override_bytes(good)
+    assert worker.status()["supported"] is False
+    print("Synthetic healthy pinned update and unhealthy health-check rollback verified; sibling not recreated.")
+finally:
+    subprocess.run(stack+["down","--remove-orphans"],check=False)
+    subprocess.run(["docker","rm","-f",registry],check=False)
+    shutil.rmtree(root,ignore_errors=True)

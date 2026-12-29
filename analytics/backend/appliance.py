@@ -221,7 +221,7 @@ def storage_execute(request: Request, body: StorageExecution):
 
 @router.get("/updates/status")
 def updates_status(request: Request):
-    # Inventory is management-only; no package installation or pull route.
+    # Inventory is management-only; OS package installation is not exposed.
     return relay({"op":"updates_status","actor":actor(request,sensitive=True)})
 
 
@@ -244,6 +244,25 @@ def updates_challenge(request: Request, body: EmptyAdminRequest):
 @router.post("/updates/refresh",status_code=202)
 def updates_refresh(request: Request, body: UpdateRefresh):
     return relay({"op":"updates_refresh","actor":actor(request,mutate=True),**body.model_dump()})
+
+
+class FrontendUpdateExecution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: Literal["UPDATE"]
+    out_of_band: StrictBool
+
+
+@router.post("/updates/frontend/challenge")
+def frontend_update_challenge(request: Request, body: EmptyAdminRequest):
+    return relay({"op":"frontend_update_challenge","actor":actor(request,mutate=True)})
+
+
+@router.post("/updates/frontend/execute",status_code=202)
+def frontend_update_execute(request: Request, body: FrontendUpdateExecution):
+    if not body.out_of_band:
+        raise HTTPException(400,"Confirm independent recovery access")
+    return relay({"op":"frontend_update_execute","actor":actor(request,mutate=True),**body.model_dump()})
 
 
 class ShutdownExecution(BaseModel):

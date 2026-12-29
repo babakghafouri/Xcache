@@ -316,15 +316,16 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await page.getByText('Update inventory unavailable.',{exact:false}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Review system update',exact:true}).isEnabled(),false);
  const updateCalls=[];
- let refreshJob=null, nextRefreshState=null;
+ let refreshJob=null, nextRefreshState=null, frontendReady=false,frontendJob=null,nextFrontendJob=null;
  await page.route(/\/api\/appliance\/updates\/status(?:\?|$)/,route=>{
   updateCalls.push(route.request().method());
-  const observedJob=refreshJob;
+  const observedJob=refreshJob,observedFrontendJob=frontendJob,observedFrontendReady=frontendReady;
+  if(nextFrontendJob){frontendJob=nextFrontendJob;nextFrontendJob=null;frontendReady=false;}
   if(nextRefreshState){
    refreshJob={...refreshJob,state:nextRefreshState,finished_at:1700000001};
    nextRefreshState=null;
   }
-  return route.fulfill({json:{observed_at:1700000000,os:{PRETTY_NAME:'Ubuntu 24.04 LTS'},packages:{state:'cached',count:1,index_timestamp:1699999999,items:[{package:'curl',installed:'1',candidate:'2',architecture:'amd64'}]},containers:[{name:'lancache-analytics-backend-1',configured:'xcache:current',state:'local-different',running:{id:'sha256:'+'1'.repeat(64),digests:['xcache@sha256:'+'3'.repeat(64)],revision:'abc1234'},local_candidate:{id:'sha256:'+'2'.repeat(64),digests:[],revision:null}}],apply_supported:false,refresh_supported:true,refresh_job:observedJob,last_refresh:observedJob?.finished_at}});
+  return route.fulfill({json:{observed_at:1700000000,os:{PRETTY_NAME:'Ubuntu 24.04 LTS'},packages:{state:'cached',count:1,index_timestamp:1699999999,items:[{package:'curl',installed:'1',candidate:'2',architecture:'amd64'}]},containers:[{name:'lancache-analytics-backend-1',configured:'xcache:current',state:'local-different',running:{id:'sha256:'+'1'.repeat(64),digests:['xcache@sha256:'+'3'.repeat(64)],revision:'abc1234'},local_candidate:{id:'sha256:'+'2'.repeat(64),digests:[],revision:null}},{name:'lancache-analytics-frontend-1',configured:'xcache:private',state:'local-same',running:{id:'sha256:'+'4'.repeat(64),digests:[],revision:'abc1234'},local_candidate:{id:'sha256:'+'4'.repeat(64),digests:[],revision:'abc1234'}}],apply_supported:false,refresh_supported:true,refresh_job:observedJob,last_refresh:observedJob?.finished_at,frontend_update_supported:observedFrontendReady,frontend_update_job:observedFrontendJob}});
  });
  await page.getByRole('button',{name:'Check now',exact:true}).click();
  await page.getByRole('heading',{name:'System update',exact:true}).waitFor();
@@ -389,6 +390,45 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  assert.equal(await updateProgress.getByRole('progressbar').count(),0);
  assert.equal(await updateProgress.getByText('100%',{exact:true}).count(),0);
  assert.ok(updateCalls.every(m=>['GET','preview','challenge','refresh'].includes(m)));
+ frontendReady=true;
+ await page.getByRole('button',{name:'Check now',exact:true}).click();
+ await page.getByText('Approved release',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Review update Frontend',exact:true}).click();
+ const frontReview=page.getByRole('group',{name:'Service update review'});
+ await frontReview.getByText('Approved release available',{exact:true}).waitFor();
+ await page.route(/\/api\/appliance\/updates\/frontend\/challenge$/,route=>{
+  assert.equal(route.request().method(),'POST');assert.deepEqual(route.request().postDataJSON(),{});
+  return route.fulfill({json:{nonce:'e'.repeat(64),expires_in:60}});
+ });
+ await page.route(/\/api\/appliance\/updates\/frontend\/execute$/,route=>{
+  assert.equal(route.request().method(),'POST');assert.deepEqual(route.request().postDataJSON(),{nonce:'e'.repeat(64),confirmation:'UPDATE',out_of_band:true});
+  frontendJob={id:'frontmock',state:'running',phase:'pulling'};
+  nextFrontendJob={id:'frontmock',state:'succeeded',phase:'completed',finished_at:1700000003};
+  return route.fulfill({status:202,json:{id:'frontmock',state:'queued'}});
+ });
+ await frontReview.getByRole('button',{name:'Install update',exact:true}).click();
+ const frontConfirm=page.getByRole('group',{name:'Confirm Frontend update'});
+ await frontConfirm.waitFor();
+ assert.equal(await frontConfirm.getByRole('button',{name:'Confirm update',exact:true}).isEnabled(),false);
+ await frontConfirm.getByRole('textbox',{name:'Frontend update confirmation'}).fill('UPDATE');
+ assert.equal(await frontConfirm.getByRole('button',{name:'Confirm update',exact:true}).isEnabled(),false);
+ await frontConfirm.getByRole('checkbox',{name:'I have independent console access for recovery.'}).check();
+ await frontConfirm.getByRole('button',{name:'Confirm update',exact:true}).click();
+ const frontProgress=page.getByRole('status',{name:'Frontend update progress'});
+ await frontProgress.getByText('Frontend update queued',{exact:true}).waitFor();
+ assert.equal(await frontProgress.getByRole('progressbar').getAttribute('value'),null);
+ await frontProgress.locator('.xc-update-progress-name strong').filter({hasText:'Downloading release'}).waitFor();
+ assert.equal(await frontProgress.getByRole('progressbar').getAttribute('value'),null);
+ await frontProgress.getByText('Frontend update complete',{exact:true}).waitFor();
+ assert.equal(await frontProgress.getByRole('progressbar').getAttribute('value'),'100');
+ await shot('update-center-frontend-complete');
+ frontendJob={id:'frontfailed',state:'failed',phase:'rolled_back',finished_at:1700000004};
+ await page.getByRole('button',{name:'Check now',exact:true}).click();
+ await frontProgress.getByText('Frontend restored to previous release',{exact:true}).waitFor();
+ assert.equal(await frontProgress.getByRole('progressbar').count(),0);
+ assert.equal(await frontProgress.getByText('100%',{exact:true}).count(),0);
+ await page.unroute(/\/api\/appliance\/updates\/frontend\/challenge$/);
+ await page.unroute(/\/api\/appliance\/updates\/frontend\/execute$/);
  await page.unroute(/\/api\/appliance\/updates\/status(?:\?|$)/);
  await page.unroute(/\/api\/appliance\/updates\/preview$/);
  await page.unroute(/\/api\/appliance\/updates\/challenge$/);

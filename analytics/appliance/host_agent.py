@@ -651,6 +651,31 @@ UPDATE_UNIT_BYTES = "[Unit]\nDescription=XCache operator-confirmed package index
 UPDATE_CONF_BYTES = "// XCache dedicated index refresh: no update hooks or package actions.\n#clear APT::Update::Pre-Invoke;\n#clear APT::Update::Post-Invoke;\n#clear APT::Update::Post-Invoke-Success;\nAcquire::AllowInsecureRepositories \"false\";\nAcquire::AllowDowngradeToInsecureRepositories \"false\";\nAPT::Get::AllowUnauthenticated \"false\";\nAcquire::Retries \"1\";\nAcquire::http::Timeout \"25\";\nAcquire::https::Timeout \"25\";\n".encode()
 UPDATE_REFRESH = ("/usr/bin/systemctl", "start", UPDATE_UNIT)
 UPDATE_SIMULATE = ("/usr/bin/apt-get", "-s", "upgrade", "--no-remove")
+FRONTEND_UPDATE_HELPER = "/usr/local/lib/xcache-ops/frontend-update.py"
+FRONTEND_UPDATE_SHA = "832ae9973bd9599b8bfa97c4e63d517cd1c183cde8173711c010cccdefab7585"
+FRONTEND_UPDATE_PHASES = {"preflight","protecting","pulling","replacing","verifying","rolling_back",
+                          "completed","rolled_back","failed_before_change","recovery_required"}
+
+def frontend_worker_status(runner):
+    try:
+        if digest(safe_read(Path(FRONTEND_UPDATE_HELPER))) != FRONTEND_UPDATE_SHA:
+            raise ValueError()
+        result=runner(("/usr/bin/python3","-I",FRONTEND_UPDATE_HELPER,"--status"),timeout=3)
+        if result.returncode or len(result.stdout)>4096:
+            raise ValueError()
+        data=json.loads(result.stdout)
+        if not isinstance(data,dict) or set(data)!={"supported","plan_sha","job"}:
+            raise ValueError()
+        token=data["plan_sha"]
+        supported=data["supported"] is True and isinstance(token,str) and HEX64.fullmatch(token)
+        job=data["job"]
+        if (not isinstance(job,dict) or set(job)!={"id","phase"} or
+                not isinstance(job["id"],str) or not IDENT.fullmatch(job["id"]) or
+                job["phase"] not in FRONTEND_UPDATE_PHASES):
+            job=None
+        return {"supported":bool(supported),"plan_sha":token if supported else None,"job":job}
+    except Exception:
+        return {"supported":False,"plan_sha":None,"job":None}
 PROTECTED_PACKAGE = re.compile(r"^(?:linux(?:-|$)|docker(?:-|\.)|containerd|runc(?:-|$)|systemd|libsystemd|libc6|libc-bin|dbus|iptables|nftables|netplan|openssh|nginx|clickhouse|unbound|xcache|lancache)", re.I)
 UPDATE_INST = re.compile(r"Inst ([a-z0-9][a-z0-9+.:\-]{0,159})(?: \[([^\s\]]+)\])? \(([^\s()]+)(?: [^\r\n]*)?\)\Z")
 
@@ -810,6 +835,7 @@ def host_information(runner, now=time.time):
 
 
 class Agent:
+    frontend_update_supported = False
     restore_paths = RESTORE_PATHS
     compose_restore_path = COMPOSE
 
@@ -1038,6 +1064,18 @@ class Agent:
                 finally:
                     with self.update_lock:
                         self.update_snapshot = None
+            elif job["action"] == "updates-frontend":
+                approval=frontend_worker_status(self.runner)
+                if (not self.frontend_update_supported or not self.power_profile_ready()
+                        or not approval["supported"] or approval["plan_sha"] != plan):
+                    raise RuntimeError("Reviewed Frontend update is unavailable")
+                try:
+                    result=self.runner(("/usr/bin/python3","-I",FRONTEND_UPDATE_HELPER,"--apply",plan,job["id"]),timeout=1200)
+                    if result.returncode:
+                        raise RuntimeError("Frontend update not completed")
+                finally:
+                    with self.update_lock:
+                        self.update_snapshot=None
             elif job["action"] == "shutdown":
                 if not self.shutdown_ready():
                     raise RuntimeError("Poweroff approval or guard changed")
@@ -1337,7 +1375,53 @@ class Agent:
             latest = next((dict(j) for j in reversed(self.jobs) if j["action"] == "updates-refresh" and j["actor"] == actor), None)
             active = any(j["state"] not in TERMINAL for j in self.jobs)
             success = next((j.get("finished_at") for j in reversed(self.jobs) if j["action"] == "updates-refresh" and j["actor"] == actor and j["state"] == "succeeded"), None)
-        return {**snapshot, "refresh_supported": update_refresh_ready(self.runner), "refresh_job":latest, "last_refresh":success, "operation_busy":active}
+        approved=frontend_worker_status(self.runner) if self.frontend_update_supported else {"supported":False,"job":None}
+        with self.lock:
+            front=next((dict(j) for j in reversed(self.jobs) if j["action"]=="updates-frontend" and j["actor"]==actor),None)
+        if front and approved.get("job") and approved["job"]["id"]==front["id"]:
+            front["phase"]=approved["job"]["phase"]
+        return {**snapshot, "refresh_supported": update_refresh_ready(self.runner), "refresh_job":latest, "last_refresh":success,
+                "frontend_update_supported":bool(approved["supported"]), "frontend_update_job":front,
+                "operation_busy":active}
+
+    def frontend_update_challenge(self,actor):
+        with self.lock:
+            self.expire()
+            if (not self.frontend_update_supported or not self.power_profile_ready()
+                    or any(j["state"] not in TERMINAL for j in self.jobs)):
+                raise Rejected(409,"Reviewed service update unavailable or other operation active")
+            approved=frontend_worker_status(self.runner)
+            if not approved["supported"]:
+                raise Rejected(409,"Root-reviewed Frontend release required")
+            if len(self.pending)>=128:
+                raise Rejected(429,"Too many pending confirmations")
+            nonce=secrets.token_hex(32)
+            self.pending[digest(nonce.encode())]=(self.now()+60,actor,"updates-frontend","frontend",approved["plan_sha"])
+            return {"nonce":nonce,"expires_in":60}
+
+    def frontend_update_submit(self,actor,nonce,confirmation,out_of_band):
+        if (not isinstance(nonce,str) or not HEX64.fullmatch(nonce)
+                or confirmation!="UPDATE" or out_of_band is not True):
+            raise Rejected(400,"Type UPDATE and confirm independent recovery access")
+        with self.lock:
+            self.expire()
+            key=digest(nonce.encode())
+            if (not self.frontend_update_supported or not self.power_profile_ready()
+                    or any(j["state"] not in TERMINAL for j in self.jobs)):
+                raise Rejected(409,"Reviewed service update unavailable or other operation active")
+            approved=frontend_worker_status(self.runner)
+            if (not approved["supported"] or
+                    self.pending.get(key,(0,))[1:]!=(actor,"updates-frontend","frontend",approved["plan_sha"])):
+                raise Rejected(409,"Confirmation expired, used or reviewed plan changed")
+            del self.pending[key]
+            job={"id":secrets.token_hex(16),"actor":actor,"action":"updates-frontend","target":"frontend",
+                 "state":"queued","created_at":self.now(),"boot_id":self.boot()}
+            self.jobs.append(job)
+            self.jobs=self.jobs[-30:]
+            self.persist()
+            LOG.info("accepted reviewed Frontend update id=%s actor=%s",job["id"],actor)
+            threading.Thread(target=self.worker,args=(job,approved["plan_sha"]),daemon=True).start()
+            return dict(job)
 
     def power_profile_ready(self):
         # Adaptive profile: verify active reviewed bridge guard, exact Compose,
@@ -1457,6 +1541,8 @@ class Agent:
                  "network_status":{"op","actor"}, "network_preview":{"op","actor","fields"},
                  "updates_status":{"op","actor"}, "updates_preview":{"op","actor"},
                  "updates_challenge":{"op","actor"}, "updates_refresh":{"op","actor","nonce","confirmation"},
+                 "frontend_update_challenge":{"op","actor"},
+                 "frontend_update_execute":{"op","actor","nonce","confirmation","out_of_band"},
                  "information":{"op","actor"}, "shutdown_status":{"op","actor"},
                  "shutdown_challenge":{"op","actor"}, "shutdown_execute":{"op","actor","nonce","confirmation","out_of_band"}}
         if not isinstance(op, str) or op not in valid or set(data) != valid[op]:
@@ -1487,6 +1573,10 @@ class Agent:
                 return host_information(self.runner,self.now)
             finally:
                 self.update_lock.release()
+        if op == "frontend_update_challenge":
+            return self.frontend_update_challenge(actor)
+        if op == "frontend_update_execute":
+            return self.frontend_update_submit(actor,data["nonce"],data["confirmation"],data["out_of_band"])
         if op == "updates_status":
             return self.updates_status(actor)
         if op == "updates_preview":
@@ -1568,6 +1658,7 @@ class LegacyAgent(Agent):
     without restarting any service. Existing dashboard authentication and
     actor-bound confirmations are still enforced by the parent agent/API.
     """
+    frontend_update_supported = True
     restore_paths = (LEGACY_COMPOSE,)
     compose_restore_path = LEGACY_COMPOSE
 

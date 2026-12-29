@@ -99,3 +99,11 @@
 @media(max-width:850px){.xc-update-hero{grid-template-columns:1fr}.xc-update-hero-visual{display:none}.xc-update-top-grid{grid-template-columns:1fr}}
 @media(max-width:500px){.xc-update-center{padding:9px;gap:10px}.xc-update-hero{padding:18px;border-radius:14px}.xc-update-hero-status{border-radius:12px}.xc-update-card{padding:14px}.xc-update-service{grid-template-columns:minmax(0,1fr) auto;gap:7px}.xc-update-service .xc-update-badge{grid-column:1;grid-row:2;justify-self:start;margin-left:45px}.xc-update-service>.xc-update-button{grid-column:2;grid-row:1/3;align-self:center}.xc-update-steps{grid-template-columns:1fr}.xc-update-hero p{font-size:.84rem}}
 @media(prefers-reduced-motion:reduce){.xc-update-center *,.xc-update-center *::before,.xc-update-center *::after{animation:none!important;transition:none!important}}
+
+.xc-update-badge.good{color:var(--xu-green)}
+.xc-update-steps.frontend{grid-template-columns:repeat(5,minmax(0,1fr))}
+.xc-update-service-review .xc-update-confirm{display:grid;gap:10px}
+.xc-update-checkbox{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.81rem}
+.xc-update-checkbox input{accent-color:#247c4c;min-height:0;max-width:none;width:18px;height:18px}
+@media(max-width:850px){.xc-update-steps.frontend{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:500px){.xc-update-steps.frontend{grid-template-columns:1fr}}

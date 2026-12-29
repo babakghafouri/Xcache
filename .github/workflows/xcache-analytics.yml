@@ -56,6 +56,8 @@ jobs:
             dpkg-query -W >/tmp/dpkg.preview
             cmp /tmp/dpkg.before /tmp/dpkg.preview
           '
+      - name: Rehearse approved stateless Frontend update and rollback on isolated runner
+        run: sudo -n python3 analytics/appliance/tests/frontend_update_rehearsal.py
       - run: bash analytics/scripts/smoke.sh
         env:
           XCACHE_BROWSER_MODULE: ${{ runner.temp }}/xcache-browser/node_modules/playwright/index.mjs
