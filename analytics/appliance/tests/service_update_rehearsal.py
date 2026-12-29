@@ -234,7 +234,11 @@ def main():
             private(catalog,w.canonical({"manifest":base64.b64encode(manifest).decode(),"signature":base64.b64encode(signature.read_bytes()).decode()}))
         for kind,images in (("cache",cache_images),("collector",collector_images)):
             target=scopes[kind]["container"];layout=worker.layout(inspected(target));siblings=worker.siblings(kind)
-            sign(kind,images,0,1,1);approval=worker.status()["services"][kind];assert approval["supported"],approval
+            sign(kind,images,0,1,1)
+            try:worker.plan(kind)
+            except Exception:
+                observed=inspected(target);print("Fixture planning diagnostic",kind,"mounts",[(m.get("Destination"),m.get("Type"),m.get("RW")) for m in observed.get("Mounts",[])],"network",list(observed.get("NetworkSettings",{}).get("Networks",{})),"health",observed.get("State",{}).get("Health",{}).get("Status"),"ports",observed.get("HostConfig",{}).get("PortBindings"),file=sys.stderr);raise
+            approval=worker.status()["services"][kind];assert approval["supported"],approval
             assert worker.apply(kind,approval["plan_sha"],("a" if kind=="cache" else "b")*32)==0
             assert worker.record(kind)["phase"]=="completed" and inspected(target)["Image"]==images[1][1]
             assert worker.layout(inspected(target))==layout and worker.siblings(kind)==siblings
