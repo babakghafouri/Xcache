@@ -640,6 +640,55 @@ def update_inventory(runner, now=time.time, index_timestamp=cached_package_index
     return {"observed_at": now(), "os": os_release, "packages": packages, "containers": containers,
             "remote_images_checked": False, "release_checked": False, "apply_supported": False}
 
+# Fixed opt-in unit: only refresh signed APT indexes, never install packages.
+UPDATE_UNIT = "xcache-apt-refresh.service"
+UPDATE_UNIT_FILE = "/etc/systemd/system/" + UPDATE_UNIT
+UPDATE_CONF_FILE = "/etc/xcache/apt-refresh.conf"
+UPDATE_UNIT_BYTES = "[Unit]\nDescription=XCache operator-confirmed package index refresh (no package installation)\nBindsTo=xcache-ops.service\nAfter=xcache-ops.service\n\n[Service]\nType=oneshot\nUser=root\nGroup=root\nUMask=0022\nTimeoutStartSec=180\nExecStart=/usr/bin/apt-get -c /etc/xcache/apt-refresh.conf -o APT::Update::Error-Mode=any update\nProtectSystem=strict\nReadWritePaths=/var/lib/apt/lists /var/cache/apt\nProtectHome=yes\nPrivateTmp=yes\nNoNewPrivileges=yes\nProtectKernelTunables=yes\nProtectKernelModules=yes\nProtectControlGroups=yes\nRestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK\nInaccessiblePaths=-/run/systemd/private -/run/dbus/system_bus_socket\nCapabilityBoundingSet=~CAP_SYS_ADMIN CAP_SYS_BOOT CAP_NET_ADMIN CAP_NET_RAW\n".encode()
+UPDATE_CONF_BYTES = "// XCache dedicated index refresh: no update hooks or package actions.\n#clear APT::Update::Pre-Invoke;\n#clear APT::Update::Post-Invoke;\n#clear APT::Update::Post-Invoke-Success;\nAcquire::AllowInsecureRepositories \"false\";\nAcquire::AllowDowngradeToInsecureRepositories \"false\";\nAPT::Get::AllowUnauthenticated \"false\";\nAcquire::Retries \"1\";\nAcquire::http::Timeout \"25\";\nAcquire::https::Timeout \"25\";\n".encode()
+UPDATE_REFRESH = ("/usr/bin/systemctl", "start", UPDATE_UNIT)
+UPDATE_SIMULATE = ("/usr/bin/apt-get", "-s", "upgrade", "--no-remove")
+PROTECTED_PACKAGE = re.compile(r"^(?:linux(?:-|$)|docker(?:-|\.)|containerd|runc(?:-|$)|systemd|libsystemd|libc6|libc-bin|dbus|iptables|nftables|netplan|openssh|nginx|clickhouse|unbound|xcache|lancache)", re.I)
+UPDATE_INST = re.compile(r"Inst ([a-z0-9][a-z0-9+.:\-]{0,159})(?: \[([^\s\]]+)\])? \(([^\s()]+)(?: [^\r\n]*)?\)\Z")
+
+def update_refresh_ready(runner):
+    try:
+        if safe_read(Path(UPDATE_UNIT_FILE)) != UPDATE_UNIT_BYTES or safe_read(Path(UPDATE_CONF_FILE)) != UPDATE_CONF_BYTES:
+            return False
+        state = runner(("/usr/bin/systemctl", "show", UPDATE_UNIT, "-p", "LoadState",
+                       "-p", "FragmentPath", "-p", "DropInPaths", "-p", "ActiveState"), timeout=2)
+        fields = dict(line.split("=", 1) for line in state.stdout.splitlines())
+        return state.returncode == 0 and fields == {"LoadState":"loaded", "FragmentPath":UPDATE_UNIT_FILE,
+                   "DropInPaths":"", "ActiveState":"inactive"}
+    except Exception:
+        return False
+
+def update_upgrade_preview(runner):
+    """Simulate only. Any real package installation needs a reviewed maintenance window."""
+    try:
+        result = runner(UPDATE_SIMULATE, timeout=12)
+        if result.returncode or len(result.stdout) > 1024*1024:
+            raise ValueError()
+        items = []
+        for line in result.stdout.splitlines():
+            if line.startswith(("Remv ", "Purg ")):
+                raise ValueError()
+            if line.startswith("Inst "):
+                match = UPDATE_INST.fullmatch(line)
+                if not match:
+                    raise ValueError()
+                name, installed, candidate = match.groups()
+                items.append({"package":name,"installed":installed,"candidate":candidate,
+                              "protected":bool(PROTECTED_PACKAGE.match(name)),"new_dependency":installed is None})
+        return {"state":"simulated","count":len(items),"items":items[:100],
+                "protected_count":sum(row["protected"] or row["new_dependency"] for row in items),
+                "apply_supported":False,
+                "reason":"Package installation requires a reviewed maintenance window; no web upgrade executor."}
+    except Exception:
+        return {"state":"unavailable","count":None,"items":[],"protected_count":None,
+                "apply_supported":False,"reason":"APT simulation unavailable; no upgrade applied."}
+
+
 class Agent:
     restore_paths = RESTORE_PATHS
     compose_restore_path = COMPOSE
@@ -857,6 +906,16 @@ class Agent:
                 self.password_runner(*password)
             elif job["action"] == "grow":
                 job["result"]=self.storage_apply(plan)
+            elif job["action"] == "updates-refresh":
+                if not update_refresh_ready(self.runner):
+                    raise RuntimeError("APT refresh worker unavailable")
+                try:
+                    result = self.runner(UPDATE_REFRESH, timeout=195)
+                    if result.returncode:
+                        raise RuntimeError("APT index refresh failed")
+                finally:
+                    with self.update_lock:
+                        self.update_snapshot = None
             elif job["action"] == "reboot":
                 result = self.runner(("/usr/bin/systemctl", "--no-block", "reboot"), timeout=15)
                 if result.returncode:
@@ -1133,7 +1192,7 @@ class Agent:
                     j["id"] for j in jobs if j["action"] == "backup" and j["state"] == "succeeded" and
                     (self.backups / (j["id"] + ".zip")).is_file()]}
 
-    def updates_status(self):
+    def updates_status(self, actor):
         # Avoid concurrent or repeated expensive inventory checks.
         if not self.update_lock.acquire(blocking=False):
             raise Rejected(409, "Update inventory busy")
@@ -1141,9 +1200,47 @@ class Agent:
             if self.update_snapshot is None or time.monotonic() - self.update_cached_at >= 30:
                 self.update_snapshot = update_inventory(self.runner, self.now)
                 self.update_cached_at = time.monotonic()
-            return self.update_snapshot
+            snapshot = dict(self.update_snapshot)
         finally:
             self.update_lock.release()
+        with self.lock:
+            latest = next((dict(j) for j in reversed(self.jobs) if j["action"] == "updates-refresh" and j["actor"] == actor), None)
+            active = any(j["state"] not in TERMINAL for j in self.jobs)
+            success = next((j.get("finished_at") for j in reversed(self.jobs) if j["action"] == "updates-refresh" and j["actor"] == actor and j["state"] == "succeeded"), None)
+        return {**snapshot, "refresh_supported": update_refresh_ready(self.runner), "refresh_job":latest, "last_refresh":success, "operation_busy":active}
+
+    def updates_challenge(self, actor):
+        with self.lock:
+            self.expire()
+            if not update_refresh_ready(self.runner) or any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409, "APT refresh unavailable or operation active")
+            if len(self.pending) >= 128:
+                raise Rejected(429, "Too many pending confirmations")
+            nonce = secrets.token_hex(32)
+            self.pending[digest(nonce.encode())] = (self.now()+60, actor, "updates-refresh", "os")
+            return {"nonce":nonce,"expires_in":60}
+
+    def updates_submit(self, actor, nonce, confirmation):
+        if not isinstance(nonce,str) or not HEX64.fullmatch(nonce) or confirmation != "REFRESH":
+            raise Rejected(400, "Invalid APT refresh confirmation")
+        with self.lock:
+            self.expire()
+            key = digest(nonce.encode())
+            if self.pending.get(key, (0,))[1:] != (actor, "updates-refresh", "os"):
+                raise Rejected(409, "Confirmation expired, used or mismatched")
+            if not update_refresh_ready(self.runner) or any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409, "APT refresh unavailable or operation active")
+            if any(j["action"] == "updates-refresh" and self.now()-j["created_at"] < 60 for j in self.jobs):
+                raise Rejected(429, "APT refresh rate limited")
+            del self.pending[key]
+            job = {"id": secrets.token_hex(16), "actor":actor, "action":"updates-refresh", "target":"os",
+                   "state":"queued", "created_at":self.now(), "boot_id":self.boot()}
+            self.jobs.append(job)
+            self.jobs = self.jobs[-30:]
+            self.persist()
+            LOG.info("accepted package index refresh id=%s actor=%s", job["id"], actor)
+            threading.Thread(target=self.worker,args=(job,),daemon=True).start()
+            return dict(job)
 
     def dispatch(self, data):
         if not isinstance(data, dict):
@@ -1162,7 +1259,8 @@ class Agent:
                  "storage_status":{"op","actor"}, "storage_preview":{"op","actor"},
                  "storage_execute":{"op","actor","nonce","confirmation"},
                  "network_status":{"op","actor"}, "network_preview":{"op","actor","fields"},
-                 "updates_status":{"op","actor"}}
+                 "updates_status":{"op","actor"}, "updates_preview":{"op","actor"},
+                 "updates_challenge":{"op","actor"}, "updates_refresh":{"op","actor","nonce","confirmation"}}
         if not isinstance(op, str) or op not in valid or set(data) != valid[op]:
             raise Rejected(400, "Invalid operation")
         if op == "status":
@@ -1179,7 +1277,16 @@ class Agent:
             return self.password_submit(actor, data["nonce"], data["confirmation"],
                                         data["current_password"], data["new_password"])
         if op == "updates_status":
-            return self.updates_status()
+            return self.updates_status(actor)
+        if op == "updates_preview":
+            with self.lock:
+                if any(j["state"] not in TERMINAL for j in self.jobs):
+                    raise Rejected(409,"Another host operation is active")
+                return update_upgrade_preview(self.runner)
+        if op == "updates_challenge":
+            return self.updates_challenge(actor)
+        if op == "updates_refresh":
+            return self.updates_submit(actor,data["nonce"],data["confirmation"])
         if op == "storage_status":
             return self.storage_status()
         if op == "storage_preview":
