@@ -565,6 +565,10 @@ def test_os_upgrade_pins_actor_plan_and_worker_result(agent,runner,monkeypatch):
     assert wait_job(agent,"succeeded")["id"]==job["id"]
     result=agent.os_upgrade_status("admin")["job"]
     assert result["phase"]=="completed" and result["percent"]==100 and result["result"]["verified"]
+    # Durable result reconciles a matching interrupted agent record.
+    agent.jobs[-1]["state"]="interrupted"; agent.persist()
+    assert agent.os_upgrade_status("admin")["job"]["state"]=="succeeded"
+    assert json.loads((agent.state/"jobs.json").read_text())[-1]["state"]=="succeeded"
     assert agent.os_upgrade_status("other")["job"] is None
     with pytest.raises(h.Rejected):agent.dispatch(req)
     assert runner.calls==[h.OS_UPGRADE_START]

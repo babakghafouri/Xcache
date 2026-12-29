@@ -667,8 +667,17 @@ OS_ARCH = re.compile(r"[a-z0-9][a-z0-9-]{0,31}\Z")
 def os_worker_status(runner):
     """Report only the pinned fixed worker, strict fields and observed state."""
     marker=os.path.lexists("/var/lib/xcache-os-upgrade/active.json")
+    activation=Path("/var/lib/xcache-ops/os-upgrade-activation.json")
+    try:
+        age=time.time()-activation.lstat().st_mtime
+        pending=True
+        stale=age>120 or age<0
+    except FileNotFoundError:
+        pending=stale=False
+    except OSError:
+        pending=stale=True
     unavailable={"supported":False,"plan_sha":None,"packages":[],"expires":None,
-                 "job":None,"busy":marker,"recovery_required":marker}
+                 "job":None,"busy":marker or pending,"recovery_required":marker or stale}
     try:
         # Never invoke a worker or systemd if the independently installed fixed
         # files are absent or modified. No broadening of the web-agent sandbox.
@@ -685,16 +694,16 @@ def os_worker_status(runner):
         unit_active=fields["ActiveState"] in {"activating","active","deactivating","reloading"}
         result=runner(("/usr/bin/python3","-I",OS_UPGRADE_HELPER,"--status"),timeout=3)
         if result.returncode or len(result.stdout)>16384:
-            return {**unavailable,"busy":unit_active,"recovery_required":True}
+            return {**unavailable,"busy":unit_active or pending,"recovery_required":True}
         data=json.loads(result.stdout)
         if not isinstance(data,dict) or set(data)!={"supported","plan_sha","package_count","expires",
                                                   "packages","job","requires_external_recovery"} or data["requires_external_recovery"] is not True:
-            return {**unavailable,"busy":unit_active,"recovery_required":True}
+            return {**unavailable,"busy":unit_active or pending,"recovery_required":True}
         job=data["job"]
         if job is not None:
             if (not isinstance(job,dict) or not isinstance(job.get("id"),str) or not IDENT.fullmatch(job["id"])
                     or job.get("phase") not in OS_PHASES or type(job.get("updated_at")) is not int):
-                return {**unavailable,"busy":unit_active,"recovery_required":True}
+                return {**unavailable,"busy":unit_active or pending,"recovery_required":True}
             phase=job["phase"]
             if phase=="completed" and not (job.get("verified") is True and job.get("percent")==100):
                 phase="recovery-required"
@@ -702,23 +711,23 @@ def os_worker_status(runner):
                 phase="recovery-required"
             job={"id":job["id"],"phase":phase,"percent":100 if phase=="completed" else None,
                  "updated_at":job["updated_at"]}
-        recovery=bool(job and job["phase"]=="recovery-required") or (marker and not unit_active)
+        recovery=bool(job and job["phase"]=="recovery-required") or (marker and not unit_active) or stale
         packages=data["packages"]
         if (not isinstance(packages,list) or len(packages)>25 or type(data["package_count"]) is not int
                 or data["package_count"]!=len(packages)):
-            return {**unavailable,"busy":unit_active,"recovery_required":recovery}
+            return {**unavailable,"busy":unit_active or pending,"recovery_required":recovery}
         for item in packages:
             if (not isinstance(item,dict) or set(item)!={"name","from","to","arch"} or
                     not all(isinstance(item[k],str) for k in item) or not OS_PACKAGE.fullmatch(item["name"]) or
                     not OS_VERSION.fullmatch(item["from"]) or not OS_VERSION.fullmatch(item["to"]) or
                     not OS_ARCH.fullmatch(item["arch"])):
-                return {**unavailable,"busy":unit_active,"recovery_required":recovery}
-        supported=(data["supported"] is True and not unit_active and not recovery and
+                return {**unavailable,"busy":unit_active or pending,"recovery_required":recovery}
+        supported=(data["supported"] is True and not unit_active and not pending and not recovery and
                    fields["ActiveState"]=="inactive" and isinstance(data["plan_sha"],str) and
                    HEX64.fullmatch(data["plan_sha"]) and type(data["expires"]) is int and bool(packages))
         return {"supported":bool(supported),"plan_sha":data["plan_sha"] if supported else None,
                 "packages":packages if supported else [],"expires":data["expires"] if supported else None,
-                "job":job,"busy":unit_active,"recovery_required":recovery}
+                "job":job,"busy":unit_active or pending,"recovery_required":recovery}
     except Exception:
         return unavailable
 
@@ -1548,7 +1557,8 @@ class Agent:
     def os_upgrade_status(self,actor):
         observed=os_worker_status(self.runner)
         with self.lock:
-            latest=next((dict(j) for j in reversed(self.jobs) if j["action"]=="updates-os" and j["actor"]==actor),None)
+            saved=next((j for j in reversed(self.jobs) if j["action"]=="updates-os" and j["actor"]==actor),None)
+            latest=dict(saved) if saved else None
             actual=observed.get("job")
             if latest and actual and latest["id"]==actual["id"]:
                 latest.update(phase=actual["phase"],percent=actual["percent"])
@@ -1558,10 +1568,20 @@ class Agent:
                     latest["state"]="failed"
                 elif observed["busy"]:
                     latest["state"]="running"
+                if latest["state"] in TERMINAL and (saved["state"]!=latest["state"] or saved.get("phase")!=latest["phase"]):
+                    # If the web agent restarted while the separate systemd
+                    # worker ran, reconcile the audit record from the matching
+                    # durable verified result rather than its old interruption.
+                    saved.update(state=latest["state"],phase=latest["phase"],percent=latest["percent"],
+                                 finished_at=actual.get("updated_at", self.now()))
+                    if latest["state"]=="succeeded":
+                        saved["result"]={"verified":True}
+                    self.persist()
             # After an interrupted browser/agent connection, durable worker
             # state remains authoritative; never invent completion.
-            return {"supported":observed["supported"],"packages":observed["packages"],
-                    "expires":observed["expires"],"job":latest,
+            ready=bool(observed["supported"] and self.power_profile_ready())
+            return {"supported":ready,"packages":observed["packages"] if ready else [],
+                    "expires":observed["expires"] if ready else None,"job":latest,
                     "operation_busy":observed["busy"] or any(j["state"] not in TERMINAL for j in self.jobs),
                     "recovery_required":observed["recovery_required"]}
 
