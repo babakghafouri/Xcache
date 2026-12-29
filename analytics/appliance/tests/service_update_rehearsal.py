@@ -20,9 +20,11 @@ import time
 import tempfile
 
 ROOT=Path(__file__).resolve().parents[3]
-BASE=Path("/opt/lancache")
-ANALYTICS=Path("/opt/xcache-analytics/analytics")
 FIX=Path("/var/lib/xcache-service-ci")
+# Hosted runner /opt can be owned/writable by its setup user; retain the
+# exact production trusted-parent check by injecting root-only fixture paths.
+BASE=FIX/"lancache"
+ANALYTICS=FIX/"analytics"
 MOUNT=Path("/mnt/lancache")
 UNIT=Path("/etc/systemd/system/xcache-sni-loop-guard.service")
 RULES=Path("/etc/xcache-sni-loop-guard.nft")
@@ -106,7 +108,7 @@ class CacheWorker(w.Worker):
 def main():
     if os.geteuid()!=0 or os.environ.get("GITHUB_ACTIONS")!="true":
         raise RuntimeError("Only disposable root GitHub Actions runner may execute")
-    if any(p.exists() or p.is_symlink() for p in (BASE,ANALYTICS.parent,FIX,MOUNT,UNIT,RULES)):
+    if any(p.exists() or p.is_symlink() for p in (BASE,ANALYTICS,FIX,MOUNT,UNIT,RULES,Path("/opt/lancache"),Path("/opt/xcache-analytics"))):
         raise RuntimeError("Refusing existing installation or fixture")
     for n in ("lancache","lancache-analytics-collector-1","lancache-analytics-clickhouse-1",REG_CONTAINER):
         if docker("container","inspect",n,check=False).returncode==0:raise RuntimeError("Refusing existing container")
@@ -139,12 +141,12 @@ def main():
         # Fixed old/new scope mirrors legacy names and project but only the
         # disposable registry is injected; production CLI has immutable scopes.
         c=w.SCOPES["cache"].copy()
-        c.update(repo=cache_repo,mounts={
+        c.update(repo=cache_repo,workdir=str(BASE),mounts={
           "/data/cache":["bind",True],"/data/logs":["bind",True],"/data/cachedomains":["volume",True],"/var/www":["volume",True],
           "/hooks/entrypoint-pre.d/90_xcache_tuning.sh":["bind",False]})
         c["mounts"]={k:tuple(v) for k,v in c["mounts"].items()}
         scopes={"cache":c,"collector":w.SCOPES["collector"].copy()}
-        base=(ROOT/"appliance/compose.yaml").read_text()
+        base=(ROOT/"appliance/compose.yaml").read_text().replace("/opt/lancache/hooks/90_xcache_tuning.sh",str(BASE/"hooks/90_xcache_tuning.sh"))
         # Real stock configuration with fixture-only DNS and explicit unchanged
         # health check. The image is replaced solely by the final override.
         base=base.replace("    env_file: .env","    env_file: .env\n    dns: [192.0.2.1]")
@@ -187,7 +189,7 @@ def main():
         access=logdir/"access.log";access.touch();access.chmod(0o644)
         docker("build","-f",ROOT/"analytics/collector/Dockerfile","-t","xcache-ci-collector:base",ROOT/"analytics",timeout=480)
         collector_repo,collector_images=candidate_images("collector","xcache-ci-collector:base",None)
-        scopes["collector"]=w.SCOPES["collector"].copy();scopes["collector"]["repo"]=collector_repo
+        scopes["collector"]=w.SCOPES["collector"].copy();scopes["collector"]["repo"]=collector_repo;scopes["collector"]["workdir"]=str(ANALYTICS)
         init=ANALYTICS/"init.sql";shutil.copyfile(ROOT/"analytics/clickhouse/init.sql",init);init.chmod(0o644)
         backup_cfg=ANALYTICS/"backup.xml"
         backup_cfg.write_text("<clickhouse><storage_configuration><disks><backups><type>local</type><path>/var/lib/clickhouse/backups/</path></backups></disks></storage_configuration><backups><allowed_disk>backups</allowed_disk></backups></clickhouse>")
@@ -277,7 +279,7 @@ def main():
         run("ip","link","del",b.VETH,check=False);run("ip","netns","del",b.NS,check=False)
         if loop:
             run("umount",MOUNT,check=False);run("losetup","-d",loop,check=False)
-        for path in (ANALYTICS.parent,BASE,MOUNT,FIX):
+        for path in (ANALYTICS,BASE,MOUNT,FIX):
             if path.exists():shutil.rmtree(path)
 
 
