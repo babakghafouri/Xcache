@@ -1091,6 +1091,14 @@ def test_apt3_policy_resolves_only_unambiguous_later_configured_annotation_group
     root = Path(h.__file__).parent
     spec = importlib.util.spec_from_file_location("os-policy-closure", root / "os-policy-update.py")
     w = importlib.util.module_from_spec(spec); spec.loader.exec_module(w)
+    for name in ("bpftool","linux-libc-dev","linux-perf",
+                 "linux-main-modules-zfs-7.0.0-56-generic",
+                 "linux-main-modules-v4l2loopback-7.0.0-56-generic",
+                 "linux-tools-common"):
+        assert w.KERNEL.match(name) and h.KERNEL_PACKAGE.match(name)
+    for name in ("bpftool-extra","linux-libc-dev-helper","linux-perf-helper","linux-base",
+                 "linux-main-modules-other-7.0.0-56-generic","curl"):
+        assert not w.KERNEL.match(name) and not h.KERNEL_PACKAGE.match(name)
     inst1 = "Inst dirmngr [2.4.8-4ubuntu3.1] (2.4.8-4ubuntu3.2 Ubuntu:26.04/resolute-updates [amd64]) [gnupg:amd64 ]"
     inst2 = "Inst gpgconf [2.4.8-4ubuntu3.1] (2.4.8-4ubuntu3.2 Ubuntu:26.04/resolute-updates [amd64]) [gnupg:amd64 gpgsm:amd64 ]"
     inst3 = "Inst gnupg [2.4.8-4ubuntu3.1] (2.4.8-4ubuntu3.2 Ubuntu:26.04/resolute-updates [all]) [gpgsm:amd64 ]"
@@ -1170,3 +1178,29 @@ def test_apt3_policy_resolves_only_unambiguous_later_configured_annotation_group
     monkeypatch.setattr(w,"apt",lambda args,cfg:routine_broad if "upgrade" in args else "Inst bad")
     with pytest.raises(w.Refuse):
         w.plan_scope("routine","fixture",native_arch="amd64")
+
+
+def test_ubuntu26_kernel_adjacent_packages_are_reviewed_separately(monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    root = Path(h.__file__).parent
+    spec = importlib.util.spec_from_file_location("os-policy-ubuntu26", root / "os-policy-update.py")
+    w = importlib.util.module_from_spec(spec); spec.loader.exec_module(w)
+    kernel_names = [
+        "bpftool","linux-libc-dev","linux-perf","linux-tools-common",
+        "linux-main-modules-zfs-7.0.0-56-generic",
+        "linux-main-modules-v4l2loopback-7.0.0-56-generic","linux-image-generic"]
+    routine_names = ["curl","gnupg"]
+    def simulation(names):
+        return "\n".join(["Inst "+name+" [1] (2 Ubuntu [amd64])" for name in names] +
+                         ["Conf "+name+" (2 Ubuntu [amd64])" for name in names])
+    def solver(args,cfg):
+        if "upgrade" in args:return simulation(kernel_names+routine_names)
+        roots=[arg.split(":")[0] for arg in args[4:]]
+        assert roots==kernel_names or roots==routine_names
+        return simulation(roots)
+    monkeypatch.setattr(w,"apt",solver)
+    routine,rd=w.plan_scope("routine","fixture",native_arch="amd64")
+    kernel,kd=w.plan_scope("kernel","fixture",native_arch="amd64")
+    assert [row["name"] for row in routine]==routine_names and rd==len(kernel_names)
+    assert [row["name"] for row in kernel]==kernel_names and kd==len(routine_names)
