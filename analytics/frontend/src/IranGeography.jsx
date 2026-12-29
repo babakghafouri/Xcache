@@ -43,7 +43,7 @@ export function IranGeography({rows,selected,onSelect}){
      <g className="iran-geo-labels" aria-hidden="true">{labels.map(({p,x,y})=><text key={p.id} x={x} y={y}>{p.name}</text>)}</g>
     </svg>
     <div className="iran-geo-legend"><span>Relative intensity · {metric==='unique_ips'?'Unique IPs':'Traffic'}</span><span className="iran-geo-swatches">{[0,1,2,3,4,5].map(level=><i key={level} className={'heat-'+level} />)}</span><span>0 → {peak?display({total_bytes:peak,unique_ips:peak},metric):'No observations'}</span></div>
-    <p className="iran-geo-footnote">Boundary illustration: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">Natural Earth</a> · projected SVG by Hamid Yarali (MIT). Select a province to filter observed cities and the table below.</p>
+    <p className="iran-geo-footnote">Boundary illustration: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">Natural Earth</a> · projected SVG by Hamid Yarali (<a href="/iran-map-NOTICE.txt" target="_blank" rel="noreferrer">MIT notice</a>). Select a province to filter observed cities and the table below.</p>
    </div>
    <aside className="iran-geo-list">
     <div className="iran-geo-list-head"><h4>Observed provinces</h4>{selected&&<button type="button" onClick={()=>onSelect('')}>Clear province</button>}</div>
