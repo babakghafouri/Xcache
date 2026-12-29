@@ -1,0 +1,25 @@
+name: XCache storage rehearsal
+on:
+  push:
+    paths:
+      - 'appliance/console/xcache-storage'
+      - 'appliance/console/tests/storage_rehearsal.sh'
+      - '.github/workflows/xcache-storage-rehearsal.yml'
+  pull_request:
+    paths:
+      - 'appliance/console/xcache-storage'
+      - 'appliance/console/tests/storage_rehearsal.sh'
+      - '.github/workflows/xcache-storage-rehearsal.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  disposable-loop-storage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install fixture storage utilities
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xfsprogs lvm2 rsync attr
+      - name: Rehearse XFS expansion and staged LVM migration on temporary loop images only
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_TEMP,GITHUB_RUN_ID,GITHUB_RUN_ATTEMPT bash appliance/console/tests/storage_rehearsal.sh

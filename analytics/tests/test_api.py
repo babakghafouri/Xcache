@@ -274,3 +274,30 @@ def test_assistant_requires_consent_and_key(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         api.assistant_ask({"question":"Why HIT?", "consent":True}, "1")
     assert exc.value.status_code == 503
+
+def test_domains_bounded_and_parameterized(monkeypatch):
+    import backend.main as api
+    def fake(sql,params):
+        assert "GROUP BY host" in sql and "LIMIT 100" in sql
+        assert "service={service:String}" in sql
+        assert "ts >= " in sql and "ts < " in sql
+        assert "client_ip" not in sql and "path" not in sql
+        assert params["service"]=="' OR 1=1" and "' OR 1=1" not in sql
+        return [{"host":"updates.example","hit_bytes":12,"miss_bytes":5,"other_bytes":3,"total_bytes":20}]
+    monkeypatch.setattr(api,"query",fake)
+    assert api.domains("15m",service="' OR 1=1")[0]["hit_bytes"]==12
+
+
+def test_appliance_scoped_telemetry_never_returns_generic_devices(monkeypatch):
+    import backend.main as api
+    net={'available':True,'interface':'ens192','interfaces':['ens192'],'scope':'appliance','points':[{'ts':'test','rx_bps':1}]}
+    disk={'available':True,'device':'sdb','devices':[{'name':'sdb','major':8,'minor':16}],'scope':'appliance','points':[{'timestamp':'test','read_bps':2}]}
+    monkeypatch.setattr(api.network,'appliance_snapshot',lambda:dict(net))
+    monkeypatch.setattr(api.storage_io,'appliance_snapshot',lambda:dict(disk))
+    monkeypatch.setattr(api.resources,'snapshot',lambda:{'available':True,'points':[]})
+    assert api.network_stats('veth',scope='appliance')==net
+    assert api.storage_stats('sda',scope='appliance')==disk
+    snapshot=api.telemetry_payload('veth','sda',True,'appliance')
+    assert snapshot['network']==net and snapshot['storage']==disk
+    delta=api.telemetry_payload('veth','sda',False,'appliance')
+    assert delta['network']['point']['rx_bps']==1 and delta['storage']['point']['read_bps']==2

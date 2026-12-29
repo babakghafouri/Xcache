@@ -1,0 +1,18 @@
+# Opt-in only. Do not mount Docker socket, host root or SSH credentials.
+services:
+  backend:
+    environment:
+      XCACHE_OPS_RELAY: ${XCACHE_OPS_RELAY:?Generate a dedicated appliance relay secret}
+      XCACHE_OPS_OPERATOR: ${XCACHE_OPS_OPERATOR:?Set the existing administrator name}
+      XCACHE_OPS_ORIGIN: ${XCACHE_OPS_ORIGIN:?Set the exact dashboard origin}
+      XCACHE_OPS_ORIGINS: ${XCACHE_OPS_ORIGINS:-}
+    volumes:
+      - type: bind
+        source: /run/xcache-ops
+        target: /run/xcache-ops
+        read_only: true
+        bind:
+          create_host_path: false
+  frontend:
+    environment:
+      XCACHE_OPS_RELAY: ${XCACHE_OPS_RELAY:?Generate a dedicated appliance relay secret}

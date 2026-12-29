@@ -1,0 +1,646 @@
+#!/usr/bin/python3
+"""XCache managed storage: inventory and explicitly approved existing-volume growth.
+XCache storage JSON protocol: 1
+"""
+import contextlib
+import fcntl
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+MOUNT = "/mnt/lancache"
+CONFIG = Path("/opt/lancache/storage.json")
+ENVFILE = Path("/opt/lancache/.env")
+GIB = 1024**3
+RUNTIME = Path('/run/xcache-storage')
+SCHEMA = 1
+MAX_REQUEST = 8192
+PREVIEW_TTL = 300
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+RESTART = ("/usr/bin/systemctl", "restart", "xcache-lancache.service", "xcache-analytics.service")
+
+
+def run(argv, timeout=15):
+    result = subprocess.run(argv, env=ENV, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            text=True, timeout=timeout, check=True)
+    return result.stdout.strip()
+
+
+def inventory(runner=run):
+    data = json.loads(runner(("/usr/bin/lsblk", "--json", "--bytes", "--output",
+                              "NAME,PATH,TYPE,SIZE,FSTYPE,UUID,MOUNTPOINTS,RO,RM,MAJ:MIN")))
+    rows = []
+    def visit(items, parent=None):
+        for item in items:
+            rows.append((item, parent))
+            visit(item.get("children", []), item)
+    visit(data["blockdevices"])
+    return rows
+
+
+def mount_info(path, runner):
+    result = runner(("/usr/bin/findmnt", "--json", "--mountpoint", path,
+                     "--output", "SOURCE,FSTYPE,MAJ:MIN,OPTIONS"))
+    filesystems = json.loads(result)["filesystems"]
+    if len(filesystems) != 1:
+        raise ValueError("Mount identity ambiguous.")
+    return filesystems[0]
+
+
+def secure_config():
+    fd = os.open(CONFIG, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd) as config:
+        info = os.fstat(config.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+            raise ValueError("Storage configuration must be a root-owned regular file.")
+        return json.load(config)
+
+
+def block_number(path):
+    info = os.stat(path)
+    if not stat.S_ISBLK(info.st_mode):
+        raise ValueError("Expected a block device.")
+    return f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}"
+
+
+def fs_size(path):
+    data = os.statvfs(path)
+    return data.f_blocks * data.f_frsize
+
+
+def xfs_data_bytes(runner=run):
+    """Use XFS geometry, not statvfs (which excludes filesystem overhead)."""
+    output = runner(("/usr/sbin/xfs_info", MOUNT))
+    matches = re.findall(r"^data\s*=\s*bsize=(\d+)\s+blocks=(\d+)(?:,|\s|$)", output, re.M)
+    if len(matches) != 1:
+        raise ValueError("Could not verify XFS data geometry; no growth action.")
+    size, blocks = map(int, matches[0])
+    if size < 512 or size > 65536 or size & (size - 1) or blocks <= 0:
+        raise ValueError("Invalid XFS data geometry.")
+    return size * blocks
+
+
+def plan(runner=run, configuration=secure_config, number=block_number,
+         capacity=fs_size, device_stat=os.stat):
+    conf = configuration()
+    uuid = conf.get("uuid", "")
+    if conf.get("mount") != MOUNT or not isinstance(uuid, str) or not re.fullmatch(
+            r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", uuid):
+        raise ValueError("Approved XFS storage configuration absent or invalid.")
+    approved = mount_info(MOUNT, runner)
+    root = mount_info("/", runner)
+    if (approved["fstype"] != "xfs" or "rw" not in approved["options"].split(",")
+            or approved["maj:min"] == root["maj:min"]
+            or device_stat(MOUNT).st_dev == device_stat("/").st_dev):
+        raise ValueError("Dedicated writable XFS mount unavailable; no action.")
+    # Support the current appliance whole-disk XFS layout ONLY. Other layouts need
+    # their own explicit migration/growth procedure; never infer or modify them.
+    matches = [(item, parent) for item, parent in inventory(runner)
+               if item.get("maj:min") == approved["maj:min"]]
+    if len(matches) != 1:
+        raise ValueError("Mounted device ambiguous or missing.")
+    item, parent = matches[0]
+    path = item.get("path", "")
+    if (parent is not None or item.get("children") or item.get("type") != "disk"
+            or item.get("ro") or item.get("rm") or item.get("fstype") != "xfs"
+            or item.get("uuid") != uuid or not re.fullmatch(r"/dev/[A-Za-z0-9._-]+", path)
+            or number(path) != approved["maj:min"]
+            or item.get("mountpoints") != [MOUNT]):
+        raise ValueError("Existing device is not the approved dedicated whole-disk XFS volume.")
+    # UUID must be unique across visible devices, not merely match one mount.
+    if sum(row.get("uuid") == uuid for row, _ in inventory(runner)) != 1:
+        raise ValueError("Duplicate approved UUID; no changes made.")
+    if runner(("/usr/sbin/blkid", "-p", "-s", "UUID", "-o", "value", path)) != uuid:
+        raise ValueError("On-disk UUID mismatch.")
+    actual = int(runner(("/usr/sbin/blockdev", "--getsize64", path)))
+    if actual != int(item["size"]):
+        raise ValueError("Backing disk size changed; refresh preview.")
+    current = capacity(MOUNT)
+    geometry = xfs_data_bytes(runner)
+    if not 0 < current <= geometry <= actual:
+        raise ValueError("Backing device and XFS geometry do not agree.")
+    return {"uuid": uuid, "device": path, "maj:min": approved["maj:min"],
+            "filesystem": current, "xfs_data_bytes": geometry, "device_bytes": actual,
+            "can_grow": actual-geometry >= GIB}
+
+
+def stable_id(path, number=block_number):
+    matches = []
+    for entry in Path("/dev/disk/by-id").glob("*"):
+        if (entry.is_symlink() and re.fullmatch(r"(?:wwn-|scsi-|nvme-|ata-|virtio-)[A-Za-z0-9._:+-]+",
+                                                entry.name)):
+            try:
+                if number(entry) == number(path):
+                    matches.append(str(entry))
+            except OSError:
+                continue
+    return sorted(matches, key=lambda x: (not x.startswith("/dev/disk/by-id/wwn-"), x))[0] if matches else None
+
+
+def holders(major_minor):
+    if not re.fullmatch(r"\d+:\d+", major_minor):
+        raise ValueError("Invalid kernel device number.")
+    return any(Path("/sys/dev/block", major_minor, "holders").iterdir())
+
+
+def blank_probe(path, runner=run):
+    # Both independent probes must agree. Ambiguous/error is never blank.
+    data = json.loads(runner(("/usr/sbin/wipefs", "--no-act", "--json", path)))
+    if data["signatures"]:
+        return False
+    result = subprocess.run(("/usr/sbin/blkid", "-p", path), env=ENV, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+    return result.returncode == 2 and not result.stdout and not result.stderr
+
+
+def used_bytes():
+    data = os.statvfs(MOUNT)
+    return (data.f_blocks - data.f_bfree) * data.f_frsize
+
+
+def protected_disks(rows, root_major):
+    """Protect whole system disk(s), not merely the mounted root partition."""
+    parents = {id(item): parent for item, parent in rows}
+    protected = set()
+    root_seen = False
+    for item, _ in rows:
+        root_match = item.get("maj:min") == root_major
+        root_seen |= root_match
+        mounts = item.get("mountpoints") or []
+        if root_match or any(m in ("/", "/boot", "/boot/efi") for m in mounts):
+            current = item
+            while current is not None:
+                protected.add(current.get("maj:min"))
+                current = parents.get(id(current))
+    return protected, root_seen
+
+
+def migration_previews(source, *, runner=run, number=block_number, identity=stable_id,
+                       has_holders=holders, probe=blank_probe, used=used_bytes):
+    """Read-only preflight for replacing a whole-disk XFS with LVM.
+    No partitioning, formatting, activation, mounting, or service actions.
+    This is not a blank-disk guarantee or an authorization to destroy data.
+    """
+    results = []
+    rows = inventory(runner)
+    protected, root_seen = protected_disks(rows, mount_info("/", runner)["maj:min"])
+    if not root_seen:
+        raise ValueError("System root-device ancestry could not be verified; no candidate preview.")
+    occupied = used()
+    for item, parent in rows:
+        path = item.get("path", "")
+        if (item.get("type") != "disk" or item.get("maj:min") == source["maj:min"]
+                or item.get("maj:min") in protected
+                or not re.fullmatch(r"/dev/[A-Za-z0-9._-]+", path)):
+            continue
+        row = {"device":path, "status":"blocked"}
+        try:
+            if (parent is not None or item.get("children") or item.get("ro") or item.get("rm")
+                    or item.get("fstype") or item.get("uuid") or any(item.get("mountpoints") or [])
+                    or number(path) != item["maj:min"] or has_holders(item["maj:min"])):
+                raise ValueError("Not an unused standalone device.")
+            ident = identity(path)
+            if not ident or number(ident) != item["maj:min"]:
+                raise ValueError("No verifiable persistent device identifier.")
+            size = int(runner(("/usr/sbin/blockdev", "--getsize64", path)))
+            if size != int(item["size"]):
+                raise ValueError("Backing disk size mismatch.")
+            if not probe(path):
+                raise ValueError("Existing/ambiguous signature or probe error.")
+            # At least 50 GiB free, 10% reserve, another GiB for LVM/XFS overhead.
+            reserve = max(50*GIB, size//10) + GIB
+            if size <= reserve or occupied > size-reserve:
+                raise ValueError("Insufficient target capacity for preserved data and reserve.")
+            row.update(status="preview only", identity=ident, size=size,
+                       used=occupied, reserve=reserve)
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
+            row["reason"] = display(exc)
+        results.append(row)
+    return results
+
+
+def capacity_label(value):
+    return f"{value / (1024*GIB):.2f} TiB" if value >= 1024*GIB else f"{value/GIB:.1f} GiB"
+
+
+def disk_overview(runner=run):
+    rows = inventory(runner)
+    root = mount_info("/", runner)
+    protected, root_seen = protected_disks(rows, root["maj:min"])
+    try:
+        cache = mount_info(MOUNT, runner)
+        cache_major = cache["maj:min"] if cache["fstype"] == "xfs" else None
+    except (ValueError, KeyError, OSError, subprocess.SubprocessError):
+        cache_major = None
+    print("\nCURRENT DISKS")
+    for item, _ in rows:
+        if item.get("type") != "disk":
+            continue
+        major = item.get("maj:min")
+        if major in protected:
+            label = "System disk - PROTECTED"
+        elif not root_seen:
+            label = "Identity unverified - no changes"
+        elif major == cache_major:
+            label = "Cache disk - assigned to objects"
+        else:
+            label = "Additional disk - NOT assigned"
+        print(f"  {display(item.get('path')):18} {capacity_label(int(item['size'])):14} {label}")
+    if cache_major is None:
+        print("  Dedicated cache mount unavailable; all changes blocked.")
+
+
+def show_migration(source, previews=migration_previews):
+    print("\nADD ANOTHER DISK | readiness check only")
+    print("In ESXi: Edit Settings -> Add New Device -> Hard Disk -> choose size -> Save.")
+    print("Do not remove the existing cache disk or select the system disk.")
+    print("Refresh this option after ESXi/Linux detects the new disk.")
+    print("Independent disks cannot extend the current standalone XFS filesystem.")
+    rows = previews(source)
+    eligible = [row for row in rows if row["status"] == "preview only"]
+    if not eligible:
+        print("\nNo eligible additional disk detected. System and current cache disks are excluded.")
+    blocked = len(rows) - len(eligible)
+    if blocked:
+        print(f"  {blocked} other device(s) failed readiness checks and are hidden from candidates.")
+    for index, row in enumerate(eligible, 1):
+        print(f"\n  {index}. {display(row['device'])}: detected - candidate for migration, NOT assigned")
+        print(f"    ID: {display(row['identity'])}")
+        print(f"    Size: {capacity_label(row['size'])}; existing data: {capacity_label(row['used'])}; "
+              f"required reserve: {capacity_label(row['reserve'])}")
+        print("    No signatures detected; must be independently confirmed disposable.")
+    if eligible:
+        print("\nNEXT STEP: scheduled, supervised migration to expandable storage.")
+        for phase in ("1) Confirm the exact new disk ID, size and disposable-disk authorization.",
+                      "2) Create LVM/XFS on NEW disk only; keep original XFS intact.",
+                      "3) Stop writers; copy objects, logs and metadata; verify checksums.",
+                      "4) Switch persistent mount and enrolled UUID; test boot, capacity and HITs.",
+                      "5) Keep the old disk intact for rollback until separately authorized to reclaim.",
+                      "6) Only then extend LVM with old PV; grow LV and XFS, recalculate limits."):
+            print("  " + phase)
+    print("\nThis version does not assign, format or migrate independent disks.")
+    print("For immediate growth on the same datastore, enlarge the existing cache VMDK instead.")
+
+
+def runtime_directory():
+    try:
+        RUNTIME.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    info = RUNTIME.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+        raise ValueError("Unsafe storage runtime directory; no operation.")
+    return RUNTIME
+
+
+@contextlib.contextmanager
+def storage_lock():
+    directory = runtime_directory()
+    fd = os.open(directory / "operation.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+            raise ValueError("Unsafe storage lock; no operation.")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError("Another storage operation is in progress.") from exc
+        yield
+    finally:
+        os.close(fd)
+
+
+def apply(preview, answer, *, euid=None, planner=plan, runner=run, locker=storage_lock):
+    if (os.geteuid() if euid is None else euid) != 0:
+        raise ValueError("Root required for growth. No action.")
+    # Shared lock prevents simultaneous TUI and authenticated web operations.
+    with locker():
+        return apply_locked(preview, answer, planner=planner, runner=runner)
+
+
+def apply_locked(preview, answer, *, planner=plan, runner=run):
+    if not preview["can_grow"] or answer != "GROW " + preview["uuid"]:
+        raise ValueError("Confirmation did not match or no growth detected. No action.")
+    if planner() != preview:
+        raise ValueError("Storage changed after preview; no action. Refresh and retry.")
+    # Only the existing fixed service can grow the enrolled XFS volume and
+    # recalculate object limit/index from actual disk and RAM. Never mkfs/wipefs.
+    runner(RESTART, timeout=480)
+    result = planner()
+    if (result["uuid"] != preview["uuid"] or result["device"] != preview["device"]
+            or result["maj:min"] != preview["maj:min"] or result["device_bytes"] != preview["device_bytes"]
+            or result["xfs_data_bytes"] <= preview["xfs_data_bytes"]
+            or result["filesystem"] <= preview["filesystem"]):
+        raise ValueError("Restart completed but capacity growth not verified. Inspect service.")
+    for unit in RESTART[2:]:
+        if runner(("/usr/bin/systemctl", "is-active", unit)) != "active":
+            raise ValueError("Service not active following growth; inspect service state.")
+    return result
+
+
+def display(value, limit=120):
+    # Brand presentation only; never alter real mount path or executed commands.
+    value = str(value).replace(MOUNT, "XCache objects volume")
+    value = re.sub(r"lancache", "XCache", value, flags=re.I)
+    return "".join(ch if ch.isprintable() else "?" for ch in value)[:limit]
+
+
+def show_expand(preview, ask=input, apply_fn=apply):
+    print("\nEXPAND CURRENT CACHE DISK | preserves existing files")
+    print(f"XCache objects volume: {display(preview['device'])} ({capacity_label(preview['device_bytes'])})")
+    print(f"Usable XFS: {capacity_label(preview['filesystem'])}")
+    if not preview["can_grow"]:
+        print("No added capacity detected; the existing disk is already allocated to XFS.")
+        print("In ESXi: Edit Settings -> the EXISTING cache Hard Disk -> increase its capacity -> Save.")
+        print("Do not increase the system disk or create a separate disk for this option.")
+        print("Refresh after Linux sees the increased size; then choose option 2 again.")
+        print("If you added a separate VMDK instead, choose option 3.")
+        return
+    print(f"Detected new backing space: {capacity_label(preview['device_bytes'] - preview['xfs_data_bytes'])}")
+    print("Cache and analytics will restart briefly. The adaptive profile recalculates limits.")
+    print("XFS growth is irreversible (no shrink).")
+    # UUID appears only here, when the operator explicitly selects actual growth.
+    answer = ask("Type GROW " + preview["uuid"] + " (Enter to cancel): ")
+    if not answer:
+        print("Cancelled. Nothing changed.")
+        return
+    if answer != "GROW " + preview["uuid"]:
+        print("Confirmation did not match. Nothing changed.")
+        return
+    result = apply_fn(preview, answer)
+    print(f"Verified filesystem expanded to {capacity_label(result['filesystem'])}; services active.")
+    try:
+        for line in ENVFILE.read_text().splitlines():
+            if re.fullmatch(r"(CACHE_DISK_SIZE|CACHE_INDEX_SIZE|MIN_FREE_DISK)=\d+[gm]", line):
+                label, value = line.split("=", 1)
+                print({"CACHE_DISK_SIZE":"Objects limit", "CACHE_INDEX_SIZE":"Objects index",
+                       "MIN_FREE_DISK":"Reserved free space"}[label] + ": " + value)
+    except OSError:
+        print("Adaptive limit unavailable; inspect configuration.")
+
+
+def removal_guidance():
+    print("\nREMOVE OR SHRINK STORAGE | guidance only")
+    print("XFS cannot shrink. Never detach the current XCache objects disk in ESXi.")
+    print("Detaching an independent assigned disk would risk losing cached objects.")
+    print("Future removal requires draining/migrating data to verified capacity, checking")
+    print("cache health and reboot/rollback, then explicitly approving the exact device.")
+    print("This version has no disk detach, shrink, format or deletion action.")
+
+
+def storage_menu(*, ask=input, overview=disk_overview, planner=plan,
+                 grow=show_expand, migration=show_migration, remove=removal_guidance, euid=None):
+    is_root = (os.geteuid() if euid is None else euid) == 0
+    print("\nXCACHE // STORAGE MANAGEMENT")
+    overview()
+    while True:
+        print("\n1  Storage status / refresh       [READ-ONLY]")
+        print("2  Expand current cache disk       [SUPPORTED]")
+        print("3  Check new disk for adding       [READ-ONLY]")
+        print("4  Remove / shrink guidance         [READ-ONLY]")
+        print("R  Refresh detected disks")
+        print("Q  Return to XCache Console")
+        choice = ask("Select option: ").strip().lower()
+        if choice in ("q", ""):
+            return 0
+        if choice in ("1", "r"):
+            overview()
+            continue
+        if choice == "4":
+            remove()
+            continue
+        if choice not in ("2", "3"):
+            print("Choose 1, 2, 3, 4, R or Q.")
+            continue
+        if not is_root:
+            print("Root required for verified growth and candidate preflight. No action.")
+            continue
+        try:
+            preview = planner()
+            if choice == "2":
+                grow(preview)
+            else:
+                migration(preview)
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
+            # Failed restart might have already grown XFS. No automatic retry.
+            print("Storage operation not completed/verified: " + display(exc))
+            print("Inspect current state before retrying.")
+
+
+def filesystem_usage():
+    data = os.statvfs(MOUNT)
+    return ((data.f_blocks - data.f_bfree) * data.f_frsize,
+            data.f_bavail * data.f_frsize)
+
+
+def json_status(*, runner=run, planner=plan, usage=filesystem_usage, candidates=migration_previews):
+    rows = inventory(runner)
+    protected, root_seen = protected_disks(rows, mount_info("/", runner)["maj:min"])
+    if not root_seen:
+        raise ValueError("System root-device ancestry could not be verified.")
+    volume = {"device": None, "filesystem_bytes": None, "device_bytes": None,
+              "used_bytes": None, "available_bytes": None, "can_grow": False}
+    approved = None
+    ready = []
+    candidate_error = None
+    try:
+        approved = planner()
+        used, available = usage()
+        volume = {"device": display(approved["device"]), "filesystem_bytes": approved["filesystem"],
+                  "device_bytes": approved["device_bytes"], "used_bytes": used,
+                  "available_bytes": available, "can_grow": approved["can_grow"]}
+    except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
+        volume["error"] = display(exc)
+    if approved:
+        try:
+            eligible = candidates(approved)
+            ready = [{"device": display(row["device"]), "identity": display(row["identity"], limit=300),
+                      "size_bytes": row["size"], "used_bytes": row["used"],
+                      "reserve_bytes": row["reserve"]}
+                     for row in eligible if row["status"] == "preview only"]
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
+            candidate_error = display(exc)
+    disks = []
+    for item, _ in rows:
+        if item.get("type") != "disk":
+            continue
+        major = item.get("maj:min")
+        if major in protected:
+            role, label = "system", "System disk - PROTECTED"
+        elif approved and major == approved["maj:min"]:
+            role, label = "cache", "XCache objects volume"
+        else:
+            role, label = "additional", "Not assigned / verify identity"
+        disks.append({"device": display(item.get("path")), "size_bytes": int(item["size"]),
+                      "role": role, "label": label})
+    if len(disks) > 128 or len(ready) > 128:
+        raise ValueError("Too many block devices; inventory review required.")
+    return {
+        "volume": volume,
+        "disks": disks,
+        "candidates": ready,
+        "candidate_error": candidate_error,
+        "operations": {
+            "grow": {"supported": True, "available": volume["can_grow"],
+                     "reason": "Verified new backing space detected." if volume["can_grow"]
+                     else volume.get("error", "Enlarge the EXISTING cache virtual disk first; no additional capacity detected.")},
+            "add": {"supported": False, "available": False,
+                    "reason": "Independent disk readiness only. A supervised migration to expandable storage is required."},
+            "remove": {"supported": False, "available": False,
+                       "reason": "Removal requires verified data evacuation and separately approved migration."},
+            "shrink": {"supported": False, "available": False,
+                       "reason": "XFS filesystem cannot shrink. Do not detach the current objects disk."},
+        },
+    }
+
+
+def fingerprint(preview):
+    data = json.dumps(preview, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    return hashlib.sha256(data).hexdigest()
+
+
+class PreviewStore:
+    """Root-owned volatile single-use preview, scoped to this boot."""
+
+    def put(self, payload):
+        directory = runtime_directory()
+        path = directory / "preview.json"
+        temporary = directory / ("preview-" + secrets.token_hex(16) + ".tmp")
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            with os.fdopen(fd, "w") as stream:
+                json.dump(payload, stream, sort_keys=True, allow_nan=False)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def get(self):
+        path = runtime_directory() / "preview.json"
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError as exc:
+            raise ValueError("Storage preview missing or already used; preview again.") from exc
+        with os.fdopen(fd, "r") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+                raise ValueError("Unsafe storage preview; no operation.")
+            raw = stream.read(MAX_REQUEST + 1)
+        if len(raw) > MAX_REQUEST:
+            raise ValueError("Invalid storage preview.")
+        return json.loads(raw)
+
+    def consume(self):
+        (runtime_directory() / "preview.json").unlink()
+
+
+def json_dispatch(request, *, euid=None, status=json_status, planner=plan,
+                  grow=apply_locked, locker=storage_lock, store=None,
+                  monotonic=time.monotonic):
+    if (os.geteuid() if euid is None else euid) != 0:
+        raise ValueError("Root required for verified storage operations.")
+    if not isinstance(request, dict):
+        raise ValueError("Invalid storage request.")
+    op = request.get("op")
+    if op == "status" and set(request) == {"op"}:
+        return {"schema": SCHEMA, "ok": True, "status": status()}
+    if (op not in ("preview", "apply") or request.get("action") != "grow"
+            or set(request) != ({"op", "action"} if op == "preview"
+                                 else {"op", "action", "token", "confirmation"})):
+        raise ValueError("Unsupported storage operation or unexpected request fields.")
+    store = PreviewStore() if store is None else store
+    with locker():
+        if op == "preview":
+            preview = planner()
+            if not preview["can_grow"]:
+                raise ValueError("No additional verified backing capacity. Enlarge the existing cache disk first.")
+            token = secrets.token_hex(32)
+            confirmation = "GROW " + preview["uuid"]
+            store.put({"token": token, "confirmation": confirmation,
+                       "fingerprint": fingerprint(preview), "expires": monotonic() + PREVIEW_TTL})
+            return {"schema": SCHEMA, "ok": True, "preview": {
+                "action": "grow", "token": token, "confirmation": confirmation,
+                "device": display(preview["device"]),
+                "filesystem_bytes": preview["filesystem"], "device_bytes": preview["device_bytes"],
+                "added_bytes": preview["device_bytes"] - preview["xfs_data_bytes"],
+                "warning": "Brief cache and analytics restart; XFS growth cannot be reversed by shrinking.",
+                "expires_in": PREVIEW_TTL}}
+        token, confirmation = request["token"], request["confirmation"]
+        if (not isinstance(token, str) or not re.fullmatch(r"[a-f0-9]{64}", token)
+                or not isinstance(confirmation, str) or len(confirmation) > 64):
+            raise ValueError("Invalid storage token or confirmation.")
+        saved = store.get()
+        if not hmac.compare_digest(token, saved["token"]):
+            raise ValueError("Wrong or stale storage preview token; no operation.")
+        # One-use even on expiry, wrong confirmation or changed device.
+        # Consume BEFORE any command that could mutate the object volume.
+        store.consume()
+        if monotonic() > saved["expires"] or confirmation != saved["confirmation"]:
+            raise ValueError("Storage preview expired or confirmation did not match; no operation.")
+        current = planner()
+        if not hmac.compare_digest(fingerprint(current), saved["fingerprint"]):
+            raise ValueError("Storage identity or size changed after preview; no operation.")
+        result = grow(current, confirmation, planner=planner)
+        return {"schema": SCHEMA, "ok": True, "result": {
+            "action": "grow", "filesystem_bytes": result["filesystem"],
+            "device_bytes": result["device_bytes"], "verified": True}}
+
+
+def parse_request(raw):
+    if not raw or len(raw) > MAX_REQUEST:
+        raise ValueError("Invalid bounded storage request.")
+    def unique(items):
+        result = {}
+        for key, value in items:
+            if key in result:
+                raise ValueError("Duplicate storage request field.")
+            result[key] = value
+        return result
+    def invalid_constant(value):
+        raise ValueError("Invalid JSON constant.")
+    return json.loads(raw, object_pairs_hook=unique, parse_constant=invalid_constant)
+
+
+def json_main():
+    try:
+        request = parse_request(sys.stdin.buffer.read(MAX_REQUEST + 1))
+        response = json_dispatch(request)
+        print(json.dumps(response, ensure_ascii=True, allow_nan=False, separators=(",", ":")))
+        return 0
+    except (ValueError, KeyError, TypeError, OSError, RecursionError, subprocess.SubprocessError) as exc:
+        print(json.dumps({"schema": SCHEMA, "ok": False, "error": display(exc)}, ensure_ascii=True,
+                         separators=(",", ":")))
+        return 1
+
+
+def main():
+    if sys.argv[1:] == ["--stdin"]:
+        return json_main()
+    if len(sys.argv) != 1:
+        print("Usage: xcache-storage [--stdin]", file=sys.stderr)
+        return 2
+    if not os.isatty(0) or not os.isatty(1):
+        print("XCache Storage requires an interactive terminal.")
+        return 2
+    try:
+        return storage_menu()
+    except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
+        print("Storage inventory unavailable: " + display(exc))
+        return 1
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (EOFError, KeyboardInterrupt):
+        raise SystemExit(0)

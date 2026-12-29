@@ -1,0 +1,9 @@
+#!/usr/bin/python3
+import pathlib, json, os, subprocess
+p=pathlib.Path('/etc/xcache/analytics.generated.json')
+m=int(next(l.split()[1] for l in open('/proc/meminfo') if l.startswith('MemTotal:')))//1024
+if m<4096:raise SystemExit('Not enough RAM for Analytics')
+limits={'clickhouse': max(1024,min(16384,int(m*0.24))), 'collector':max(256,min(2048,int(m*0.05))), 'backend':max(384,min(2048,int(m*0.06))), 'frontend':max(128,min(512,int(m*0.016)))}
+result={'services':{k:{'mem_limit':f'{v}m','restart':'on-failure:5','cpu_shares':512 if k!='frontend' else 256} for k,v in limits.items()}}
+tmp=p.with_suffix('.tmp');tmp.write_text(json.dumps(result,indent=2));tmp.chmod(0o644);tmp.replace(p)
+print('Analytics limits MiB:', limits)

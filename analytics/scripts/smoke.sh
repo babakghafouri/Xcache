@@ -23,11 +23,25 @@ wait_count(){ for _ in $(seq 1 60); do if api 'kpi?period=15m' 2>/dev/null | pyt
 append HIT 1000; append MISS 500
 compose up -d --build --wait --wait-timeout 240
 wait_count 2
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/")" = 302 ]
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/login")" = 200 ]
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/login.css")" = 200 ]
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/login.js")" = 200 ]
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/_xcache_auth")" = 404 ]
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/index.html" -H 'X-XCache-Operator: admin')" = 302 ]
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/kpi" -H 'X-XCache-Operator: admin' -H 'X-XCache-Relay: forged')" = 401 ]
+! curl -s -D - -o /dev/null "$base/api/kpi" | grep -qi '^www-authenticate:'
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H 'Origin: https://untrusted.invalid' -d '{}' "$base/auth/login")" = 403 ]
 compose exec -T collector python - < scripts/replay_status.py | grep -q "History replay: not_initialized"
 api 'collector' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["available"] and x["state_db_available"] and x["queue_rows"] >= 0 and x["status"] in ("healthy","warning")'
 api 'alerts' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["status"] in ("ok","warning","critical") and x["active_count"] == len(x["alerts"]) and x["critical_count"]+x["warning_count"]==x["active_count"]; assert x["thresholds"]["cpu_warning_pct"]==70 and x["thresholds"]["cpu_critical_pct"]==90 and x["resource_sustained_seconds"]==13'
 api 'settings/alerts' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="environment" and x["thresholds"]["cpu_warning_pct"]==70'
-curl -fsS --max-time 30 -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" -H 'Content-Type: application/json' -X PUT --data '{"thresholds":{"disk_warning_pct":70,"disk_critical_pct":90},"resource_sustained_seconds":15}' "$base/api/settings/alerts" | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="database" and x["thresholds"]["disk_warning_pct"]==70 and x["resource_sustained_seconds"]==15'
+# Even valid dashboard authentication cannot authorize a remote plain-HTTP
+# settings mutation or a mismatched Origin/Host.
+[ "$(curl -s -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" -o /dev/null -w '%{http_code}' -H 'Host: 192.168.50.10:8088' -H 'Origin: http://192.168.50.10:8088' -H 'Content-Type: application/json' -H 'X-XCache-Operation: 1' -X PUT --data '{}' "$base/api/settings/alerts")" = 403 ]
+[ "$(curl -s -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" -o /dev/null -w '%{http_code}' -H 'Origin: https://unlisted.example' -H 'Content-Type: application/json' -H 'X-XCache-Operation: 1' -X PUT --data '{}' "$base/api/settings/alerts")" = 401 ]
+
+curl -fsS --max-time 30 -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" -H 'Content-Type: application/json' -H "Origin: $base" -H 'X-XCache-Operation: 1' -X PUT --data '{"thresholds":{"disk_warning_pct":70,"disk_critical_pct":90},"resource_sustained_seconds":15}' "$base/api/settings/alerts" | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="database" and x["thresholds"]["disk_warning_pct"]==70 and x["resource_sustained_seconds"]==15'
 compose restart backend
 settings_ready=false
 for _ in $(seq 1 60); do
@@ -50,6 +64,10 @@ done
 api 'settings/alerts' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["source"]=="database" and x["thresholds"]["disk_warning_pct"]==70 and x["resource_sustained_seconds"]==15'
 api 'alerts/history?limit=100' | python -c 'import json,sys; assert isinstance(json.load(sys.stdin)["items"],list)'
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/kpi")" = 401 ]
+# Appliance operations are disabled by default and remain behind authenticated gateway.
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/appliance/status")" = 401 ]
+[ "$(curl -s -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" -o /dev/null -w '%{http_code}' "$base/api/appliance/status")" = 503 ]
+
 curl -fsS -u "$DASHBOARD_USER:$DASHBOARD_PASSWORD" "$base/" | grep -q 'id="root"'
 api 'kpi?period=15m' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["total_bytes"]==1500 and x["hit_bytes"]==1000 and x["miss_bytes"]==500'
 api 'assistant/context?period=15m' | python -c 'import json,sys; x=json.load(sys.stdin); assert not x["configured"] and x["context"]["http"]["total_bytes"]==1500 and x["context"]["http"]["hit_bytes"]==1000; assert "192.0.2.10" not in json.dumps(x) and "cache.steamcontent.com" not in json.dumps(x)'
@@ -62,10 +80,17 @@ api 'resources' | python -c 'import json,sys; x=json.load(sys.stdin); c=x["curre
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/storage-io")" = 401 ]
 api 'storage-io' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["available"] and x["devices"] and x["device"] and len(x["points"])>=2; c=x["current"]; assert all(c[k]>=0 for k in ("read_bps","write_bps","read_iops","write_iops"))'
 api 'storage-io?device=xc-not-present' | python -c 'import json,sys; x=json.load(sys.stdin); assert not x["available"] and x["current"] is None and x["device"]=="xc-not-present"'
+# Appliance-only query ignores manual hints and never returns unrelated devices.
+api 'network?scope=appliance&interface=lo' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["scope"]=="appliance" and len(x["interfaces"])<=1; assert (x["available"] and x["interfaces"]==[x["interface"]] and x["interface"]!="lo" and not x["interface"].startswith(("docker","veth","br-"))) or (not x["available"] and x["interfaces"]==[] and x["points"]==[])'
+api 'storage-io?scope=appliance&device=xc-not-present' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["scope"]=="appliance" and len(x["devices"])<=1; assert (x["available"] and x["devices"][0]["name"]==x["device"] and x["device"]!="xc-not-present") or (not x["available"] and x["device"]=="" and x["devices"]==[] and x["points"]==[])'
+
 api 'cache-capacity' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["available"] and x["scope"]=="cache_filesystem" and x["used_bytes"]+x["free_bytes"]+x["reserved_bytes"]==x["total_bytes"]>0 and x["device"]'
 api 'storage-capacity' | python -c 'import json,sys; x=json.load(sys.stdin); assert x["available"] and x["scope"]=="clickhouse_data_filesystem" and x["used_bytes"]+x["free_bytes"]==x["total_bytes"]>0'
 api 'users?period=15m&group=subnet' | python -c 'import json,sys; assert json.load(sys.stdin)["items"][0]["user_key"]=="192.0.2.0/24"'
 api 'services?period=15m' | python -c 'import json,sys; assert json.load(sys.stdin)[0]["service"]=="Steam"'
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/domains")" = 401 ]
+api 'domains?period=15m&service=Steam' | python -c 'import json,sys; x=json.load(sys.stdin); assert len(x)==1 and x[0]["host"]=="cache.steamcontent.com" and x[0]["hit_bytes"]==1000 and x[0]["miss_bytes"]==500 and "client_ip" not in x[0]'
+api 'domains?period=15m&service=unknown-service-fixture' | python -c 'import json,sys; assert json.load(sys.stdin)==[]'
 api 'cdns?period=15m' | python -c 'import json,sys; x=json.load(sys.stdin); assert x and x[0]["service"]=="Steam" and x[0]["host"]=="cache.steamcontent.com"'
 api 'service-series?period=15m' | python -c 'import json,sys; x=json.load(sys.stdin); assert sum(x["series"]["Steam"])==1500'
 api 'services?period=15m' | python -c 'import json,sys; x=json.load(sys.stdin)[0]; assert x["unique_ips"]==1 and x["top_ips"]==["192.0.2.10"]'

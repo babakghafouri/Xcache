@@ -1,0 +1,251 @@
+"""Authenticated same-origin relay to an opt-in, fixed-command host agent."""
+import base64
+import binascii
+import hmac
+import json
+import os
+import re
+import socket
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
+from backend.ops_origins import management_origins, policy_for_headers
+
+router = APIRouter(prefix="/api/appliance")
+HEX = re.compile(r"[0-9a-f]{64}\Z")
+ACTOR = re.compile(r"[A-Za-z0-9_.-]{1,72}\Z")
+SOCKET = "/run/xcache-ops/agent.sock"
+RESPONSE_LIMIT = 3 * 1024 * 1024
+PASSWORD_LIMIT = 2048
+PASSWORD_FORMAT = re.compile(r"[A-Za-z0-9._~!@%+=,:/-]{16,72}\Z")
+
+
+class Action(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["restart", "reboot", "backup"]
+    target: Literal["lancache", "analytics", "clickhouse", "collector", "backend",
+                    "frontend", "host", "configuration"]
+
+
+class Submission(Action):
+    nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: str = Field(default="", max_length=6)
+
+
+class RestorePreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    size: int = Field(strict=True, ge=4, le=2*1024*1024)
+
+
+class RestoreExecution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: Literal["RESTORE"]
+
+
+class EmptyAdminRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class StorageExecution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: str = Field(pattern=r"^GROW [a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$")
+
+
+class NetworkPreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["dhcp","static"]
+    address: str | None = Field(default=None,max_length=64)
+    gateway: str | None = Field(default=None,max_length=64)
+    dns: list[str] | None = Field(default=None,max_length=4)
+
+
+def authorize(request, *, mutate=False, sensitive=False):
+    relay = os.environ.get("XCACHE_OPS_RELAY", "")
+    operator = os.environ.get("XCACHE_OPS_OPERATOR", "")
+    primary = os.environ.get("XCACHE_OPS_ORIGIN", "")
+    if not HEX.fullmatch(relay) or not ACTOR.fullmatch(operator) or not primary:
+        raise HTTPException(503, "Appliance operations are not enabled")
+    try:
+        allowed = management_origins(primary, os.environ.get("XCACHE_OPS_ORIGINS", ""))
+    except ValueError:
+        raise HTTPException(503, "Management origin configuration invalid") from None
+    supplied = request.headers.get("X-XCache-Relay", "")
+    username = request.headers.get("X-XCache-Operator", "")
+    if not HEX.fullmatch(supplied) or not hmac.compare_digest(supplied, relay) or username != operator:
+        raise HTTPException(403, "Appliance operator authentication required")
+    try:
+        policy = policy_for_headers(request.headers, allowed, mutate=mutate, sensitive=sensitive)
+    except ValueError:
+        raise HTTPException(403, "Listed management origin and secure same-origin access required") from None
+    return username, policy
+
+
+def actor(request, *, mutate=False, sensitive=False):
+    return authorize(request, mutate=mutate, sensitive=sensitive)[0]
+
+
+def relay(data):
+    message = json.dumps(data, separators=(",", ":")).encode() + b"\n"
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+            conn.settimeout(20)
+            conn.connect(SOCKET)
+            conn.sendall(message)
+            with conn.makefile("rb") as stream:
+                raw = stream.readline(RESPONSE_LIMIT + 1)
+        if len(raw) > RESPONSE_LIMIT or not raw.endswith(b"\n"):
+            raise ValueError("Invalid host response")
+        reply = json.loads(raw)
+        if reply.get("ok") is True and isinstance(reply.get("data"), dict):
+            return reply["data"]
+        # Never pass arbitrary agent error strings through to clients.
+        status = reply.get("status")
+        errors = {400: "Invalid operation or confirmation", 403: "Host authorization refused",
+                  404: "Backup unavailable or expired", 409: "Operation busy, expired or already used",
+                  429: "Too many pending confirmations"}
+        if status in errors:
+            restore_errors = {
+                400: "Retained archive failed validation or confirmation invalid",
+                404: "Selected file does not match a retained local backup",
+                409: "Restore unavailable: mount/Compose incompatible, changed preview, expired confirmation or operation busy",
+            }
+            if data.get("op") in ("storage_status","storage_preview","storage_execute","network_status","network_preview"):
+                raise HTTPException(status, {400:"Invalid administration request",
+                    409:"Administration status, validation or confirmation unavailable; refresh before retrying",
+                    429:"Too many pending confirmations"}.get(status,errors[status]))
+            if data.get("op") in ("password_challenge", "password_execute"):
+                raise HTTPException(status, {400: "Invalid password request", 409: "Password operation busy, unavailable or confirmation expired",
+                                               429: "Password operation rate limited; try later"}.get(status, errors[status]))
+            raise HTTPException(status, restore_errors.get(status, errors[status])
+                                if data.get("op") in ("restore_preview", "restore_execute") else errors[status])
+        raise ValueError("Agent error")
+    except (OSError, ValueError, TypeError, AttributeError):
+        raise HTTPException(503, "Host agent unavailable; check status before retrying") from None
+
+
+@router.get("/status")
+def status(request: Request):
+    username, policy = authorize(request)
+    result = relay({"op": "status", "actor": username})
+    return {**result, "write_allowed": policy.secure, "access_mode": "read_write" if policy.secure else "read_only"}
+
+
+@router.post("/challenge")
+def challenge(request: Request, body: Action):
+    return relay({"op": "challenge", "actor": actor(request, mutate=True), **body.model_dump()})
+
+
+@router.post("/execute", status_code=202)
+def execute(request: Request, body: Submission):
+    return relay({"op": "submit", "actor": actor(request, mutate=True), **body.model_dump()})
+
+
+@router.post("/restore/preview")
+def restore_preview(request: Request, body: RestorePreview):
+    return relay({"op": "restore_preview", "actor": actor(request, mutate=True), **body.model_dump()})
+
+
+@router.post("/restore/execute", status_code=202)
+def restore_execute(request: Request, body: RestoreExecution):
+    return relay({"op": "restore_execute", "actor": actor(request, mutate=True), **body.model_dump()})
+
+
+async def password_body(request, expected):
+    # Manual bounded decoding avoids default validation responses echoing
+    # raw Pydantic input containing password fields.
+    raw = bytearray()
+    try:
+        async for part in request.stream():
+            if len(raw) + len(part) > PASSWORD_LIMIT:
+                raise ValueError()
+            raw.extend(part)
+        def unique(pairs):
+            obj = {}
+            for key, value in pairs:
+                if key in obj:
+                    raise ValueError()
+                obj[key] = value
+            return obj
+        body = json.loads(raw, object_pairs_hook=unique)
+        if not isinstance(body, dict) or set(body) != expected:
+            raise ValueError()
+        return body
+    except (ValueError, UnicodeError, TypeError, ClientDisconnect):
+        raise HTTPException(400, "Invalid password request") from None
+
+
+@router.post("/password/challenge")
+async def password_challenge(request: Request):
+    username = actor(request, mutate=True)
+    await password_body(request, set())
+    return await run_in_threadpool(relay, {"op": "password_challenge", "actor": username})
+
+
+@router.post("/password/execute", status_code=202)
+async def password_execute(request: Request):
+    username = actor(request, mutate=True)
+    data = await password_body(request, {"nonce", "confirmation", "current_password",
+                                        "new_password", "repeat_password"})
+    current, new, repeated, nonce = (data[k] for k in ("current_password","new_password","repeat_password","nonce"))
+    if (not all(isinstance(v, str) for v in (current,new,repeated,nonce))
+            or not PASSWORD_FORMAT.fullmatch(current) or not PASSWORD_FORMAT.fullmatch(new)
+            or not PASSWORD_FORMAT.fullmatch(repeated) or not HEX.fullmatch(nonce)
+            or not hmac.compare_digest(new,repeated) or hmac.compare_digest(current,new)
+            or data["confirmation"] != "CHANGE"):
+        raise HTTPException(400, "Invalid password request")
+    return await run_in_threadpool(relay, {"op": "password_execute", "actor": username,
+                                          "nonce": nonce, "confirmation": "CHANGE",
+                                          "current_password": current, "new_password": new})
+
+
+@router.get("/storage/status")
+def storage_status(request: Request):
+    return relay({"op":"storage_status","actor":actor(request,sensitive=True)})
+
+
+@router.post("/storage/preview")
+def storage_preview(request: Request, body: EmptyAdminRequest):
+    return relay({"op":"storage_preview","actor":actor(request,mutate=True)})
+
+
+@router.post("/storage/execute",status_code=202)
+def storage_execute(request: Request, body: StorageExecution):
+    return relay({"op":"storage_execute","actor":actor(request,mutate=True),**body.model_dump()})
+
+
+@router.get("/network/status")
+def network_status(request: Request):
+    return relay({"op":"network_status","actor":actor(request,sensitive=True)})
+
+
+@router.post("/network/preview")
+def network_preview(request: Request, body: NetworkPreview):
+    # No network execution route: remote reconfiguration cannot be guaranteed
+    # to preserve the dashboard's bind, TLS identity and management origins.
+    return relay({"op":"network_preview","actor":actor(request,mutate=True),
+                  "fields":body.model_dump(exclude_none=True)})
+
+
+@router.get("/backups/{job_id}")
+def download(request: Request, job_id: str):
+    username = actor(request, sensitive=True)
+    if not re.fullmatch(r"[a-f0-9]{32}", job_id):
+        raise HTTPException(400, "Invalid backup ID")
+    data = relay({"op": "download", "actor": username, "id": job_id})
+    try:
+        archive = base64.b64decode(data["archive"], validate=True)
+        if not archive.startswith(b"PK") or len(archive) > 2 * 1024 * 1024:
+            raise ValueError()
+    except (KeyError, ValueError, TypeError, binascii.Error):
+        raise HTTPException(503, "Invalid backup archive") from None
+    return Response(content=archive, media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="xcache-config-{job_id}.zip"',
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+    })

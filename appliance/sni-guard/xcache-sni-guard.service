@@ -1,0 +1,16 @@
+# XCache managed SNI self-loop guard
+[Unit]
+Description=XCache SNI self-loop guard
+Requires=docker.service
+After=docker.service nftables.service firewalld.service ufw.service
+Before=xcache-lancache.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/xcache-sni-guard apply
+ExecReload=/usr/local/sbin/xcache-sni-guard apply
+TimeoutStartSec=90
+# Keep the verified dedicated rule table during restart/shutdown. Explicit
+# removal is separate so guard cannot disappear while cache listeners run.
+[Install]
+WantedBy=multi-user.target
