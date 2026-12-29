@@ -1124,7 +1124,7 @@ def service_worker_command(kind,plan,job):
 OS_UPGRADE_HELPER = "/usr/local/lib/xcache-ops/os-upgrade.py"
 OS_UPGRADE_UNIT = "xcache-os-upgrade.service"
 OS_UPGRADE_UNIT_FILE = "/etc/systemd/system/" + OS_UPGRADE_UNIT
-OS_UPGRADE_HELPER_SHA = "ef500f8faba9275d69deb8b572c0270e3afca98dc19fb6f4b182d7750734c7cb"
+OS_UPGRADE_HELPER_SHA = "8ab1a5efdba6743a1fa1fc9183e560749e15747c871951a18ccf10815905cd97"
 OS_UPGRADE_UNIT_SHA = "65f651a6c1bc44b76cedb03f81da36e48ac0fa1232f23aa431878065196a5e96"
 OS_UPGRADE_START = ("/usr/bin/systemctl", "start", OS_UPGRADE_UNIT)
 OS_PHASES = {"verifying","simulating","applying","verifying-result","completed","refused","recovery-required"}
@@ -1202,7 +1202,7 @@ def os_worker_status(runner):
 
 
 POLICY_UPDATE_HELPER="/usr/local/lib/xcache-ops/os-policy-update.py"
-POLICY_UPDATE_HELPER_SHA="068bd2f093a22e9806ecbbcad68dfea803b12d4f4c1c5ca39c955b29eb87f049"
+POLICY_UPDATE_HELPER_SHA="9b0d1882f89b3116ddc684c7353f5481540d44889bc6620e5b0b3c323331839b"
 POLICY_UPDATE_UNITS={
     ("routine","prepare"):("xcache-os-policy-routine.service","d993c088984f948fb49043793bcb3d8f4c4326795c740b7e7b2cc12b574ac74d"),
     ("kernel","prepare"):("xcache-os-policy-kernel.service","e2ceaaa8f964b59e17fd6ac5b69de69bf1f33cab7d3a90d5043b3d58ef3b4df6"),
@@ -1292,7 +1292,9 @@ def policy_worker_status(runner):
         return {**unavailable,"busy":busy or marker or pending}
 
 PROTECTED_PACKAGE = re.compile(r"^(?:linux(?:-|$)|docker(?:-|\.)|containerd|runc(?:-|$)|systemd|libsystemd|libc6|libc-bin|dbus|iptables|nftables|netplan|openssh|nginx|clickhouse|unbound|xcache|lancache)", re.I)
-UPDATE_INST = re.compile(r"Inst ([a-z0-9][a-z0-9+.:\-]{0,159})(?: \[([^\s\]]+)\])? \(([^\s()]+)(?: [^\r\n]*)?\)\Z")
+# APT 3 annotates transient dependency states after Inst records. This is display-only:
+# accept exactly one bounded set of package:architecture tokens, never arbitrary suffixes.
+UPDATE_INST = re.compile(r"Inst ([a-z0-9][a-z0-9+.:\-]{0,159})(?: \[([^\s\]]+)\])? \(([^\s()]+)(?: [^()\r\n]*)?\)(?: \[((?:[a-z0-9][a-z0-9+.-]{0,127}:[a-z0-9-]{1,32} ){0,32})\])?\Z")
 
 def update_refresh_ready(runner):
     try:
@@ -1313,6 +1315,7 @@ def update_upgrade_preview(runner):
         if result.returncode or len(result.stdout) > 1024*1024:
             raise ValueError()
         items = []
+        dependency_annotations = 0
         for line in result.stdout.splitlines():
             if line.startswith(("Remv ", "Purg ")):
                 raise ValueError()
@@ -1320,15 +1323,18 @@ def update_upgrade_preview(runner):
                 match = UPDATE_INST.fullmatch(line)
                 if not match:
                     raise ValueError()
-                name, installed, candidate = match.groups()
+                name, installed, candidate, dependency_annotation = match.groups()
+                dependency_annotations += bool(dependency_annotation)
                 items.append({"package":name,"installed":installed,"candidate":candidate,
                               "protected":bool(PROTECTED_PACKAGE.match(name)),"new_dependency":installed is None})
         kernel_count=sum(bool(KERNEL_PACKAGE.match(row["package"])) for row in items)
         items=[row for row in items if not KERNEL_PACKAGE.match(row["package"])]
         return {"state":"simulated","count":len(items),"items":items[:100],"kernel_count":kernel_count,
                 "protected_count":sum(row["protected"] or row["new_dependency"] for row in items),
+                "dependency_annotation_count":dependency_annotations,
                 "apply_supported":False,
-                "reason":"Package installation requires a reviewed maintenance window; no web upgrade executor."}
+                "reason":("Preview includes transient dependency annotations; no install is authorized." if dependency_annotations
+                          else "Package installation requires a reviewed maintenance window; no web upgrade executor.")}
     except Exception:
         return {"state":"unavailable","count":None,"items":[],"protected_count":None,
                 "apply_supported":False,"reason":"APT simulation unavailable; no upgrade applied."}

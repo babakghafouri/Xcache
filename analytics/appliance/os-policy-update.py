@@ -229,7 +229,7 @@ def parse_plan(out,discovery=False):
     for line in out.splitlines():
         require(not line.startswith(("Remv ","Purg ")),"plan contains removals")
         if line.startswith("Inst "):
-            m=re.fullmatch(r"Inst ([a-z0-9][a-z0-9+.-]+)(?::([a-z0-9-]+))?(?: \[([^\]]+)\])? \((\S+).* \[([a-z0-9-]+)\]\)",line)
+            m=re.fullmatch(r"Inst ([a-z0-9][a-z0-9+.-]+)(?::([a-z0-9-]+))?(?: \[([^\]]+)\])? \(([^\s()]+)[^()\r\n]* \[([a-z0-9-]+)\]\)(?: \[\])?",line)
             require(m is not None,"unrecognized installation plan")
             name,qualifier,old,new,arch=m.groups()
             require(NAME.fullmatch(name) and VER.fullmatch(new) and ARCH.fullmatch(arch) and
@@ -245,7 +245,7 @@ def parse_plan(out,discovery=False):
                                            check=False).returncode==0,"downgrade/reinstall not permitted")
             installs[k]={"name":name,"arch":arch,"from":old,"to":new}
         elif line.startswith("Conf "):
-            m=re.fullmatch(r"Conf ([a-z0-9][a-z0-9+.-]+)(?::([a-z0-9-]+))? \((\S+).* \[([a-z0-9-]+)\]\)",line)
+            m=re.fullmatch(r"Conf ([a-z0-9][a-z0-9+.-]+)(?::([a-z0-9-]+))? \(([^\s()]+)[^()\r\n]* \[([a-z0-9-]+)\]\)",line)
             require(m is not None,"unrecognized configuration plan")
             name,qualifier,new,arch=m.groups()
             require((qualifier is None or qualifier==arch) and (name,arch) not in configs,"unexpected configuration")

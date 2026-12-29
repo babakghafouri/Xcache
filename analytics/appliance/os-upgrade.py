@@ -324,11 +324,11 @@ def verify_simulation(output, p):
     for line in output.splitlines():
         require(not line.startswith(("Remv ", "Purg ")), "simulation contains removals")
         if line.startswith("Inst "):
-            m = re.fullmatch(r"Inst ([a-z0-9][a-z0-9+.-]+)(?::[a-z0-9-]+)? \[([^\]]+)\] \((\S+).*\)", line)
+            m = re.fullmatch(r"Inst ([a-z0-9][a-z0-9+.-]+)(?::[a-z0-9-]+)? \[([^\]]+)\] \(([^\s()]+)[^()\r\n]*\)(?: \[\])?", line)
             require(m is not None and m[1] not in installs, "unexpected/new simulation install")
             installs[m[1]] = (m[2], m[3])
         elif line.startswith("Conf "):
-            m = re.match(r"Conf ([a-z0-9][a-z0-9+.-]+)(?::[a-z0-9-]+)? \((\S+)", line)
+            m = re.fullmatch(r"Conf ([a-z0-9][a-z0-9+.-]+)(?::[a-z0-9-]+)? \(([^\s()]+)[^()\r\n]*\)", line)
             require(m is not None and m[1] in expected and m[2] == expected[m[1]][1],
                     "unexpected configuration")
             configs.add(m[1])
