@@ -1,19 +1,13 @@
 import React,{createContext,useContext,useEffect,useMemo,useState} from 'react';
 import {get,telemetryURL} from './api';
+import {appendTelemetry} from './telemetryState.js';
 const NetworkContext=createContext(null),ResourcesContext=createContext(null),StorageContext=createContext(null);
 const empty=()=>({data:null,error:'',loading:true});
 function snapshotState(value){return {data:value||null,error:value?.error||'',loading:false};}
-function appendState(previous,incoming){
- const old=previous.data||{},point=incoming?.point,oldPoints=old.points||[];
- const pointTime=point?.ts??point?.timestamp,lastTime=oldPoints.length?(oldPoints[oldPoints.length-1].ts??oldPoints[oldPoints.length-1].timestamp):null;
- const points=point&&pointTime!==lastTime?[...oldPoints,point].slice(-120):(incoming?.available===false?[]:oldPoints);
- const data={...old,...incoming,points};if(point&&!incoming.current)data.current=point;
- return {data,error:incoming?.error||'',loading:false};
-}
 function errorMessage(reason){
  return reason?.message||'Telemetry request failed';
 }
-export function TelemetryProvider({children,enabled=true,refresh=0}){
+export function TelemetryProvider({children,enabled=true,refresh=0,scope='host'}){
  const [network,setNetwork]=useState(empty),[resources,setResources]=useState(empty),[storage,setStorage]=useState(empty);
  const [networkInterface,setNetworkInterface]=useState(''),[storageDevice,setStorageDevice]=useState(''),[connection,setConnection]=useState('connecting'),[connectionError,setConnectionError]=useState('');
  useEffect(()=>{
@@ -30,9 +24,9 @@ export function TelemetryProvider({children,enabled=true,refresh=0}){
    const controller=new AbortController();activeController=controller;
    try{
     const results=await Promise.allSettled([
-     get('network',{interface:networkInterface},controller.signal),
+     get('network',scope==='appliance'?{scope}:{interface:networkInterface},controller.signal),
      get('resources',{},controller.signal),
-     get('storage-io',{device:storageDevice},controller.signal),
+     get('storage-io',scope==='appliance'?{scope}:{device:storageDevice},controller.signal),
     ]);
     if(closed||!fallbackActive)return;
     const setters=[setNetwork,setResources,setStorage],names=['network','resources','storage'];
@@ -63,7 +57,7 @@ export function TelemetryProvider({children,enabled=true,refresh=0}){
   };
   const connect=()=>{
    if(closed)return;
-   try{socket=new WebSocket(telemetryURL({interface:networkInterface,device:storageDevice}));}
+   try{socket=new WebSocket(telemetryURL(scope==='appliance'?{scope}:{interface:networkInterface,device:storageDevice}));}
    catch(error){
     setConnection('reconnecting');setConnectionError('WebSocket could not start: '+errorMessage(error));
     startPolling();retryTimer=setTimeout(connect,delay);delay=Math.min(delay*2,15000);return;
@@ -82,7 +76,7 @@ export function TelemetryProvider({children,enabled=true,refresh=0}){
      setNetwork(snapshotState(message.network));setResources(snapshotState(message.resources));setStorage(snapshotState(message.storage));
      setConnection('connected');setConnectionError('');delay=1000;
     }else if(message.type==='sample'){
-     setNetwork(old=>appendState(old,message.network));setResources(old=>appendState(old,message.resources));setStorage(old=>appendState(old,message.storage));
+     setNetwork(old=>appendTelemetry(old,message.network));setResources(old=>appendTelemetry(old,message.resources));setStorage(old=>appendTelemetry(old,message.storage));
     }
    };
    current.onclose=event=>{
@@ -103,7 +97,7 @@ export function TelemetryProvider({children,enabled=true,refresh=0}){
   startPolling();
   connect();
   return ()=>{closed=true;clearTimeout(retryTimer);clearTimeout(handshakeTimer);stopPolling();socket?.close();};
- },[enabled,networkInterface,storageDevice,refresh]);
+ },[enabled,networkInterface,storageDevice,refresh,scope]);
  const networkValue=useMemo(()=>({...network,interface:networkInterface,setInterface:setNetworkInterface,connection,connectionError}),[network,networkInterface,connection,connectionError]);
  const resourcesValue=useMemo(()=>({...resources,connection,connectionError}),[resources,connection,connectionError]);
  const storageValue=useMemo(()=>({...storage,device:storageDevice,setDevice:setStorageDevice,connection,connectionError}),[storage,storageDevice,connection,connectionError]);

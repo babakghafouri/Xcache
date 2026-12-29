@@ -7,10 +7,12 @@ import math
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import Body, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
+from starlette.responses import JSONResponse
 from common.db import connect
 from backend.geo_local import geo, summarize
 from backend.network import NetworkSampler
@@ -20,6 +22,8 @@ from backend.ip_intelligence import classify_ip, lookup_rdap
 from backend.capacity import cache_capacity
 from backend.dns_health import inspect_dns_listeners
 from backend.collector import collector_status
+from backend.appliance import router as appliance_router
+from backend.ops_origins import dashboard_write_policy
 from backend.alerts import (
     DEFAULT_THRESHOLDS, MAX_RESOURCE_SUSTAINED_SECONDS, PAIRS,
     evaluate_alerts, load_thresholds, load_resource_sustained_seconds,
@@ -267,6 +271,21 @@ async def lifespan(app):
         await asyncio.gather(*tasks,return_exceptions=True)
 
 app=FastAPI(title='XCache Analytics',version='1.0.0',docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
+app.include_router(appliance_router)
+
+
+@app.middleware("http")
+async def management_write_boundary(request, call_next):
+    # Alert settings are the only non-agent mutation. Private HTTP remains
+    # read-only, even for an authenticated operator. No forwarded scheme trust.
+    if request.method == "PUT" and request.url.path == "/api/settings/alerts":
+        try:
+            dashboard_write_policy(request.headers, os.getenv("XCACHE_OPS_ORIGIN", ""),
+                                   os.getenv("XCACHE_OPS_ORIGINS", ""))
+        except ValueError:
+            return JSONResponse({"detail": "Secure same-origin management write required"}, status_code=403)
+    return await call_next(request)
+
 
 
 @app.get('/api/dns/catalog')
@@ -340,16 +359,16 @@ def dns_listener_stats():
     return inspect_dns_listeners(os.getenv("DNS_PROC_ROOT", "/host/proc"))
 
 @app.get('/api/network')
-def network_stats(interface:str=Query('',max_length=128)):
-    return network.snapshot(interface)
+def network_stats(interface:str=Query('',max_length=128),scope:Literal['host','appliance']='host'):
+    return network.appliance_snapshot() if scope=='appliance' else network.snapshot(interface)
 
 @app.get('/api/resources')
 def resource_stats():
     return resources.snapshot()
 
 @app.get('/api/storage-io')
-def storage_stats(device:str=Query('',max_length=128)):
-    return storage_io.snapshot(device)
+def storage_stats(device:str=Query('',max_length=128),scope:Literal['host','appliance']='host'):
+    return storage_io.appliance_snapshot() if scope=='appliance' else storage_io.snapshot(device)
 
 @app.get('/api/cache-capacity')
 def cache_capacity_stats():
@@ -486,6 +505,14 @@ def services(period:str='24h',start:datetime|None=None,end:datetime|None=None):
     w,p,*_=conditions(period,start,end)
     return query(f'SELECT service,{METRICS},uniqExact(client_ip) AS unique_ips,topK(1)(client_ip) AS top_ips FROM {BASE} WHERE {w} GROUP BY service ORDER BY total_bytes DESC LIMIT 200',p)
 
+@app.get('/api/domains')
+def domains(period:str='24h',start:datetime|None=None,end:datetime|None=None,service:str=''):
+    # Same bounded primary-key time filter and parameterized exact service filter
+    # as the rest of the analytics. Return domain groups, never client IPs or paths.
+    w,p,*_=conditions(period,start,end,service=service)
+    return query(f'''SELECT host,{METRICS} FROM {BASE} WHERE {w}
+        GROUP BY host ORDER BY total_bytes DESC,host LIMIT 100''',p)
+
 @app.get('/api/cdns')
 def cdns(period:str='24h',start:datetime|None=None,end:datetime|None=None):
     w,p,*_=conditions(period,start,end)
@@ -614,12 +641,12 @@ async def live(ws:WebSocket):
         except RuntimeError: pass
 
 
-def telemetry_payload(interface='', device='', include_history=True):
+def telemetry_payload(interface='', device='', include_history=True, scope='host'):
     """Return one initial history frame or a compact one-second telemetry delta."""
     snapshots = {
-        'network': network.snapshot(interface),
+        'network': network.appliance_snapshot() if scope=='appliance' else network.snapshot(interface),
         'resources': resources.snapshot(),
-        'storage': storage_io.snapshot(device),
+        'storage': storage_io.appliance_snapshot() if scope=='appliance' else storage_io.snapshot(device),
     }
     if include_history:
         return snapshots
@@ -640,12 +667,16 @@ async def telemetry(ws: WebSocket):
         return
     interface = ws.query_params.get('interface', '')[:128]
     device = ws.query_params.get('device', '')[:128]
+    scope = ws.query_params.get('scope', 'host')
+    if scope not in ('host','appliance'):
+        await ws.close(code=1008)
+        return
     await ws.accept()
     from fastapi.encoders import jsonable_encoder
     try:
-        await ws.send_json(jsonable_encoder({'type': 'ready', **telemetry_payload(interface, device, True)}))
+        await ws.send_json(jsonable_encoder({'type': 'ready', **telemetry_payload(interface, device, True, scope)}))
         while True:
             await asyncio.sleep(1)
-            await ws.send_json(jsonable_encoder({'type': 'sample', **telemetry_payload(interface, device, False)}))
+            await ws.send_json(jsonable_encoder({'type': 'sample', **telemetry_payload(interface, device, False, scope)}))
     except (WebSocketDisconnect, RuntimeError):
         pass

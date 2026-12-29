@@ -7,6 +7,7 @@ import {useNetworkTelemetry,useResourcesTelemetry,useStorageTelemetry} from './T
 import {Badge as AppBadge,decorate,Ring,Share,palette} from './AppVisuals';
 import {Metric} from './Shell';
 import {DashboardLayout} from './DashboardLayout';
+import {summarizeAsn} from './dashboardData.js';
 function IpIntelligenceLookup(){
  const [ip,setIp]=useState(''),[data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
  async function submit(e){e.preventDefault();setError('');setData(null);setLoading(true);try{const response=await fetch('/api/network-intelligence/ip?ip='+encodeURIComponent(ip.trim())+'&period=24h',{headers:{Accept:'application/json'}});const body=await response.json();if(!response.ok)throw new Error(body.detail||'Lookup failed');setData(body)}catch(err){setError(err.message||'Lookup unavailable')}finally{setLoading(false)}}
@@ -52,7 +53,21 @@ function XCCSummary({kpi,auto}){
 }
 function BarLine({label,value,total,color}){return <div className="proto-bar-row"><span className="proto-label">{label}</span><span className="proto-track"><span className="proto-fill" style={{width:clamp(total?100*value/total:0)+'%',background:color}}/></span><span className="dash-num">{n(value)}</span></div>}
 function Gauge({label,value,color}){const lit=Math.round(clamp(value)*28/100);return <div className="gauge-arc-wrap"><svg className="gauge-arc-svg" viewBox="0 0 100 59" role="img" aria-label={label+' '+pc(value)}>{Array.from({length:28},(_,i)=>{const a=180+(i+.5)*180/28,r=a*Math.PI/180;return <rect key={i} x={50+38*Math.cos(r)-1.6} y={45+38*Math.sin(r)-5} width="3.2" height="10" rx=".5" transform={'rotate('+(a+90)+' '+(50+38*Math.cos(r))+' '+(45+38*Math.sin(r))+')'} fill={i<lit?color:'var(--border)'} opacity={i<lit?1:.24}/>})}<text x="50" y="45" className="gauge-arc-pct">{pc(value)}</text><text x="50" y="54" className="gauge-arc-lbl">{label}</text></svg></div>}
-function CountryRows({state}){const groups=new Map();for(const r of state.data||[])groups.set(r.country,(groups.get(r.country)||0)+r.total_bytes);const rows=[...groups].sort((a,b)=>b[1]-a[1]);const max=rows[0]?.[1]||1;return <Feedback state={state}><div className="country-grid">{rows.slice(0,12).map(([country,total])=><div className="country-tile" key={country}><span>{country||'Unknown'}</span><strong>{b(total)}</strong><span className="proto-track"><span className="proto-fill" style={{width:100*total/max+'%',background:'var(--accent-rx)'}}/></span></div>)}</div><p className="dash-note">Aggregated by country. Unknown includes unavailable GeoIP.</p></Feedback>}
+function CountryRows({state}){const groups=new Map();for(const r of state.data||[])groups.set(r.country,(groups.get(r.country)||0)+r.total_bytes);const rows=[...groups].sort((a,b)=>b[1]-a[1]);const max=rows[0]?.[1]||1;return <Feedback state={state}><div className="country-grid">{rows.slice(0,12).map(([country,total])=><div className="country-tile" key={country}><span>{country||'Unknown'}</span><strong>{b(total)}</strong><span className="proto-track"><span className="proto-fill" style={{width:100*total/max+'%',background:'var(--accent-rx)'}}/></span></div>)}</div><p className="dash-note">Top 100 location/ASN groups, aggregated by country. Unknown includes unavailable GeoIP.</p></Feedback>}
+function AsnRows({state}){
+ const data=summarizeAsn(state.data);
+ return <Feedback state={state}>
+ {data.groupCount===0?<p className="dash-note" role="status">No traffic in the selected range.</p>:<>
+ <div className="asn-total"><strong>{n(data.knownCount)}</strong><span>Known ASN numbers</span></div>
+ {data.knownCount===0?<p className="dash-note" role="status">No known ASN in the selected range. GeoIP ASN data may be unavailable, or clients may have private or unmapped addresses.</p>:<div role="list" aria-label="Top AS numbers by delivered bytes">
+  {data.entries.slice(0,8).map(row=><div role="listitem" className="dash-list-row asn-row" key={row.asn}>
+   <bdi>AS{row.asn}</bdi><span title={row.isp}>{row.isp}</span><strong>{b(row.totalBytes)}</strong>
+  </div>)}</div>}
+ {data.unknownGroups>0&&<p className="dash-note">Unknown ASN: {b(data.unknownBytes)} across {n(data.unknownGroups)} listed groups.</p>}
+ <p className="dash-note">Aggregated from the top 100 geography/ASN groups by delivered bytes, not a complete routing or ASN inventory.</p>
+ </>}
+ </Feedback>
+}
 function AppSummary({state,total,onNavigate}){const rows=(state.data||[]).slice(0,6).map(r=>decorate(r,total));return <Feedback state={state}><div className="dash-apps"><Ring rows={rows} total={total} label="Total" orbit={false} onPick={()=>onNavigate('apps')}/><div className="dash-app-list">{rows.map(r=><button className="dash-app-row" key={r.service} onClick={()=>onNavigate('apps')}><AppBadge row={r}/><span>{r.service}<Share row={r}/></span><strong>{b(r.total_bytes)}</strong></button>)}</div></div></Feedback>}
 
 // Overview geography cards share the same selected-range data as Network Intelligence.
@@ -239,7 +254,9 @@ export function Dashboard({kpi,services,geo,users,params,live,auto,poll,refresh,
  <SystemResources key="resources"/>
  <DashCard key="countries" title="Network Intelligence" kind="dash-geo-card" extra={<button type="button" onClick={()=>onNavigate('geo')}>Open geography</button>}><GeoBreakdown state={geo} onNavigate={onNavigate}/></DashCard>
  <GeoMapCard key="geo-map" state={geo} onNavigate={onNavigate}/>
- <DashCard key="geo-asn" title="ASN traffic" kind="dash-geo-card" extra={<button type="button" onClick={()=>onNavigate('geo')}>Open ASN</button>}><GeoBreakdown state={geo} by="asn" onNavigate={onNavigate}/></DashCard>
+ <DashCard key="geo-asn" title="ASN traffic" kind="dash-geo-card" extra={<button type="button" onClick={()=>onNavigate('asn')}>Open ASN</button>}><GeoBreakdown state={geo} by="asn" onNavigate={onNavigate}/></DashCard>
+
+ <DashCard key="asn" title="ASN Number" kind="dash-asn" extra={<button onClick={()=>onNavigate('asn')}>ASN Usage</button>}><AsnRows state={geo}/></DashCard>
  <DashCard key="efficiency" title="Cache efficiency"><Feedback state={kpi}><div className="gauge-row"><Gauge label="BYTE HIT" value={k.byte_hit_ratio} color="var(--accent-tx)"/><Gauge label="REQUEST HIT" value={k.request_hit_ratio} color="var(--accent-rx)"/><Gauge label="OTHER BYTES" value={k.total_bytes?100*k.other_bytes/k.total_bytes:0} color="var(--accent-alt)"/></div><div className="dash-system-meta">Peak delivery {bps(k.peak_bps)} · {n(k.peak_bucket_seconds)}s buckets</div><div className="dash-status">● {n(k.requests)} recorded HTTP requests</div></Feedback></DashCard>
  <DashCard key="totals" title="Delivery totals"><Feedback state={kpi}><div className="dash-totals">{[['TOTAL',k.total_bytes],['HIT',k.hit_bytes],['MISS+',k.miss_bytes],['OTHER',k.other_bytes]].map(([label,v])=><div key={label}><small>{label}</small><strong>{b(v)}</strong></div>)}</div></Feedback></DashCard>
  <DashCard key="flow" title="Cache flow"><Feedback state={kpi}><div className="dash-flow"><div><small>Clients</small><strong>{n(k.unique_ips)}</strong></div><span aria-hidden="true">→</span><div className="flow-cache"><small>XCache</small><strong>{b(k.total_bytes)}</strong></div><span aria-hidden="true">→</span><div><small>HIT / MISS+</small><strong>{pc(k.byte_hit_ratio)}</strong></div></div><p className="dash-note">Logical HTTP flow; not a measured network topology.</p></Feedback></DashCard>

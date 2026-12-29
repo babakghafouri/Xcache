@@ -1,0 +1,33 @@
+#!/usr/bin/python3
+import json, os, pathlib, subprocess, sys
+def run(*a):return subprocess.check_output(a,text=True,stderr=subprocess.STDOUT).strip()
+base=pathlib.Path('/opt/lancache')
+conf=json.loads((base/'storage.json').read_text())
+mount=conf['mount']
+if run('findmnt','-n','-o','FSTYPE','--mountpoint',mount)!='xfs':raise SystemExit('Dedicated XFS mount missing; refusing to write cache to root')
+device=run('findmnt','-n','-o','SOURCE','--mountpoint',mount)
+if run('blkid','-s','UUID','-o','value',device)!=conf['uuid']:raise SystemExit('Cache UUID mismatch')
+# Only grow the already approved XFS volume, never format a newly detected disk.
+run('xfs_growfs',mount)
+s=os.statvfs(mount); GiB=1024**3; MiB=1024**2
+disk=s.f_blocks*s.f_frsize//GiB
+ram=int(next(l.split()[1] for l in open('/proc/meminfo') if l.startswith('MemTotal:')))*1024
+cpu=len(os.sched_getaffinity(0))
+if ram < 4*GiB:raise SystemExit('Insufficient memory for production cache')
+# Reserve at least 10% disk and budget at most 18% RAM for index.
+free=max(50,disk//10)
+index_budget=max(500,int(ram/MiB*0.18))
+max_disk_by_ram=index_budget*1000//250
+size=min(disk-free,max_disk_by_ram)
+if size<100:raise SystemExit('Insufficient cache capacity')
+index=max(500,(size*250+999)//1000)
+workers=cpu
+conn=min(32768,max(4096, int((ram/GiB)*512)//1024*1024))
+threads=min(16,max(4,int(ram/GiB)//2))
+values={'CACHE_ROOT':mount,'CACHE_DISK_SIZE':f'{size}g','CACHE_INDEX_SIZE':f'{index}m','MIN_FREE_DISK':f'{free}g','CACHE_MAX_AGE':'3560d','UPSTREAM_DNS':'127.0.0.11','NGINX_WORKER_PROCESSES':str(workers),'XCACHE_WORKER_CONNECTIONS':str(conn),'XCACHE_THREAD_COUNT':str(threads),'LOGFILE_RETENTION':'14','TZ':'Asia/Tehran'}
+for x in ('cache','logs'):
+ p=pathlib.Path(mount)/x
+ p.mkdir(exist_ok=True)
+ if p.is_symlink() or p.stat().st_dev!=pathlib.Path(mount).stat().st_dev:raise SystemExit('Cache directory not on approved filesystem')
+tmp=base/'.env.new';tmp.write_text(''.join(f'{k}={v}\\n' for k,v in values.items()).replace('\\n','\n'));tmp.chmod(0o640);tmp.replace(base/'.env')
+print(json.dumps({'cpu':cpu,'ram_gib':round(ram/GiB,2),'filesystem_gib':disk,'settings':values},indent=2))

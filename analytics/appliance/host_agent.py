@@ -1,0 +1,1105 @@
+#!/usr/bin/env python3
+"""Root-owned, local-only, fixed-operation XCache host agent."""
+import base64
+import hashlib
+import hmac
+import io
+import ipaddress
+import json
+import logging
+import os
+import re
+import secrets
+import selectors
+import signal
+import socket
+import socketserver
+import stat
+import struct
+import subprocess
+import threading
+import time
+import tempfile
+import zipfile
+from pathlib import Path
+
+LOG = logging.getLogger("xcache-ops")
+UID = 10001
+GID = 10001
+REQUEST_LIMIT = 8192
+BACKUP_LIMIT = 2 * 1024 * 1024
+HEX64 = re.compile(r"[a-f0-9]{64}\Z")
+UUID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z")
+STORAGE = "/opt/lancache/storage.json"
+COMPOSE = "/opt/lancache/compose.yaml"
+# Only the reviewed bridge template can be restored by the privileged
+# web agent, and only with the reviewed active guard dependency. Legacy
+# host-network archives remain inspectable but never executable.
+COMPOSE_SHA = "739992897975b23c61c981b70a193269c2b584e9df2f116f93d6375e0e96ce78"
+LEGACY_HOST_COMPOSE_SHA = "359f0463793d6e2c78007ffaed5458c0dc023d56629c3387c74e7d6401e8f857"
+GUARD_DROPIN = "/etc/systemd/system/xcache-lancache.service.d/90-xcache-sni-guard.conf"
+GUARD_DROPIN_SHA = "a40ff052494c6a7fd74a04d73cbdaf15af97ecf8c3c4aebfa4ef1bedb6737639"
+RESTORE_PATHS = (COMPOSE, STORAGE)
+PASSWORD_HELPER = "/usr/local/sbin/xcache-dashboard-password"
+ADMIN_HELPERS = {
+    "storage": ("/usr/local/sbin/xcache-storage", b"XCache storage JSON protocol: 1"),
+    "network": ("/usr/local/sbin/xcache-network", b"XCache managed network:"),
+}
+ADMIN_OUTPUT_LIMIT = 65536
+MAX_BYTES = (1 << 53) - 1
+GROW_CONFIRMATION = re.compile(r"GROW [a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z")
+PASSWORD_ROLLBACK = "/opt/xcache-analytics/analytics/.env.password-rollback"
+PASSWORD_FORMAT = re.compile(r"[A-Za-z0-9._~!@%+=,:/-]{16,72}\Z")
+TERMINAL = {"succeeded", "failed", "interrupted"}
+ACTOR = re.compile(r"[A-Za-z0-9_.-]{1,72}\Z")
+IDENT = re.compile(r"[a-f0-9]{32}\Z")
+UNITS = ("xcache-autotune.service", "xcache-lancache.service", "xcache-analytics.service")
+# Never construct commands from request data.
+RESTART = {
+    "lancache": ("/usr/bin/systemctl", "restart", "xcache-lancache.service", "xcache-analytics.service"),
+    "analytics": ("/usr/bin/systemctl", "restart", "xcache-analytics.service"),
+    "clickhouse": ("/usr/bin/docker", "restart", "--time", "20", "lancache-analytics-clickhouse-1"),
+    "collector": ("/usr/bin/docker", "restart", "--time", "20", "lancache-analytics-collector-1"),
+    "backend": ("/usr/bin/docker", "restart", "--time", "20", "lancache-analytics-backend-1"),
+    "frontend": ("/usr/bin/docker", "restart", "--time", "20", "lancache-analytics-frontend-1"),
+}
+CONTAINERS = ("lancache", "lancache-analytics-clickhouse-1", "lancache-analytics-collector-1", "lancache-analytics-backend-1", "lancache-analytics-frontend-1")
+BACKUP_PATHS = (
+    "/usr/local/sbin/xcache-autotune",
+    "/usr/local/sbin/xcache-cache-profile",
+    "/usr/local/sbin/xcache-analytics-profile",
+    "/opt/lancache/compose.yaml",
+    "/opt/lancache/hooks/90_xcache_tuning.sh",
+    "/opt/lancache/storage.json",
+    "/etc/systemd/system/xcache-autotune.service",
+    "/etc/systemd/system/xcache-lancache.service",
+    "/etc/systemd/system/xcache-analytics.service",
+    "/usr/local/lib/xcache-ops/host_agent.py",
+    "/etc/systemd/system/xcache-ops.service",
+    "/etc/systemd/system/xcache-analytics.service.d/80-ops-dependency.conf",
+    "/etc/systemd/system/xcache-analytics.service.d/81-ops-compose.conf",
+    "/opt/xcache-analytics/analytics/docker-compose.operations.yml",
+)
+
+# Branded logical layout; exact root paths are never supplied by an archive.
+ARCHIVE_NAMES = dict(zip(BACKUP_PATHS, (
+    "xcache/bin/autotune", "xcache/bin/cache-profile", "xcache/bin/analytics-profile",
+    "xcache/cache/compose.yaml", "xcache/cache/hooks/90_xcache_tuning.sh",
+    "xcache/cache/storage.json", "xcache/services/autotune.service",
+    "xcache/services/cache.service", "xcache/services/analytics.service",
+    "xcache/maintenance/host-agent.py", "xcache/services/maintenance.service",
+    "xcache/services/analytics.d/80-maintenance-dependency.conf",
+    "xcache/services/analytics.d/81-maintenance-compose.conf",
+    "xcache/analytics/docker-compose.operations.yml",
+)))
+
+
+class Rejected(Exception):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+
+
+def boot_id():
+    return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+
+
+def command(argv, timeout=90):
+    # No shell, no user-controlled environment, no streaming output.
+    return subprocess.run(argv, check=False, timeout=timeout, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, text=True, cwd="/",
+                          env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root",
+                               "LANG": "C", "DOCKER_HOST": "unix:///var/run/docker.sock"})
+
+
+def scope(action, target):
+    if action == "restart" and target in RESTART:
+        return
+    if (action, target) in (("backup", "configuration"), ("reboot", "host"), ("password", "dashboard")):
+        return
+    raise Rejected(400, "Operation or target not allowed")
+
+
+def safe_read(path):
+    # Require regular root-owned, non-writable-to-others source and all real
+    # parent directories. Never follow symlinks or archive a directory tree.
+    for parent in path.parents:
+        st = parent.lstat()
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != 0 or st.st_mode & 0o022:
+            raise OSError("Untrusted backup parent")
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != 0 or st.st_mode & 0o022 or st.st_size > BACKUP_LIMIT:
+            raise OSError("Untrusted backup file")
+        with os.fdopen(fd, "rb", closefd=False) as f:
+            data = f.read(BACKUP_LIMIT + 1)
+        if len(data) > BACKUP_LIMIT:
+            raise OSError("Backup entry too large")
+        return data
+    finally:
+        os.close(fd)
+
+
+def password_recovery_pending():
+    return os.path.lexists(PASSWORD_ROLLBACK)
+
+
+def password_helper_ready():
+    try:
+        path = Path(PASSWORD_HELPER)
+        content = safe_read(path)
+        st = path.lstat()
+        return (st.st_nlink == 1 and bool(st.st_mode & stat.S_IXUSR)
+                and b"XCache managed dashboard password:" in content)
+    except OSError:
+        return False
+
+
+def password_command(current, new):
+    # Fixed root-owned helper, only bounded stdin, never argv/env or logs.
+    # Descendant cleanup on timeout leaves the helper's durable recovery marker.
+    if not password_helper_ready() or password_recovery_pending():
+        raise RuntimeError("Password helper unavailable or recovery pending")
+    data = json.dumps({"current_password": current, "new_password": new},
+                      separators=(",", ":")).encode()
+    with subprocess.Popen((PASSWORD_HELPER, "--stdin"), stdin=subprocess.PIPE,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                          cwd="/", start_new_session=True,
+                          env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root",
+                               "LANG": "C", "DOCKER_HOST": "unix:///var/run/docker.sock"}) as proc:
+        try:
+            proc.communicate(input=data, timeout=300)
+        except subprocess.TimeoutExpired:
+            try: os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError: pass
+            try: proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                try: os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError: pass
+                proc.wait()
+            raise RuntimeError("Password helper timed out")
+        if proc.returncode:
+            raise RuntimeError("Password helper failed")
+
+
+def admin_helper_ready(kind):
+    if kind not in ADMIN_HELPERS:
+        return False
+    path, marker = ADMIN_HELPERS[kind]
+    try:
+        p = Path(path)
+        content = safe_read(p)
+        st = p.lstat()
+        return st.st_nlink == 1 and bool(st.st_mode & stat.S_IXUSR) and marker in content
+    except OSError:
+        return False
+
+
+def admin_helper(kind, payload, timeout=16):
+    # Fixed executable and argument, bounded stdin/stdout, no arbitrary paths
+    # or unfiltered diagnostics from a privileged subprocess.
+    if not admin_helper_ready(kind):
+        raise Rejected(409, "Reviewed administration helper unavailable")
+    raw = json.dumps(payload, separators=(",", ":")).encode()
+    if len(raw) > 2048:
+        raise Rejected(400, "Invalid administration request")
+    data = bytearray()
+    deadline = time.monotonic() + timeout
+    path = ADMIN_HELPERS[kind][0]
+    with subprocess.Popen((path, "--stdin"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, cwd="/", start_new_session=True,
+                          env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root",
+                               "LANG": "C", "DOCKER_HOST": "unix:///var/run/docker.sock"}) as proc:
+        try:
+            proc.stdin.write(raw)
+            proc.stdin.close()
+            with selectors.DefaultSelector() as selector:
+                selector.register(proc.stdout, selectors.EVENT_READ)
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not selector.select(remaining):
+                        raise TimeoutError()
+                    chunk = os.read(proc.stdout.fileno(), min(4096, ADMIN_OUTPUT_LIMIT+1-len(data)))
+                    if not chunk:
+                        break
+                    data.extend(chunk)
+                    if len(data) > ADMIN_OUTPUT_LIMIT:
+                        raise ValueError()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or proc.wait(timeout=remaining):
+                raise ValueError()
+            result = json.loads(data)
+            if not isinstance(result, dict) or result.get("ok") is not True:
+                raise ValueError()
+            return result
+        except (ValueError, OSError, UnicodeError, TimeoutError, subprocess.TimeoutExpired):
+            if proc.poll() is None:
+                try: os.killpg(proc.pid, signal.SIGTERM)
+                except ProcessLookupError: pass
+                try: proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    try: os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError: pass
+                    proc.wait()
+            raise Rejected(409, "Administration helper did not verify the operation") from None
+
+
+def admin_text(value, limit=240, nullable=False):
+    if value is None and nullable:
+        return None
+    if not isinstance(value, str) or not 1 <= len(value) <= limit or not value.isprintable():
+        raise ValueError("Invalid helper text")
+    return value
+
+
+def admin_bytes(value, nullable=False):
+    if value is None and nullable:
+        return None
+    if type(value) is not int or not 0 <= value <= MAX_BYTES:
+        raise ValueError("Invalid helper metric")
+    return value
+
+
+def admin_bool(value):
+    if type(value) is not bool:
+        raise ValueError("Invalid helper flag")
+    return value
+
+
+def admin_rows(value, limit=128):
+    if not isinstance(value, list) or len(value) > limit or any(not isinstance(row, dict) for row in value):
+        raise ValueError("Invalid helper inventory")
+    return value
+
+
+def storage_status_data(reply):
+    if reply.get("schema") != 1 or reply.get("ok") is not True:
+        raise ValueError("Unsupported storage contract")
+    s = reply["status"]
+    if not isinstance(s, dict):
+        raise ValueError("Invalid storage status")
+    v = s.get("volume")
+    volume = None
+    if v is not None:
+        volume = {"device":admin_text(v.get("device"),128,True),
+                  **{k:admin_bytes(v.get(k), True) for k in ("filesystem_bytes","device_bytes","used_bytes","available_bytes")},
+                  "can_grow":admin_bool(v["can_grow"]),"error":admin_text(v.get("error"),240,True)}
+    disks = [{"device":admin_text(row["device"],128),"size_bytes":admin_bytes(row["size_bytes"],True),
+              "role":row["role"] if row["role"] in ("system","cache","additional") else "unknown",
+              "label":admin_text(row.get("label") or "Unknown",240)}
+             for row in admin_rows(s["disks"])]
+    # Stable device identifiers stay inside the root helper; the browser never
+    # supplies a device path, identifier, or arbitrary executor operation.
+    candidates = [{"device":admin_text(row["device"],128),
+                   **{k:admin_bytes(row.get(k),True) for k in ("size_bytes","used_bytes","reserve_bytes")}}
+                  for row in admin_rows(s["candidates"])]
+    operations={}
+    for key in ("grow","add","remove","shrink"):
+        item=s["operations"][key]
+        operations[key]={"supported":admin_bool(item["supported"]) if key=="grow" else False,
+                         "available":admin_bool(item["available"]) if key=="grow" and item["supported"] is True else False,
+                         "reason":admin_text(item["reason"])}
+    if not volume or not volume["can_grow"]:
+        operations["grow"]["available"]=False
+    return {"volume":volume,"disks":disks,"candidates":candidates,"candidate_error":admin_text(s.get("candidate_error"),240,True),"operations":operations}
+
+
+def storage_preview_data(reply):
+    if reply.get("schema") != 1 or reply.get("ok") is not True:
+        raise ValueError("Unsupported storage contract")
+    p=reply["preview"]
+    if p["action"]!="grow" or not isinstance(p["token"],str) or not HEX64.fullmatch(p["token"]):
+        raise ValueError("Invalid growth preview")
+    if not isinstance(p["confirmation"],str) or not GROW_CONFIRMATION.fullmatch(p["confirmation"]):
+        raise ValueError("Invalid growth confirmation")
+    result={"action":"grow","token":p["token"],"confirmation":p["confirmation"],
+            "device":admin_text(p["device"],128),"filesystem_bytes":admin_bytes(p["filesystem_bytes"]),
+            "device_bytes":admin_bytes(p["device_bytes"]),"added_bytes":admin_bytes(p["added_bytes"]),
+            "warning":admin_text(p["warning"],600)}
+    expires=p["expires_in"]
+    if type(expires) is not int or not 1<=expires<=300:
+        raise ValueError("Invalid preview expiry")
+    if result["added_bytes"]<=0 or result["device_bytes"]<=result["filesystem_bytes"]:
+        raise ValueError("Growth not available")
+    result["expires_in"]=min(120,expires)
+    return result
+
+
+def storage_result_data(reply, plan):
+    if reply.get("schema") != 1 or reply.get("ok") is not True:
+        raise ValueError("Unsupported storage contract")
+    r=reply["result"]
+    result={"action":"grow","filesystem_bytes":admin_bytes(r["filesystem_bytes"]),
+            "device_bytes":admin_bytes(r["device_bytes"]),"verified":admin_bool(r["verified"])}
+    if (r["action"]!="grow" or not result["verified"] or
+            not plan["filesystem_bytes"]<result["filesystem_bytes"]<=result["device_bytes"] or
+            result["device_bytes"]!=plan["device_bytes"]):
+        raise ValueError("Growth result not verified")
+    return result
+
+
+def network_details(row):
+    if not isinstance(row,dict):
+        raise ValueError("Invalid network status")
+    dns=row.get("dns") or []
+    if not isinstance(dns,list) or len(dns)>8:
+        raise ValueError("Invalid DNS status")
+    return {"mode":row["mode"] if row.get("mode") in ("dhcp","static","unknown") else "unknown",
+            "address":admin_text(row.get("address") or None,100,True),
+            "gateway":admin_text(row.get("gateway") or None,100,True),
+            "dns":[admin_text(value,100) for value in dns]}
+
+
+def network_status_data(reply):
+    if reply.get("ok") is not True:
+        raise ValueError("Unsupported network contract")
+    d=reply["data"]
+    if not isinstance(d,dict):
+        raise ValueError("Invalid network status")
+    return {"interface":admin_text(d.get("interface") or None,128,True),
+            "current":network_details(d["current"]),"configured":network_details(d["configured"]),
+            "desired":network_details(d["desired"]) if d.get("desired") is not None else None,
+            "supported_apply":admin_bool(d["supported_apply"]),
+            "apply_reason":admin_text(d["apply_reason"],600),
+            "ipv6_preserved":admin_bool(d["ipv6_preserved"]),"web_apply":False}
+
+
+def network_preview_request(fields):
+    mode=fields.get("mode")
+    if mode=="dhcp" and set(fields)=={"mode"}:
+        return {"op":"preview","mode":"dhcp"}
+    if mode!="static" or set(fields)!={"mode","address","gateway","dns"}:
+        raise Rejected(400,"Invalid network preview")
+    if not isinstance(fields["address"],str) or not isinstance(fields["gateway"],str):
+        raise Rejected(400,"Invalid network preview")
+    dns=fields["dns"]
+    if not isinstance(dns,list) or not 1<=len(dns)<=4 or any(not isinstance(v,str) or len(v)>64 for v in dns):
+        raise Rejected(400,"Invalid DNS addresses")
+    try:
+        if len(fields["address"])>64 or "/" not in fields["address"] or len(fields["gateway"])>64:
+            raise ValueError()
+        address=ipaddress.IPv4Interface(fields["address"])
+        gateway=ipaddress.IPv4Address(fields["gateway"])
+        if gateway not in address.network or gateway==address.ip:
+            raise ValueError()
+        servers=[str(ipaddress.ip_address(v)) for v in dns]
+    except ValueError:
+        raise Rejected(400,"Invalid network preview") from None
+    return {"op":"preview","mode":"static","address":str(address),"gateway":str(gateway),"dns":servers}
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def manifest_signature(manifest, key):
+    fields = {k: v for k, v in manifest.items() if k != "signature"}
+    return hmac.new(key, json.dumps(fields, sort_keys=True, separators=(",", ":")).encode(),
+                    hashlib.sha256).hexdigest()
+
+
+def local_private_read(path, limit=BACKUP_LIMIT):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        st = os.fstat(fd)
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid()
+                or st.st_mode & 0o077 or st.st_size > limit):
+            raise OSError("Untrusted private archive")
+        with os.fdopen(fd, "rb", closefd=False) as f:
+            data = f.read(limit + 1)
+        if len(data) > limit:
+            raise OSError("Private archive too large")
+        return data
+    finally:
+        os.close(fd)
+
+
+def atomic_file(path, data, mode=0o600):
+    """Atomic replacement within an already trusted parent directory."""
+    path = Path(path)
+    fd, temp = tempfile.mkstemp(prefix=".xcache-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            if os.geteuid() == 0:
+                os.fchown(f.fileno(), 0, 0)
+            os.fchmod(f.fileno(), mode)
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temp, path)
+        fd = os.open(path.parent, os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
+
+def trusted_restore_write(path, data):
+    path = Path(path)
+    if str(path) not in RESTORE_PATHS:
+        raise OSError("Restore target not allowed")
+    for parent in path.parents:
+        st = parent.lstat()
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != 0 or st.st_mode & 0o022:
+            raise OSError("Untrusted restore parent")
+    try:
+        safe_read(path)
+    except FileNotFoundError:
+        pass
+    if data is None:
+        path.unlink(missing_ok=True)
+        fd = os.open(path.parent, os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    else:
+        atomic_file(path, data, 0o600)
+
+
+def validate_archive(raw, job_id, key, paths=BACKUP_PATHS):
+    """No extraction. Only exact names and bounded regular entries."""
+    legacy_names = {p.lstrip("/"): p for p in paths}
+    branded_names = {ARCHIVE_NAMES[p]: p for p in paths}
+    allowed = set(legacy_names) | set(branded_names)
+    if not 4 <= len(raw) <= BACKUP_LIMIT:
+        raise ValueError("Invalid archive size")
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        infos = z.infolist()
+        names = {i.filename for i in infos}
+        if (len(infos) != len(names) or len(infos) > len(paths)+1
+                or "manifest.json" not in names or not names <= allowed | {"manifest.json"}):
+            raise ValueError("Invalid archive entries")
+        if sum(i.file_size for i in infos) > BACKUP_LIMIT:
+            raise ValueError("Expanded archive too large")
+        entries = {}
+        for i in infos:
+            if (i.is_dir() or stat.S_IFMT(i.external_attr >> 16) not in (0, stat.S_IFREG)
+                    or i.flag_bits & 1 or i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)):
+                raise ValueError("Invalid archive member")
+            with z.open(i) as f:
+                data = f.read(i.file_size+1)
+            if len(data) != i.file_size:
+                raise ValueError("Invalid archive member size")
+            entries[i.filename] = data
+    manifest = json.loads(entries.pop("manifest.json"))
+    fields = {"schema", "id", "created_at", "files", "missing", "scope"}
+    if not isinstance(manifest, dict) or type(manifest.get("schema")) is not int or manifest["schema"] not in (1, 2):
+        raise ValueError("Invalid manifest")
+    signed = manifest["schema"] == 2
+    known = branded_names if signed else legacy_names
+    allowed = set(known)
+    if set(manifest) != fields | ({"signature"} if signed else set()) or manifest["id"] != job_id:
+        raise ValueError("Invalid manifest ID or fields")
+    if manifest["scope"] != "configuration only; not a data or secrets backup":
+        raise ValueError("Invalid manifest scope")
+    if (not isinstance(manifest["missing"], list)
+            or any(not isinstance(p, str) or (p if signed else p.lstrip("/")) not in allowed
+                   or (not signed and p != "/"+p.lstrip("/")) for p in manifest["missing"])
+            or len(set(manifest["missing"])) != len(manifest["missing"])
+            or set(entries) & {p if signed else p.lstrip("/") for p in manifest["missing"]}
+            or set(entries) | {p if signed else p.lstrip("/") for p in manifest["missing"]} != allowed
+            or manifest["files"] != {p: digest(data) for p, data in entries.items()}):
+        raise ValueError("Invalid manifest entries or checksums")
+    if signed and (not isinstance(manifest["signature"], str)
+                   or not hmac.compare_digest(manifest["signature"], manifest_signature(manifest, key))):
+        raise ValueError("Invalid backup signature")
+    return {known[name]: data for name, data in entries.items()}, signed
+
+
+class Agent:
+    def __init__(self, state_dir, runner=command, boot=boot_id, now=time.time,
+                 delay=time.sleep, backup_paths=BACKUP_PATHS, reader=safe_read, writer=trusted_restore_write,
+                 password_runner=password_command, password_ready=password_helper_ready,
+                 password_recovery=password_recovery_pending, admin_runner=admin_helper, admin_ready=admin_helper_ready):
+        self.state = Path(state_dir)
+        self.state.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.backups = self.state / "backups"
+        self.backups.mkdir(mode=0o700, exist_ok=True)
+        self.runner, self.boot, self.now, self.delay = runner, boot, now, delay
+        self.backup_paths, self.reader, self.writer = backup_paths, reader, writer
+        self.password_runner, self.password_ready, self.password_recovery = password_runner, password_ready, password_recovery
+        self.restore_plans = {}
+        self.grow_plans = {}
+        self.admin_runner,self.admin_ready=admin_runner,admin_ready
+        self.rollbacks = self.state / "restore-rollbacks"
+        self.rollbacks.mkdir(mode=0o700, exist_ok=True)
+        for directory in (self.state, self.backups, self.rollbacks):
+            st = directory.lstat()
+            if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid() or st.st_mode & 0o077:
+                raise OSError("Untrusted maintenance state directory")
+        self.lock = threading.RLock()
+        self.pending = {}
+        self.jobs = []
+        p = self.state / "jobs.json"
+        if p.exists():
+            self.jobs = json.loads(p.read_text())
+            for job in self.jobs:
+                if job["state"] not in TERMINAL:
+                    job["state"] = ("succeeded" if job["action"] == "reboot" and
+                                    job["state"] == "reboot_requested" and
+                                    job["boot_id"] != self.boot() else "interrupted")
+                    job["finished_at"] = self.now()
+                    if job["action"] == "restore" and job.get("rollback_id"):
+                        job["rollback_state"] = "manual_recovery_required"
+            self.persist()
+
+    def persist(self):
+        p = self.state / "jobs.tmp"
+        # State directory is root-only; replace atomically and sync before a reboot.
+        with p.open("w") as f:
+            json.dump(self.jobs[-30:], f, separators=(",", ":"))
+            f.flush()
+            os.fsync(f.fileno())
+        p.chmod(0o600)
+        p.replace(self.state / "jobs.json")
+        fd = os.open(self.state, os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def expire(self):
+        now = self.now()
+        self.pending = {k: v for k, v in self.pending.items() if v[0] > now}
+        self.restore_plans = {k: v for k, v in self.restore_plans.items() if v["expires"] > now}
+        self.grow_plans = {k: v for k, v in self.grow_plans.items() if v["expires"] > now}
+        for job in self.jobs:
+            if job["state"] == "reboot_requested" and now - job["created_at"] > 180:
+                job.update(state="failed", finished_at=now)
+                self.persist()
+
+    def challenge(self, actor, action, target):
+        scope(action, target)
+        if action == "password" and (not self.password_ready() or self.password_recovery()):
+            raise Rejected(409, "Password helper unavailable or recovery pending")
+        with self.lock:
+            self.expire()
+            if len(self.pending) >= 128:
+                raise Rejected(429, "Too many pending confirmations")
+            nonce = secrets.token_hex(32)
+            self.pending[hashlib.sha256(nonce.encode()).hexdigest()] = (self.now() + 60, actor, action, target)
+            return {"nonce": nonce, "expires_in": 60}
+
+    def submit(self, actor, action, target, nonce, confirmation):
+        scope(action, target)
+        if action == "password":
+            raise Rejected(400, "Use the dedicated password operation")
+        if not isinstance(nonce, str) or not re.fullmatch(r"[a-f0-9]{64}", nonce):
+            raise Rejected(400, "Invalid confirmation")
+        if action == "reboot" and confirmation != "REBOOT":
+            raise Rejected(400, "Type REBOOT to confirm reboot")
+        with self.lock:
+            self.expire()
+            key = hashlib.sha256(nonce.encode()).hexdigest()
+            item = self.pending.get(key)
+            if item is None or item[1:] != (actor, action, target):
+                raise Rejected(409, "Expired, used or mismatched confirmation")
+            if any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409, "Another host operation is active")
+            del self.pending[key]
+            job = {"id": secrets.token_hex(16), "actor": actor, "action": action,
+                   "target": target, "state": "queued", "created_at": self.now(),
+                   "boot_id": self.boot()}
+            self.jobs.append(job)
+            self.jobs = self.jobs[-30:]
+            self.persist()
+            LOG.info("accepted operation id=%s actor=%s action=%s target=%s",
+                     job["id"], actor, action, target)
+            threading.Thread(target=self.worker, args=(job,), daemon=True).start()
+            return dict(job)
+
+    def password_submit(self, actor, nonce, confirmation, current, new):
+        # The same bounded ASCII contract as the console helper; only in
+        # ephemeral request/worker memory, never pending tokens or job state.
+        if (confirmation != "CHANGE" or not isinstance(nonce, str) or not HEX64.fullmatch(nonce)
+                or not isinstance(current, str) or not isinstance(new, str)
+                or not PASSWORD_FORMAT.fullmatch(current) or not PASSWORD_FORMAT.fullmatch(new)
+                or hmac.compare_digest(current, new)):
+            raise Rejected(400, "Invalid password request")
+        with self.lock:
+            self.expire()
+            key = digest(nonce.encode())
+            item = self.pending.get(key)
+            if item is None or item[1:] != (actor, "password", "dashboard"):
+                raise Rejected(409, "Expired, used or mismatched confirmation")
+            if not self.password_ready() or self.password_recovery():
+                raise Rejected(409, "Password helper unavailable or recovery pending")
+            if any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409, "Another host operation is active")
+            # Limit authenticated current-password guessing even if a session is stolen.
+            if sum(j["actor"] == actor and j["action"] == "password" and self.now()-j["created_at"] < 300
+                   for j in self.jobs) >= 3:
+                raise Rejected(429, "Password change attempt limit reached")
+            del self.pending[key]
+            job = {"id": secrets.token_hex(16), "actor": actor, "action": "password",
+                   "target": "dashboard", "state": "queued", "created_at": self.now(),
+                   "boot_id": self.boot()}
+            self.jobs.append(job)
+            self.jobs = self.jobs[-30:]
+            self.persist()
+            LOG.info("accepted password operation id=%s actor=%s", job["id"], actor)
+            threading.Thread(target=self.worker, args=(job, None, (current, new)), daemon=True).start()
+            return dict(job)
+
+    def read_admin(self,kind,payload,decoder,timeout=16):
+        if not self.admin_ready(kind):
+            raise Rejected(409,"Reviewed administration helper unavailable")
+        try:
+            return decoder(self.admin_runner(kind,payload,timeout=timeout))
+        except Rejected:
+            raise
+        except (ValueError,TypeError,KeyError,AttributeError,OSError):
+            raise Rejected(409,"Administration helper response unavailable") from None
+
+    def storage_status(self):
+        return self.read_admin("storage",{"op":"status"},storage_status_data)
+
+    def network_status(self):
+        return self.read_admin("network",{"op":"status"},network_status_data)
+
+    def network_preview(self,fields):
+        # Deliberately no remote network apply operation at all.
+        return self.read_admin("network",network_preview_request(fields),network_status_data)
+
+    def storage_preview(self,actor):
+        with self.lock:
+            self.expire()
+            if any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409,"Another host operation is active")
+            self.grow_plans={k:v for k,v in self.grow_plans.items() if v["actor"]!=actor}
+            if len(self.grow_plans)>=16:
+                raise Rejected(429,"Too many pending confirmations")
+            plan=self.read_admin("storage",{"op":"preview","action":"grow"},storage_preview_data)
+            nonce=secrets.token_hex(32)
+            self.grow_plans[digest(nonce.encode())]={"actor":actor,"expires":self.now()+plan["expires_in"],"plan":plan}
+            # Never expose the helper's one-use token. The web nonce is actor-bound.
+            return {k:v for k,v in plan.items() if k!="token"}|{"nonce":nonce}
+
+    def storage_submit(self,actor,nonce,confirmation):
+        if not isinstance(nonce,str) or not HEX64.fullmatch(nonce) or not isinstance(confirmation,str) or not GROW_CONFIRMATION.fullmatch(confirmation):
+            raise Rejected(400,"Invalid storage confirmation")
+        with self.lock:
+            self.expire()
+            key=digest(nonce.encode())
+            item=self.grow_plans.get(key)
+            if not item or item["actor"]!=actor or not hmac.compare_digest(item["plan"]["confirmation"],confirmation):
+                raise Rejected(409,"Expired, used or mismatched storage confirmation")
+            if not self.admin_ready("storage") or any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409,"Storage helper unavailable or another operation active")
+            del self.grow_plans[key]
+            job={"id":secrets.token_hex(16),"actor":actor,"action":"grow","target":"storage",
+                 "state":"queued","created_at":self.now(),"boot_id":self.boot()}
+            self.jobs.append(job)
+            self.jobs=self.jobs[-30:]
+            self.persist()
+            LOG.info("accepted storage growth id=%s actor=%s",job["id"],actor)
+            threading.Thread(target=self.worker,args=(job,item["plan"]),daemon=True).start()
+            return dict(job)
+
+    def storage_apply(self,plan):
+        # The shared helper independently consumes its one-use token and
+        # revalidates mount identity and geometry while holding the TUI lock.
+        reply=self.admin_runner("storage",{"op":"apply","action":"grow","token":plan["token"],
+                                          "confirmation":plan["confirmation"]},timeout=520)
+        return storage_result_data(reply,plan)
+
+    def worker(self, job, plan=None, password=None):
+        self.delay(2)  # Return to the browser before potentially restarting it.
+        with self.lock:
+            job["state"] = "reboot_requested" if job["action"] == "reboot" else "running"
+            self.persist()
+        try:
+            if job["action"] == "backup":
+                self.backup(job["id"])
+            elif job["action"] == "restore":
+                self.restore_apply(job, plan)
+            elif job["action"] == "password":
+                self.password_runner(*password)
+            elif job["action"] == "grow":
+                job["result"]=self.storage_apply(plan)
+            elif job["action"] == "reboot":
+                result = self.runner(("/usr/bin/systemctl", "--no-block", "reboot"), timeout=15)
+                if result.returncode:
+                    raise RuntimeError("Reboot request failed")
+                # The next boot reconciles this state using the boot ID.
+                return
+            else:
+                result = self.runner(RESTART[job["target"]], timeout=420)
+                if result.returncode:
+                    raise RuntimeError("Restart failed")
+            result_state = "succeeded"
+        except Exception as exc:
+            LOG.warning("operation failed id=%s error=%s", job["id"], type(exc).__name__)
+            result_state = "failed"
+        with self.lock:
+            job.update(state=result_state, finished_at=self.now())
+            self.persist()
+            LOG.info("operation id=%s state=%s", job["id"], result_state)
+
+    def signing_key(self):
+        path = self.state / "backup.key"
+        try:
+            key = local_private_read(path, 32)
+        except FileNotFoundError:
+            key = secrets.token_bytes(32)
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "wb") as f:
+                f.write(key)
+                f.flush()
+                os.fsync(f.fileno())
+        if len(key) != 32:
+            raise OSError("Invalid local signing key")
+        return key
+
+    def current_file(self, path):
+        try:
+            return self.reader(Path(path))
+        except FileNotFoundError:
+            return None
+
+    def mounted_uuid(self):
+        result = self.runner(("/usr/bin/findmnt", "-rn", "-o", "FSTYPE,UUID",
+                              "--mountpoint", "/mnt/lancache"), timeout=3)
+        parts = result.stdout.split()
+        if result.returncode or len(parts) != 2 or parts[0] != "xfs" or not UUID.fullmatch(parts[1]):
+            raise Rejected(409, "Approved XFS mount unavailable")
+        return parts[1]
+
+    def retained_archive(self, actor, sha, size):
+        if not isinstance(sha, str) or not HEX64.fullmatch(sha) or type(size) is not int or not 4 <= size <= BACKUP_LIMIT:
+            raise Rejected(400, "Invalid backup digest or size")
+        for job in reversed(self.jobs[-30:]):
+            if not IDENT.fullmatch(job["id"]) or job["actor"] != actor or job["action"] != "backup" or job["state"] != "succeeded":
+                continue
+            try:
+                raw = local_private_read(self.backups / (job["id"] + ".zip"))
+            except OSError:
+                continue
+            if len(raw) == size and hmac.compare_digest(digest(raw), sha):
+                try:
+                    entries, signed = validate_archive(raw, job["id"], self.signing_key(), self.backup_paths)
+                except (ValueError, KeyError, TypeError, OSError, zipfile.BadZipFile):
+                    raise Rejected(400, "Retained archive failed validation") from None
+                return job["id"], entries, signed
+        raise Rejected(404, "File does not match a retained local backup")
+
+    def bridge_guard_ready(self):
+        try:
+            dropin = self.current_file(GUARD_DROPIN)
+            if dropin is None or digest(dropin) != GUARD_DROPIN_SHA:
+                return False
+            result = self.runner(("/usr/bin/systemctl", "is-active", "xcache-sni-guard.service"), timeout=3)
+            return result.returncode == 0 and result.stdout.strip() == "active"
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return False
+
+    def build_plan(self, actor, sha, size):
+        backup_id, entries, signed = self.retained_archive(actor, sha, size)
+        data = entries
+        uuid = self.mounted_uuid()
+        if STORAGE not in data:
+            raise Rejected(409, "Storage manifest missing; restore needs manual recovery")
+        try:
+            storage = json.loads(data[STORAGE])
+        except (ValueError, UnicodeError):
+            raise Rejected(400, "Invalid storage manifest") from None
+        if storage != {"mount": "/mnt/lancache", "uuid": uuid}:
+            raise Rejected(409, "Backup does not match the currently mounted XFS volume")
+        template = digest(data[COMPOSE]) if COMPOSE in data else None
+        if template not in (COMPOSE_SHA, LEGACY_HOST_COMPOSE_SHA):
+            raise Rejected(409, "Backup contains an unreviewed Compose template")
+        blocked = ("Legacy host-network backup is preview-only; restoring it would bypass the bridge guard."
+                   if template == LEGACY_HOST_COMPOSE_SHA else
+                   "" if self.bridge_guard_ready() else
+                   "Reviewed active bridge protection is required before configuration restore.")
+        baseline = {p: self.current_file(p) for p in RESTORE_PATHS}
+        # Preview exact file replacement; the backup Compose bytes must be known and reviewed.
+        files = [{"path": ARCHIVE_NAMES[p], "change": "unchanged" if baseline[p] == data[p] else
+                  "missing" if baseline[p] is None else "replace",
+                  "current_sha256": digest(baseline[p]) if baseline[p] is not None else None,
+                  "backup_sha256": digest(data[p])} for p in RESTORE_PATHS]
+        return {"actor": actor, "sha": sha, "size": size, "backup_id": backup_id, "signed": signed,
+                "uuid": uuid, "baseline": baseline, "data": {p: data[p] for p in RESTORE_PATHS},
+                "files": files, "blocked_reason": blocked,
+                "skipped": sorted(ARCHIVE_NAMES[p] for p in set(data)-set(RESTORE_PATHS))}
+
+    def restore_preview(self, actor, sha, size):
+        with self.lock:
+            self.expire()
+            if any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409, "Another host operation is active")
+            if len(self.restore_plans) >= 16:
+                raise Rejected(429, "Too many restore previews")
+            plan = self.build_plan(actor, sha, size)
+            changes = any(f["change"] != "unchanged" for f in plan["files"])
+            nonce = secrets.token_hex(32) if changes and not plan["blocked_reason"] else None
+            if nonce:
+                plan["expires"] = self.now()+120
+                self.restore_plans[digest(nonce.encode())] = plan
+            return {k: plan[k] for k in ("backup_id", "signed", "files", "skipped", "blocked_reason")} | {
+                "nonce": nonce, "expires_in": 120, "mount_compatible": True, "has_changes": changes}
+
+    def restore_submit(self, actor, nonce, confirmation):
+        if confirmation != "RESTORE" or not isinstance(nonce, str) or not HEX64.fullmatch(nonce):
+            raise Rejected(400, "Type RESTORE to confirm")
+        with self.lock:
+            self.expire()
+            key = digest(nonce.encode())
+            plan = self.restore_plans.get(key)
+            if not plan or plan["actor"] != actor:
+                raise Rejected(409, "Expired, used or mismatched restore")
+            if any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409, "Another host operation is active")
+            del self.restore_plans[key]
+            fresh = self.build_plan(actor, plan["sha"], plan["size"])
+            if fresh["blocked_reason"] or plan["blocked_reason"]:
+                raise Rejected(409, "Restore is no longer allowed")
+            if fresh["baseline"] != plan["baseline"] or fresh["data"] != plan["data"] or fresh["uuid"] != plan["uuid"]:
+                raise Rejected(409, "Configuration changed since preview")
+            job = {"id": secrets.token_hex(16), "actor": actor, "action": "restore",
+                   "target": "configuration", "state": "queued", "created_at": self.now(),
+                   "boot_id": self.boot(), "backup_id": plan["backup_id"]}
+            self.jobs.append(job)
+            self.jobs = self.jobs[-30:]
+            self.persist()
+            LOG.info("accepted restore id=%s actor=%s backup=%s", job["id"], actor, plan["backup_id"])
+            threading.Thread(target=self.worker, args=(job, plan), daemon=True).start()
+            return dict(job)
+
+    def restore_apply(self, job, plan):
+        fresh = self.build_plan(job["actor"], plan["sha"], plan["size"])
+        if fresh["blocked_reason"] or plan["blocked_reason"]:
+            raise RuntimeError("Restore is no longer allowed")
+        if fresh["baseline"] != plan["baseline"] or fresh["data"] != plan["data"] or fresh["uuid"] != plan["uuid"]:
+            raise RuntimeError("Configuration changed since preview")
+        changed = [p for p in RESTORE_PATHS if plan["baseline"][p] != plan["data"][p]]
+        # Persist an independent root-only rollback record before the first write.
+        rollback = {p: None if plan["baseline"][p] is None else
+                    base64.b64encode(plan["baseline"][p]).decode("ascii") for p in changed}
+        record = {"schema": 1, "id": job["id"], "files": rollback}
+        # Only prune verified successful or reverted records; unknown records
+        # may be required for manual recovery and must never be discarded.
+        safe_to_prune = {j.get("rollback_id") for j in self.jobs if
+                         j["state"] == "succeeded" or j.get("rollback_state") == "restored"}
+        existing = sorted(self.rollbacks.glob("*.json"), key=lambda f: f.stat().st_mtime)
+        while len(existing) >= 5:
+            expendable = next((p for p in existing if p.stem in safe_to_prune), None)
+            if expendable is None:
+                raise RuntimeError("Rollback retention full; manual recovery required")
+            expendable.unlink()
+            existing.remove(expendable)
+        record["signature"] = manifest_signature(record, self.signing_key())
+        atomic_file(self.rollbacks / (job["id"]+".json"), json.dumps(record).encode())
+        with self.lock:
+            job["rollback_id"] = job["id"]
+            self.persist()
+        attempted = []
+        try:
+            for path in changed:
+                attempted.append(path)
+                self.writer(path, plan["data"][path])
+            if self.mounted_uuid() != plan["uuid"] or any(self.current_file(p) != plan["data"][p] for p in RESTORE_PATHS):
+                raise RuntimeError("Restore verification failed")
+            check = self.runner(("/usr/bin/docker", "compose", "--project-directory", "/opt/lancache",
+                                 "-f", COMPOSE, "config", "--quiet"), timeout=30)
+            if check.returncode:
+                raise RuntimeError("Restored configuration invalid")
+        except Exception:
+            failed = False
+            for path in reversed(attempted):
+                try:
+                    self.writer(path, plan["baseline"][path])
+                    if self.current_file(path) != plan["baseline"][path]:
+                        failed = True
+                except Exception:
+                    failed = True
+            with self.lock:
+                job["rollback_state"] = "manual_recovery_required" if failed else "restored"
+                self.persist()
+            raise
+
+    def backup(self, job_id):
+        files, missing, total = {}, [], 0
+        for path in self.backup_paths:
+            try:
+                content = self.reader(Path(path))
+            except FileNotFoundError:
+                missing.append(ARCHIVE_NAMES[path])
+                continue
+            total += len(content)
+            if total > BACKUP_LIMIT:
+                raise OSError("Backup is too large")
+            files[ARCHIVE_NAMES[path]] = content
+        if not files:
+            raise OSError("No approved configuration files found")
+        manifest = {"schema": 2, "id": job_id, "created_at": self.now(),
+                    "files": {p: hashlib.sha256(v).hexdigest() for p, v in files.items()},
+                    "missing": missing, "scope": "configuration only; not a data or secrets backup"}
+        manifest["signature"] = manifest_signature(manifest, self.signing_key())
+        manifest_data = json.dumps(manifest, indent=2)
+        if total + len(manifest_data.encode()) > BACKUP_LIMIT:
+            raise OSError("Backup expanded entries too large")
+        p = self.backups / (job_id + ".tmp")
+        with zipfile.ZipFile(p, "w", compression=zipfile.ZIP_DEFLATED) as z:
+            for name, data in files.items():
+                z.writestr(name, data)
+            z.writestr("manifest.json", manifest_data)
+        p.chmod(0o600)
+        if p.stat().st_size > BACKUP_LIMIT:
+            p.unlink()
+            raise OSError("Backup archive too large")
+        p.replace(self.backups / (job_id + ".zip"))
+        for old in sorted(self.backups.glob("*.zip"), key=lambda f: f.stat().st_mtime, reverse=True)[10:]:
+            old.unlink()
+
+    def download(self, actor, job_id):
+        if not isinstance(job_id, str) or not IDENT.fullmatch(job_id):
+            raise Rejected(400, "Invalid backup ID")
+        with self.lock:
+            if not any(j["id"] == job_id and j["actor"] == actor and j["action"] == "backup" and
+                       j["state"] == "succeeded" for j in self.jobs):
+                raise Rejected(404, "Backup unavailable")
+            path = self.backups / (job_id + ".zip")
+            if not path.is_file() or path.stat().st_size > BACKUP_LIMIT:
+                raise Rejected(404, "Backup expired")
+            return {"archive": base64.b64encode(local_private_read(path)).decode("ascii")}
+
+    def status(self, actor):
+        with self.lock:
+            self.expire()
+            jobs = [dict(j) for j in self.jobs if j["actor"] == actor][-20:]
+        units, containers = {}, {name: "missing" for name in CONTAINERS}
+        for unit in UNITS:
+            try:
+                out = self.runner(("/usr/bin/systemctl", "is-active", unit), timeout=3).stdout.strip()
+                units[unit] = out if out in ("active", "inactive", "failed", "activating", "deactivating", "reloading") else "unknown"
+            except Exception:
+                units[unit] = "unknown"
+        try:
+            result = self.runner(("/usr/bin/docker", "ps", "-a", "--format", "{{.Names}}\t{{.State}}"), timeout=3)
+            if result.returncode:
+                raise RuntimeError()
+            for line in result.stdout.splitlines():
+                name, sep, state = line.partition("\t")
+                if sep and name in containers:
+                    containers[name] = state if state in ("running", "exited", "created", "paused", "restarting", "dead", "removing") else "unknown"
+        except Exception:
+            containers = {name: "unknown" for name in CONTAINERS}
+        return {"available": True, "restore_supported": True,
+                "password_supported": self.password_ready(), "password_recovery_required": self.password_recovery(),
+                "storage_supported": self.admin_ready("storage"), "network_supported": self.admin_ready("network"), "units": units, "containers": containers, "jobs": jobs,
+                "restart_targets": list(RESTART), "backup_ids": [
+                    j["id"] for j in jobs if j["action"] == "backup" and j["state"] == "succeeded" and
+                    (self.backups / (j["id"] + ".zip")).is_file()]}
+
+    def dispatch(self, data):
+        if not isinstance(data, dict):
+            raise Rejected(400, "Invalid request")
+        actor = data.get("actor")
+        if not isinstance(actor, str) or not ACTOR.fullmatch(actor):
+            raise Rejected(403, "Invalid operator")
+        op = data.get("op")
+        valid = {"status": {"op", "actor"}, "challenge": {"op", "actor", "action", "target"},
+                 "submit": {"op", "actor", "action", "target", "nonce", "confirmation"},
+                 "download": {"op", "actor", "id"},
+                 "restore_preview": {"op", "actor", "sha256", "size"},
+                 "restore_execute": {"op", "actor", "nonce", "confirmation"},
+                 "password_challenge": {"op", "actor"},
+                 "password_execute": {"op", "actor", "nonce", "confirmation", "current_password", "new_password"},
+                 "storage_status":{"op","actor"}, "storage_preview":{"op","actor"},
+                 "storage_execute":{"op","actor","nonce","confirmation"},
+                 "network_status":{"op","actor"}, "network_preview":{"op","actor","fields"}}
+        if not isinstance(op, str) or op not in valid or set(data) != valid[op]:
+            raise Rejected(400, "Invalid operation")
+        if op == "status":
+            return self.status(actor)
+        if op == "download":
+            return self.download(actor, data["id"])
+        if op == "restore_preview":
+            return self.restore_preview(actor, data["sha256"], data["size"])
+        if op == "restore_execute":
+            return self.restore_submit(actor, data["nonce"], data["confirmation"])
+        if op == "password_challenge":
+            return self.challenge(actor, "password", "dashboard")
+        if op == "password_execute":
+            return self.password_submit(actor, data["nonce"], data["confirmation"],
+                                        data["current_password"], data["new_password"])
+        if op == "storage_status":
+            return self.storage_status()
+        if op == "storage_preview":
+            return self.storage_preview(actor)
+        if op == "storage_execute":
+            return self.storage_submit(actor,data["nonce"],data["confirmation"])
+        if op == "network_status":
+            return self.network_status()
+        if op == "network_preview":
+            if not isinstance(data["fields"],dict):
+                raise Rejected(400,"Invalid network preview")
+            return self.network_preview(data["fields"])
+        action, target = data["action"], data["target"]
+        if not isinstance(action, str) or not isinstance(target, str):
+            raise Rejected(400, "Invalid action or target")
+        if op == "challenge":
+            return self.challenge(actor, action, target)
+        return self.submit(actor, action, target, data["nonce"], data["confirmation"])
+
+
+class Handler(socketserver.StreamRequestHandler):
+    def handle(self):
+        self.request.settimeout(4)
+        try:
+            _, uid, gid = struct.unpack("3i", self.request.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+            if uid != UID or gid != GID:
+                raise Rejected(403, "Unauthorized local peer")
+            raw = self.rfile.readline(REQUEST_LIMIT + 1)
+            if len(raw) > REQUEST_LIMIT or not raw.endswith(b"\n"):
+                raise Rejected(400, "Request too large or incomplete")
+            response = {"ok": True, "data": self.server.agent.dispatch(json.loads(raw))}
+        except Rejected as exc:
+            response = {"ok": False, "status": exc.status, "message": str(exc)}
+        except (ValueError, UnicodeError, TimeoutError):
+            response = {"ok": False, "status": 400, "message": "Malformed request"}
+        except Exception as exc:
+            LOG.warning("agent failure: %s", type(exc).__name__)
+            response = {"ok": False, "status": 500, "message": "Host operation unavailable"}
+        try:
+            self.wfile.write(json.dumps(response, separators=(",", ":")).encode() + b"\n")
+        except OSError:
+            pass
+
+
+def main():
+    if os.geteuid() != 0:
+        raise SystemExit("Host agent must run as root")
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    root = Path("/run/xcache-ops")
+    root.mkdir(mode=0o750, exist_ok=True)
+    st = root.lstat()
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != 0:
+        raise SystemExit("Untrusted socket directory")
+    os.chown(root, 0, GID)
+    root.chmod(0o750)
+    path = root / "agent.sock"
+    if path.exists() or path.is_symlink():
+        if not stat.S_ISSOCK(path.lstat().st_mode):
+            raise SystemExit("Unexpected socket path")
+        path.unlink()
+    with socketserver.UnixStreamServer(str(path), Handler) as server:
+        server.agent = Agent("/var/lib/xcache-ops")
+        os.chown(path, 0, GID)
+        path.chmod(0o660)
+        notify = os.environ.get("NOTIFY_SOCKET")
+        if notify:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as control:
+                control.connect("\0" + notify[1:] if notify.startswith("@") else notify)
+                control.sendall(b"READY=1")
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -4,6 +4,12 @@
 
 **وضعیت انتشار:** نامزد نسخه 1.0.0 و آماده ارزیابی است، نه تأییدیه Production. گردش‌کار CI آزمون‌های واحد، build فرانت‌اند، اجرای Docker Compose با ClickHouse واقعی، احراز هویت، REST/WebSocket، چرخش و restart لاگ و آزمون مرورگری Chromium را پوشش می‌دهد. استقرار نهایی همچنان به تطبیق مسیر و مجوزهای لاگ، بررسی فضای دیسک، پیکربندی retention و backup، و آزمون بار در محیط واقعی نیاز دارد. این مخزن یک نمونه مستقل تک‌گرهی است و HA/SSO/RBAC چندکاربره ندارد.
 
+برای نصب یکپارچه روی ماشین جدید Ubuntu 26.04 به [راهنمای XCache appliance](../appliance/README.md) مراجعه کنید. این راهنما با استک مستقل Analytics فعلی سازگار است؛ نصب مستقل زیر نیز همچنان قابل استفاده است.
+
+## مدیریت اختیاری Appliance
+
+برای کنترل محدود سرویس‌ها، ریبوت و بکاپ تنظیمات از منوی XCache Maintenance (همچنین لینک در Alert settings) به [راهنمای Appliance operations](appliance/README.md) مراجعه کنید. این قابلیت به صورت پیش‌فرض خاموش است.
+
 ## معماری
 
 ```mermaid
@@ -67,6 +73,16 @@ geoip/
   GeoLite2-City.mmdb
   GeoLite2-ASN.mmdb
 ```
+
+اگر فایل‌های GeoLite2 موجود نیستند، یا برای یک IP پاسخ معتبری نمی‌دهند، نسخه Lite پایگاه داده DB-IP نیز به‌صورت مستقل برای City و ASN پشتیبانی می‌شود. فایل محلی و معتبر MMDB را با این نام‌ها قرار دهید:
+
+```text
+geoip/
+  DBIP-City.mmdb
+  DBIP-ASN.mmdb
+```
+
+این Collector نوع پایگاه داده را از metadata اعتبارسنجی می‌کند؛ فایل DB-IP با تغییر نام به GeoLite2 استفاده نمی‌شود. ابتدا GeoLite2 در صورت وجود و سپس DB-IP Lite بررسی می‌شود. ASN صفر، خصوصی/CGNAT و داده نامعتبر همچنان Unknown هستند. داده‌های DB-IP Lite دارای مجوز [CC BY 4.0 و الزام درج منبع](https://db-ip.com/db/lite.php) هستند؛ لینک منبع در فوتر داشبورد وجود دارد. [ساختار City](https://db-ip.com/db/format/ip-to-city-lite/mmdb.html) و [ASN](https://db-ip.com/db/format/ip-to-asn-lite/mmdb.html) سرویس را ببینید. دیتابیس‌ها در Git توزیع نمی‌شوند.
 
 فایل‌ها باید برای UID 10001 خواندنی باشند. فایل MMDB در مخزن یا ZIP توزیع نمی‌شود. به‌روزرسانی دوره‌ای را مطابق مجوز MaxMind انجام دهید و پس از جایگزینی فایل‌ها `docker compose restart collector` بزنید. رکوردهای قبلی خودکار بازنویسی نمی‌شوند. IP خصوصی، CGNAT، loopback و IP فاقد نتیجه به صورت Unknown ثبت می‌شوند. نام ASN سازمان دارنده ASN است، نه الزاماً ISP نهایی. در صورت NAT یا پراکسی، IP مشاهده‌شده ممکن است IP مشترک واقعی نباشد. X-Forwarded-For خام عمداً مورد اعتماد نیست؛ در صورت وجود reverse proxy مورد اعتماد، Real IP را در Nginx منبع به‌درستی پیکربندی کنید.
 
@@ -179,7 +195,7 @@ Smoke test با پروژه Compose جدا، پوشه موقت، رمزهای ت�
 
 ## XCache integration
 
-The dashboard includes a 30-day management report at **30-day report**. It reuses existing ClickHouse aggregates for overall cache delivery, HIT ratio, HTTP requests, services and observed subscriber networks. **Print / Save PDF** opens the browser print dialog; select **Save as PDF** in Chrome. The report distinguishes logged HIT response bytes from a monetary saving estimate and does not include HTTPS passthrough or in-progress downloads. The overview also displays the last request within the selected time range.
+The dashboard includes a 30-day management report at **Bandwidth Reports** (rolling 30-day report). It reuses existing ClickHouse aggregates for overall cache delivery, HIT ratio, HTTP requests, services and observed subscriber networks. **Print / Save PDF** opens the browser print dialog; select **Save as PDF** in Chrome. The report distinguishes logged HIT response bytes from a monetary saving estimate and does not include HTTPS passthrough or in-progress downloads. The overview also displays the last request within the selected time range.
 This optional stack lives in `analytics/` in lancache-manager. Run all setup and compose commands from that directory. It does not replace the existing manager or its PostgreSQL database. The default dashboard port is 8088 (loopback only). UI inspiration: [MikroDash](https://github.com/SecOps-7/MikroDash), MIT, design reference commit a9665138a0410cd45647613e7d55530097c4f0df. See UX.md. The upstream manager and analytics are independently deployed; no shared authentication or single-sign-on is implied.
 
 ## ورود کنترل‌شده تاریخچه فایل جاری (اختیاری)
@@ -270,3 +286,42 @@ Alerts do not restart services, delete cache, change retention or send external 
 
 ## XCache AI Assistant (optional)
 The Assistant page previews locally calculated HTTP HIT/MISS+ response bytes, completed request counts, 4xx/5xx counts, top services and numerical resource counters. It never forwards raw logs, subscriber IPs, hosts, download paths or credentials. Answers are diagnostic suggestions only; there are no executable tools or configuration writes. A free-text question can still contain sensitive information: do not enter it. Each AI request requires an explicit checkbox and uses a fixed HTTPS OpenAI endpoint, a single concurrent request, and a 15-second cooldown. The optional key is provided only by the administrator in the server's private, permission-restricted .env (XCACHE_OPENAI_API_KEY), never committed or placed in frontend storage. XCACHE_OPENAI_MODEL defaults to gpt-4.1-mini and can be set to a compatible model on that account. The assistant is disabled without the key; normal analytics are unaffected. Only rebuild the analytics backend/frontend after configuration and validate the service health; do not restart LANCache or ClickHouse. API usage is billed to the key owner. The provider receives the question and a fresh aggregate snapshot, which may differ slightly from the locally displayed preview. No AI request has been made merely by opening the page.
+
+## Live Map / Insights (experimental read-only dashboard)
+
+Open **Live Map / Insights** to see a response flow grouped by the observed HTTP cache state (HIT, MISS/BYPASS/EXPIRED, other), ranked service and hostname tiles and measured local delivery. Click a service to filter the hostname list. The bounded authenticated `GET /api/domains` endpoint groups only hostnames in the same validated time range; optional service filtering is exact and parameterized, results are capped at 100 and the map shows the top 12. This is not a DNS or physical topology map. Long-range aggregate queries refresh more slowly (15 seconds for 15m/1h, 30 seconds for 24h, 60 seconds for 7d/30d, custom ranges on demand). Host telemetry uses the existing shared 1-second connection.
+
+Bandwidth-saving insight reports recorded HIT response bytes and the average rate over the complete API measurement interval (HIT bytes × 8 / elapsed seconds), not total ISP upstream savings or a percentage of ISP bandwidth. Net savings require independent upstream measurements; completion-time logging, range requests, HTTPS passthrough and traffic coverage can affect interpretation. Forecasts are intentionally omitted without representative historical coverage. Empty ranges and incomplete metrics remain explicit.
+
+Bottleneck screening uses actual Linux host counters: CPU execution, available-memory-based RAM usage, separately accounted I/O wait, per-selected-device busy time and average latency of completed reads/writes, observed NIC RX/TX rates, and cache filesystem capacity. Diagnostic thresholds are CPU 85%, RAM 90%, I/O wait 10%, device busy 85%, with a continuous 10-second high sequence required before sustained pressure is reported; space thresholds are 85/95%. They are not configured alerts or proof of a bottleneck. Link speed / physical utilization is deliberately unknown because the host interface counters do not disclose negotiated capacity. Live Map automatically resolves its real primary default-route interface and mounted cache block identity; the device can be logical (RAID/LVM) and its busy time is not its maximum bandwidth. Missing/reset/stale/paused counters never become zero or a healthy score. This page is read-only and does not change networking, DNS, settings or services.
+
+## Dashboard navigation
+
+Open the XCacheDash disclosure for **Monitoring**, **Analytics** and **Management**. Gaming host inventory remains available under **Apps Usage → Gaming CDN details**, with a return button and stable `#cdns` link. Geography and ASN are separate views (locations versus autonomous systems). **Bandwidth Reports** keeps the rolling 30-day PDF-ready report. The global range and live-refresh controls appear only where they actually affect a page; fixed reports and maintenance use their own scope and controls. Page hashes support reload and the browser's Back/Forward buttons (including descriptive aliases such as `#gaming-cdn` and `#30-day-report`). Open the navigation using Enter, move through its buttons with Tab/Shift+Tab, and press Escape to close and return focus to the disclosure.
+
+### Dashboard sign-in
+
+The dashboard uses a branded sign-in page rather than a browser Basic Auth
+dialog. Enter the existing dashboard credentials (unchanged); the frontend
+validates them against the active bcrypt htpasswd. A temporary, host-bound,
+HttpOnly/SameSite=Strict session expires after eight hours or 30 minutes idle.
+HTTPS sessions use Secure cookies; plaintext browser sign-in is only available
+to the loopback SSH tunnel. Sign out from the top bar. Recreating/restarting the
+frontend invalidates every session (including after a password rotation); sign
+in again with the current password.
+
+Explicit HTTP Basic Authorization is still supported for a non-browser CLI
+client. Use only a trusted HTTPS endpoint or loopback tunnel for credentials.
+Unauthenticated API or WebSocket requests receive 401 without a challenge;
+unauthenticated dashboard paths redirect to /login. Public access is limited to
+the sign-in assets and a minimal health endpoint. Nginx strips client operator
+and relay headers and derives the operator from the verified session on the
+same protected appliance API. Do not bind the backend or auth daemon publicly.
+A reverse proxy must preserve the real Host and Origin; configure the exact
+allowed management HTTPS origins independently. Never accept arbitrary origins.
+
+### Automatic primary uplink and cache I/O in Live Map
+
+The Live Map's appliance-scoped telemetry reads the existing read-only host PID 1 routing and mount metadata. It selects a unique active minimum-metric IPv4/IPv6 default-route interface (including real bond/VLAN names); equal-metric competing routes, conflicting protocol defaults or obvious internal/container/tunnel interfaces produce Unknown rather than a guessed uplink. No stale history is mixed across route changes. Network throughput is measured interface RX/TX, not negotiated link capacity.
+
+The configured capacity probe's actual filesystem device ID must match the deepest corresponding host mount from mountinfo and exactly one block device from host diskstats. Compose passes the existing configured host probe path into the backend for identity matching; it adds no host mount or device permission. Root-shared, ambiguous, missing or unsupported multidevice filesystem identities are reported Unknown. A matched logical RAID/LVM/partition device is measured only at that layer, never summed with its backing members. The Live Map displays these automatic identities without selectors. Overview retains separate manual per-device diagnostics for troubleshooting. To update an existing appliance, build and recreate backend and frontend with the verified Compose definition and unchanged local capacity probe settings; no cache/disk/network configuration changes are required.

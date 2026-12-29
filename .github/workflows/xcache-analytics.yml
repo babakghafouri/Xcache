@@ -1,10 +1,10 @@
 name: XCache analytics validation
 on:
   push:
-    branches: [main, feature/xcache-analytics-mikrodash]
-    paths: ['analytics/**', '.github/workflows/xcache-analytics.yml']
+    branches: [main, feature/xcache-analytics-mikrodash, feature/xcache-appliance-complete, feature/xcache-product-next, feature/xcache-product-next-guided, feature/xcache-maintenance-admin, feature/xcache-maintenance-accordion, feature/xcache-stock-bridge-guarded]
+    paths: ['analytics/**', 'appliance/compose.yaml', 'appliance/tests/bridge_smoke.py', '.github/workflows/xcache-analytics.yml']
   pull_request:
-    paths: ['analytics/**', '.github/workflows/xcache-analytics.yml']
+    paths: ['analytics/**', 'appliance/compose.yaml', 'appliance/tests/bridge_smoke.py', '.github/workflows/xcache-analytics.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,11 +21,11 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
         with: {python-version: '3.12'}
-      - run: pip install -r backend/requirements.txt -r collector/requirements.txt pytest==8.3.5
+      - run: pip install -r backend/requirements.txt -r collector/requirements.txt pytest==8.3.5 PyYAML==6.0.2
       - run: python -m pytest -q
       - uses: actions/setup-node@v7.2.0
         with: {node-version: '22'}
-      - run: npm ci --no-audit --no-fund && npm run build
+      - run: npm ci --no-audit --no-fund && npm test && npm run build
         working-directory: analytics/frontend
   integration:
     # Playwright 1.51 supports Ubuntu 24.04, not the ubuntu-latest 26.04 image.

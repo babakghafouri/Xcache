@@ -1,0 +1,20 @@
+name: XCache physical kiosk validation
+on:
+  push:
+    paths:
+      - 'appliance/kiosk/**'
+      - '.github/workflows/xcache-kiosk-validation.yml'
+  pull_request:
+    paths:
+      - 'appliance/kiosk/**'
+      - '.github/workflows/xcache-kiosk-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  kiosk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n appliance/kiosk/install.sh && sh -n appliance/kiosk/launch
+      - run: python3 -B -m unittest discover -s appliance/kiosk/tests -v

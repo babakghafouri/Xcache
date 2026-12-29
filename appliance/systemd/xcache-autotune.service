@@ -1,0 +1,11 @@
+[Unit]
+Description=XCache adaptive kernel and network tuning
+Wants=network-online.target
+After=network-online.target systemd-sysctl.service
+Before=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/xcache-autotune
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target

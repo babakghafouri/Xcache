@@ -1,0 +1,288 @@
+import asyncio
+import base64
+import io
+import json
+import os
+import socketserver
+import threading
+import time
+import zipfile
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI, HTTPException, Request
+from backend import appliance
+from appliance import host_agent as h
+
+
+class Runner:
+    def __init__(self):
+        self.calls = []
+        self.failure = False
+
+    def __call__(self, argv, timeout=90):
+        self.calls.append(argv)
+        data = "active\n" if "is-active" in argv else ""
+        if "ps" in argv:
+            data = "lancache\trunning\nunrelated\trunning\n"
+        return SimpleNamespace(returncode=1 if self.failure else 0, stdout=data)
+
+
+def wait_job(agent, expected, timeout=2):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        with agent.lock:
+            if agent.jobs and agent.jobs[-1]["state"] == expected:
+                return dict(agent.jobs[-1])
+        time.sleep(0.01)
+    raise AssertionError(agent.jobs)
+
+
+@pytest.fixture
+def runner():
+    return Runner()
+
+
+@pytest.fixture
+def agent(tmp_path, runner):
+    return h.Agent(tmp_path, runner=runner, boot=lambda: "boot-1", delay=lambda _: None,
+                   backup_paths=("/opt/lancache/compose.yaml", "/opt/lancache/storage.json"),
+                   reader=lambda p: b"configuration sample" if p.name == "compose.yaml" else
+                   b'{"uuid":"local-test","mount":"/mnt/lancache"}')
+
+
+def submit(agent, action, target, confirmation=""):
+    nonce = agent.challenge("admin", action, target)["nonce"]
+    return agent.submit("admin", action, target, nonce, confirmation)
+
+
+def test_fixed_commands_replay_and_confirmation_binding(agent, runner):
+    nonce = agent.challenge("admin", "restart", "collector")["nonce"]
+    for args in [("admin", "restart", "frontend"), ("another", "restart", "collector")]:
+        with pytest.raises(h.Rejected) as e:
+            agent.submit(*args, nonce, "")
+        assert e.value.status == 409
+    job = agent.submit("admin", "restart", "collector", nonce, "")
+    assert wait_job(agent, "succeeded")["id"] == job["id"]
+    assert runner.calls == [h.RESTART["collector"]]
+    with pytest.raises(h.Rejected):
+        agent.submit("admin", "restart", "collector", nonce, "")
+    with pytest.raises(h.Rejected):
+        agent.challenge("admin", "restart", "collector; reboot")
+    assert len(runner.calls) == 1
+
+
+def test_lancache_restart_preserves_analytics_dependency(agent, runner):
+    submit(agent, "restart", "lancache")
+    wait_job(agent, "succeeded")
+    assert runner.calls == [
+        ("/usr/bin/systemctl", "restart", "xcache-lancache.service", "xcache-analytics.service")]
+
+
+def test_expired_confirmation_and_no_concurrent_actions(tmp_path, runner):
+    ts = [100.0]
+    gate = threading.Event()
+    a = h.Agent(tmp_path, runner=runner, boot=lambda: "boot-1", now=lambda: ts[0],
+                delay=lambda _: gate.wait(2))
+    past = a.challenge("admin", "restart", "collector")["nonce"]
+    ts[0] += 61
+    with pytest.raises(h.Rejected) as e:
+        a.submit("admin", "restart", "collector", past, "")
+    assert e.value.status == 409
+    submit(a, "restart", "collector")
+    with pytest.raises(h.Rejected) as e:
+        submit(a, "restart", "backend")
+    assert e.value.status == 409
+    gate.set()
+    wait_job(a, "succeeded")
+    assert runner.calls == [h.RESTART["collector"]]
+
+
+def test_reboot_requires_typed_confirmation_and_changed_boot(tmp_path, runner):
+    a = h.Agent(tmp_path, runner=runner, boot=lambda: "boot-1", delay=lambda _: None)
+    nonce = a.challenge("admin", "reboot", "host")["nonce"]
+    with pytest.raises(h.Rejected):
+        a.submit("admin", "reboot", "host", nonce, "yes")
+    assert not runner.calls
+    a.submit("admin", "reboot", "host", nonce, "REBOOT")
+    wait_job(a, "reboot_requested")
+    for _ in range(100):
+        if runner.calls:
+            break
+        time.sleep(.005)
+    assert runner.calls == [("/usr/bin/systemctl", "--no-block", "reboot")]
+    b = h.Agent(tmp_path, runner=runner, boot=lambda: "boot-2")
+    assert b.jobs[-1]["state"] == "succeeded"
+    assert len(runner.calls) == 1
+
+
+def test_reboot_not_confirmed_if_boot_id_unchanged(tmp_path, runner):
+    a = h.Agent(tmp_path, runner=runner, boot=lambda: "same", delay=lambda _: None)
+    submit(a, "reboot", "host", "REBOOT")
+    wait_job(a, "reboot_requested")
+    b = h.Agent(tmp_path, runner=runner, boot=lambda: "same")
+    assert b.jobs[-1]["state"] == "interrupted"
+
+
+def test_failed_operation_reported(agent, runner):
+    runner.failure = True
+    submit(agent, "restart", "backend")
+    assert wait_job(agent, "failed")["state"] == "failed"
+
+
+def test_backup_contains_only_approved_files_and_same_operator_can_download(agent):
+    result = submit(agent, "backup", "configuration")
+    wait_job(agent, "succeeded")
+    data = base64.b64decode(agent.download("admin", result["id"])["archive"])
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        assert set(z.namelist()) == {"xcache/cache/compose.yaml", "xcache/cache/storage.json", "manifest.json"}
+        manifest = json.loads(z.read("manifest.json"))
+        assert set(manifest["files"]) == {"xcache/cache/compose.yaml", "xcache/cache/storage.json"}
+        assert all(len(digest) == 64 for digest in manifest["files"].values())
+    for actor, ident in [("viewer", result["id"]), ("admin", "../../etc/passwd")]:
+        with pytest.raises(h.Rejected):
+            agent.download(actor, ident)
+    assert all(".env" not in p and "authorized_keys" not in p for p in h.BACKUP_PATHS)
+    assert not (agent.backups / (result["id"] + ".zip")).stat().st_mode & 0o077
+
+
+def test_only_allowlisted_status_displayed(agent):
+    result = agent.status("admin")
+    assert result["containers"]["lancache"] == "running"
+    assert "unrelated" not in result["containers"]
+    assert result["units"]["xcache-lancache.service"] == "active"
+
+
+def test_unknown_fields_refused(agent):
+    with pytest.raises(h.Rejected):
+        agent.dispatch({"op":"challenge","actor":"admin","action":"restart","target":"collector","command":"bash"})
+    with pytest.raises(h.Rejected):
+        agent.dispatch({"op":"status","actor":"admin\nnew log line"})
+
+
+def request(headers=None):
+    return Request({"type":"http", "headers":[(k.lower().encode(), v.encode()) for k,v in (headers or {}).items()]})
+
+
+@pytest.fixture
+def ops_env(monkeypatch):
+    monkeypatch.setenv("XCACHE_OPS_RELAY","a"*64)
+    monkeypatch.setenv("XCACHE_OPS_OPERATOR","admin")
+    monkeypatch.setenv("XCACHE_OPS_ORIGIN","https://xcache.example")
+    monkeypatch.delenv("XCACHE_OPS_ORIGINS",raising=False)
+    return {"X-XCache-Relay":"a"*64,"X-XCache-Operator":"admin","Origin":"https://xcache.example","Host":"xcache.example",
+            "X-XCache-Operation":"1","Content-Type":"application/json","Sec-Fetch-Site":"same-origin"}
+
+
+def test_default_disabled(monkeypatch):
+    monkeypatch.delenv("XCACHE_OPS_RELAY",raising=False)
+    with pytest.raises(HTTPException) as e:
+        appliance.status(request())
+    assert e.value.status_code == 503
+
+
+@pytest.mark.parametrize("key,value", [
+    ("X-XCache-Relay","b"*64), ("X-XCache-Operator","viewer"), ("Origin","https://evil.example"),
+    ("Sec-Fetch-Site","cross-site"), ("X-XCache-Operation",""), ("Content-Type","text/plain"),
+])
+def test_mutations_require_relay_operator_origin_and_custom_header(ops_env,key,value,monkeypatch):
+    ops_env[key]=value
+    monkeypatch.setattr(appliance,"relay",lambda *_: pytest.fail("Unauthorized host request"))
+    with pytest.raises(HTTPException) as e:
+        appliance.challenge(request(ops_env),appliance.Action(action="restart",target="collector"))
+    assert e.value.status_code == 403
+
+
+def test_read_status_requires_internal_relay(ops_env,monkeypatch):
+    monkeypatch.setattr(appliance,"relay",lambda *_: pytest.fail("Unauthorized host request"))
+    del ops_env["X-XCache-Relay"]
+    with pytest.raises(HTTPException) as e:
+        appliance.status(request(ops_env))
+    assert e.value.status_code == 403
+
+
+async def call(app, method, path, headers, body=None):
+    """Call the actual ASGI route without introducing a test dependency."""
+    parts=[]
+    raw = json.dumps(body).encode() if body is not None else b""
+    called=False
+    async def receive():
+        nonlocal called
+        if not called:
+            called=True
+            return {"type":"http.request","body":raw,"more_body":False}
+        return {"type":"http.disconnect"}
+    async def send(message):
+        parts.append(message)
+    await app({"type":"http","asgi":{"version":"3.0"},"http_version":"1.1","method":method,
+               "scheme":"https","path":path,"raw_path":path.encode(),"query_string":b"",
+               "root_path":"","headers":[(k.lower().encode(),v.encode()) for k,v in headers.items()],
+               "server":("localhost",443),"client":("127.0.0.1",12345)},receive,send)
+    status=parts[0]["status"]
+    data=b"".join(p.get("body",b"") for p in parts[1:])
+    return status,data
+
+
+def test_actual_api_to_agent_socket_with_mocked_host(agent,runner,tmp_path,ops_env,monkeypatch):
+    monkeypatch.setattr(h,"UID",os.getuid())
+    monkeypatch.setattr(h,"GID",os.getgid())
+    sock=str(tmp_path/"test.sock")
+    monkeypatch.setattr(appliance,"SOCKET",sock)
+    app=FastAPI()
+    app.include_router(appliance.router)
+    try:
+        server = socketserver.UnixStreamServer(sock,h.Handler)
+    except PermissionError:
+        pytest.skip("local sandbox disallows Unix sockets; this test runs on unrestricted CI")
+    with server:
+        server.agent=agent
+        thread=threading.Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        try:
+            status,data=asyncio.run(call(app,"GET","/api/appliance/status",ops_env))
+            assert status==200 and json.loads(data)["available"]
+            status,data=asyncio.run(call(app,"POST","/api/appliance/challenge",ops_env,
+                                         {"action":"restart","target":"collector"}))
+            assert status==200
+            nonce=json.loads(data)["nonce"]
+            args={"action":"restart","target":"collector","nonce":nonce,"confirmation":""}
+            status,data=asyncio.run(call(app,"POST","/api/appliance/execute",ops_env,args))
+            assert status==202
+            wait_job(agent,"succeeded")
+            status,_=asyncio.run(call(app,"POST","/api/appliance/execute",ops_env,args))
+            assert status==409
+            status,_=asyncio.run(call(app,"POST","/api/appliance/challenge",ops_env,
+                                       {"action":"restart","target":"arbitrary shell"}))
+            assert status==422
+            status,_=asyncio.run(call(app,"POST","/api/appliance/challenge",ops_env,
+                                       {"action":"restart","target":"host"}))
+            assert status==400
+            assert runner.calls[-1]==h.RESTART["collector"]
+        finally:
+            server.shutdown()
+            thread.join(2)
+
+def test_actual_asgi_routes_with_mocked_transport(agent, runner, ops_env, monkeypatch):
+    app=FastAPI()
+    app.include_router(appliance.router)
+    def dispatch(data):
+        try:
+            return agent.dispatch(data)
+        except h.Rejected as exc:
+            raise HTTPException(exc.status, str(exc))
+    monkeypatch.setattr(appliance, "relay", dispatch)
+    status,data=asyncio.run(call(app,"POST","/api/appliance/challenge",ops_env,
+                                 {"action":"backup","target":"configuration"}))
+    assert status==200
+    args={"action":"backup","target":"configuration","nonce":json.loads(data)["nonce"],"confirmation":""}
+    status,data=asyncio.run(call(app,"POST","/api/appliance/execute",ops_env,args))
+    assert status==202
+    job=wait_job(agent,"succeeded")
+    status,data=asyncio.run(call(app,"GET","/api/appliance/backups/"+job["id"],ops_env))
+    assert status==200 and data.startswith(b"PK")
+    status,_=asyncio.run(call(app,"POST","/api/appliance/execute",ops_env,args))
+    assert status==409
+    wrong_origin={**ops_env,"Origin":"https://other.example"}
+    status,_=asyncio.run(call(app,"POST","/api/appliance/challenge",wrong_origin,
+                              {"action":"reboot","target":"host"}))
+    assert status==403
