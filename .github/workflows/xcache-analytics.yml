@@ -66,3 +66,13 @@ jobs:
           name: xcache-ui-screenshots
           path: ${{ runner.temp }}/xcache-screenshots
           if-no-files-found: ignore
+
+  frontend-update:
+    # Separate real host-sandbox/Docker check; browser integration still runs
+    # and reports independently if this isolated rehearsal finds a blocker.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Rehearse approved stateless Frontend update and rollback under host-agent sandbox
+        run: sudo -n python3 analytics/appliance/tests/frontend_update_rehearsal.py

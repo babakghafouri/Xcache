@@ -528,3 +528,57 @@ def test_shutdown_api_secure_and_two_confirmations(ops_env,monkeypatch):
     body["out_of_band"]=True
     status,_=asyncio.run(call(app,"POST",base+"shutdown",ops_env,body))
     assert status==202 and calls[-1]=={"op":"shutdown_execute","actor":"admin",**body}
+
+def test_frontend_worker_is_opt_in_hash_bound_and_actor_bound(agent,runner,monkeypatch):
+    from pathlib import Path
+    worker=Path(h.__file__).parent/"frontend-update.py"
+    assert h.digest(worker.read_bytes())==h.FRONTEND_UPDATE_SHA
+    monkeypatch.setattr(h,"frontend_worker_status",lambda _:{"supported":True,"plan_sha":"a"*64,"job":None})
+    with pytest.raises(h.Rejected):
+        agent.dispatch({"op":"frontend_update_challenge","actor":"admin"})
+    assert not runner.calls
+    monkeypatch.setattr(agent,"frontend_update_supported",True)
+    monkeypatch.setattr(agent,"power_profile_ready",lambda:True)
+    nonce=agent.dispatch({"op":"frontend_update_challenge","actor":"admin"})["nonce"]
+    body={"op":"frontend_update_execute","actor":"admin","nonce":nonce,"confirmation":"UPDATE","out_of_band":True}
+    for bad in ({**body,"actor":"other"},{**body,"out_of_band":False},{**body,"out_of_band":1},
+                {**body,"confirmation":"REFRESH"},{**body,"target":"lancache"},{**body,"image":"unreviewed:latest"}):
+        with pytest.raises(h.Rejected):
+            agent.dispatch(bad)
+    monkeypatch.setattr(h,"frontend_worker_status",lambda _:{"supported":True,"plan_sha":"b"*64,"job":None})
+    with pytest.raises(h.Rejected):
+        agent.dispatch(body)
+    assert not runner.calls
+    monkeypatch.setattr(h,"frontend_worker_status",lambda _:{"supported":True,"plan_sha":"a"*64,"job":None})
+    job=agent.dispatch(body)
+    assert wait_job(agent,"succeeded")["id"]==job["id"]
+    assert runner.calls==[("/usr/bin/python3","-I",h.FRONTEND_UPDATE_HELPER,"--apply","a"*64,job["id"])]
+    with pytest.raises(h.Rejected):
+        agent.dispatch(body)
+    monkeypatch.setattr(h,"frontend_worker_status",lambda _:{"supported":False,"plan_sha":None,"job":{"id":job["id"],"phase":"completed"}})
+    monkeypatch.setattr(h,"update_inventory",lambda *a,**kw:{"apply_supported":False})
+    status=agent.dispatch({"op":"updates_status","actor":"admin"})
+    assert status["frontend_update_job"]["phase"]=="completed"
+    assert status["frontend_update_supported"] is False
+    assert agent.dispatch({"op":"updates_status","actor":"another"})["frontend_update_job"] is None
+
+
+def test_frontend_update_secure_routes_no_caller_image_or_target(ops_env,monkeypatch):
+    app=FastAPI();app.include_router(appliance.router)
+    calls=[]
+    def relay(data):
+        calls.append(data);return {"nonce":"a"*64}
+    monkeypatch.setattr(appliance,"relay",relay)
+    path="/api/appliance/updates/frontend/"
+    status,_=asyncio.run(call(app,"POST",path+"challenge",{**ops_env,"Origin":"https://other.example"},{}))
+    assert status==403 and not calls
+    status,_=asyncio.run(call(app,"POST",path+"challenge",ops_env,{}))
+    assert status==200 and calls[-1]=={"op":"frontend_update_challenge","actor":"admin"}
+    body={"nonce":"a"*64,"confirmation":"UPDATE","out_of_band":True}
+    for field in ("target","image","command"):
+        status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,{**body,field:"lancache"}))
+        assert status==422 and len(calls)==1
+    status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,{**body,"out_of_band":False}))
+    assert status==400 and len(calls)==1
+    status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,body))
+    assert status==202 and calls[-1]=={"op":"frontend_update_execute","actor":"admin",**body}
