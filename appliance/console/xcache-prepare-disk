@@ -104,7 +104,7 @@ def has_holders(major):
 def blank(path, runner=run):
     if json.loads(runner(("/usr/sbin/wipefs","--no-act","--json",path)))["signatures"]:
         return False
-    result=subprocess.run(("/usr/sbin/blkid","-p",path),env=ENV,stdin=subprocess.DEVNULL,
+    result=subprocess.run(("/usr/sbin/blkid","-p","--no-part-details",path),env=ENV,stdin=subprocess.DEVNULL,
                           capture_output=True,timeout=15)
     return result.returncode==2 and not result.stdout and not result.stderr
 
@@ -207,8 +207,10 @@ def verified_partition(plan, *, runner=run, inventory=rows, identify=number, hol
     if (part.get("type")!="part" or not re.fullmatch(r"/dev/[A-Za-z0-9._-]+",path)
             or part.get("children") or part.get("ro") or part.get("rm")
             or part.get("fstype") or part.get("uuid") or any(part.get("mountpoints") or [])
-            or identify(path)!=part["maj:min"] or holders(part["maj:min"]) or not probe(path,runner)):
-        raise ValueError("New partition is not empty and uniquely identified.")
+            or identify(path)!=part["maj:min"] or holders(part["maj:min"])):
+        raise ValueError("New partition identity, read/write state, or mount guard failed.")
+    if not probe(path,runner):
+        raise ValueError("New partition has a detected signature or ambiguous probe.")
     return path,part["maj:min"]
 
 
