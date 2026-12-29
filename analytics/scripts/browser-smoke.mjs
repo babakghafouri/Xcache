@@ -315,6 +315,12 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await page.getByText('Update inventory unavailable.',{exact:false}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Review system update',exact:true}).isEnabled(),false);
  const updateCalls=[],releaseCalls=[];
+ let productReady=false,productJob=null,productPolls=0;
+ await page.route(/\/api\/appliance\/product-release\/install\/status$/,route=>{
+  const observed=productJob;
+  if(productJob?.state==='running'&&++productPolls>=1)productJob={id:'productmock',state:'succeeded',phase:'completed'};
+  return route.fulfill({json:{supported:productReady&&!productJob,job:observed}});
+ });
  let productStatus={state:'not-published',checked_at:1700000000,last_success_at:1700000000,release:null,installed_revision:'abc1234',install_supported:false};
  await page.route(/\/api\/appliance\/product-release\/check$/,route=>{
   assert.equal(route.request().method(),'POST');assert.deepEqual(route.request().postDataJSON(),{});
@@ -398,6 +404,32 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await page.getByRole('button',{name:'Check now',exact:true}).click();
  await page.getByText('New version available',{exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Install',exact:true}).isEnabled(),false);
+ // Only a matching root-reviewed server approval permits the web install.
+ // This browser fixture intercepts the requests; real replacement/rollback
+ // is exercised separately by the systemd/Docker rehearsal.
+ productReady=true;productStatus={...productStatus,checked_at:1700000003};
+ await page.route(/\/api\/appliance\/product-release\/install\/challenge$/,route=>{
+  assert.equal(route.request().method(),'POST');assert.deepEqual(route.request().postDataJSON(),{});
+  return route.fulfill({json:{nonce:'d'.repeat(64),expires_in:60}});
+ });
+ await page.route(/\/api\/appliance\/product-release\/install\/execute$/,route=>{
+  assert.equal(route.request().method(),'POST');
+  assert.deepEqual(route.request().postDataJSON(),{nonce:'d'.repeat(64),confirmation:'UPDATE',out_of_band:true});
+  productJob={id:'productmock',state:'running',phase:'pulling'};
+  return route.fulfill({status:202,json:{id:'productmock',state:'queued'}});
+ });
+ await page.getByRole('button',{name:'Check now',exact:true}).click();
+ await page.getByRole('button',{name:'Install',exact:true}).click();
+ assert.equal(await page.getByRole('button',{name:'Confirm install',exact:true}).isEnabled(),false);
+ await page.getByRole('textbox',{name:'Type UPDATE',exact:true}).fill('UPDATE');
+ assert.equal(await page.getByRole('button',{name:'Confirm install',exact:true}).isEnabled(),false);
+ await page.getByRole('checkbox',{name:'Independent recovery access and verified snapshot are ready',exact:true}).check();
+ await page.getByRole('button',{name:'Confirm install',exact:true}).click();
+ const productProgress=page.getByRole('status',{name:'Product update progress'});
+ await productProgress.getByText('XCache update in progress',{exact:true}).waitFor();
+ assert.equal(await productProgress.getByRole('progressbar').getAttribute('value'),null);
+ await productProgress.getByText('XCache update complete',{exact:true}).waitFor();
+ assert.equal(await productProgress.getByRole('progressbar').getAttribute('value'),'100');
  await updateProgress.getByText('Update check failed',{exact:true}).waitFor();
  assert.equal(await updateProgress.getByRole('progressbar').count(),0);
  assert.equal(await updateProgress.getByText('100%',{exact:true}).count(),0);

@@ -65,7 +65,7 @@ function ProductProgress({job,unverified}){
 export function ProductVersionCard({release,revision,onCheck,disabled,children}){
  const [installation,setInstallation]=useState(null),[installError,setInstallError]=useState(''),[review,setReview]=useState(false),[typed,setTyped]=useState(''),[recovery,setRecovery]=useState(false),[submitting,setSubmitting]=useState(false);
  const refreshInstall=useCallback(async()=>{
-   try{const data=await get('appliance/product-release/install/status');if(typeof data?.supported!=='boolean')throw Error('Invalid status');setInstallation(data);setInstallError('')}
+   try{const data=await get('appliance/product-release/install/status');if(typeof data?.supported!=='boolean')throw Error('Invalid status');setInstallation(current=>productActive(current?.job)&&data.job?.id!==current.job.id?{...current,supported:false}:data);setInstallError('')}
    catch(e){setInstallError('Product install status not verified.');}
  },[]);
  useEffect(()=>{refreshInstall();const timer=setInterval(refreshInstall,productActive(installation?.job)?2000:15000);return()=>clearInterval(timer)},[refreshInstall,installation?.job?.state,installation?.job?.phase,release?.state?.checked_at]);
