@@ -381,7 +381,7 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  assert.equal(await osConfirm.getByRole('button',{name:'Confirm system installation'}).isEnabled(),false);
  await osConfirm.getByRole('checkbox').check();
  await osConfirm.getByRole('button',{name:'Confirm system installation'}).click();
- await osPanel.getByText('Installing reviewed update',{exact:true}).waitFor();
+ await osPanel.getByText('Installing reviewed update',{exact:true}).first().waitFor();
  assert.equal(await osPanel.getByRole('progressbar',{name:'System installation progress bar'}).getAttribute('value'),null);
  await osPanel.getByText('System update complete',{exact:true}).waitFor();
  assert.equal(await osPanel.getByRole('progressbar',{name:'System installation progress bar'}).getAttribute('value'),'100');
