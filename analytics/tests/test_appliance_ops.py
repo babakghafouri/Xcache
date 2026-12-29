@@ -428,3 +428,103 @@ def test_update_routes_require_admin_origin_and_only_fixed_action(ops_env,monkey
     assert status==422 and len(calls)==1
     status,_=asyncio.run(call(app,"POST",base+"refresh",ops_env,{"nonce":"a"*64,"confirmation":"REFRESH"}))
     assert status==202 and calls[-1]=={"op":"updates_refresh","actor":"admin","nonce":"a"*64,"confirmation":"REFRESH"}
+
+def test_information_real_fields_and_unknowns():
+    import json
+    from types import SimpleNamespace
+    def run(argv,timeout):
+        if argv==("/usr/bin/cat","/etc/os-release"):value='PRETTY_NAME="Ubuntu 24.04 LTS"\nVERSION_ID="24.04"\nSECRET=not-exposed'
+        elif argv==("/usr/bin/cat","/proc/cpuinfo"):value="processor : 0\nmodel name : Xeon\nprocessor : 1\nmodel name : Xeon"
+        elif argv==("/usr/bin/cat","/proc/meminfo"):value="MemTotal: 1048576 kB"
+        elif argv==("/usr/bin/cat","/proc/uptime"):value="100.12 20"
+        elif argv[:2]==("/usr/bin/timedatectl","show"):value="Timezone=Asia/Tehran\nNTPSynchronized=yes"
+        elif argv==("/usr/sbin/ip","-j","route","show","default"):value=json.dumps([{"dst":"default","dev":"fixture0","gateway":"192.0.2.1"}])
+        elif argv==("/usr/sbin/ip","-j","address","show"):value=json.dumps([{"ifname":"fixture0","address":"00:11:22:33:44:55","addr_info":[{"local":"192.0.2.2","prefixlen":24}]},{"ifname":"other","addr_info":[{"local":"198.51.100.1","prefixlen":24}]}])
+        elif argv==("/usr/sbin/ethtool","-i","fixture0"):value="driver: vmxnet3"
+        elif argv==("/usr/bin/cat","/etc/resolv.conf"):value="search example.test\nnameserver 127.0.0.53"
+        elif argv[-1]=="lancache":value=json.dumps({"80/tcp":[{"HostIp":"192.0.2.2","HostPort":"80"}]})
+        elif argv[-1]=="lancache-analytics-backend-1":value=json.dumps("abc1234")
+        else: return SimpleNamespace(returncode=1,stdout="")
+        return SimpleNamespace(returncode=0,stdout=value)
+    data=h.host_information(run,now=lambda:1000)
+    assert data["timezone"]=="Asia/Tehran" and data["clock_synced"] is True
+    assert data["os"]=="Ubuntu 24.04 LTS" and data["logical_cpus"]==2
+    assert data["memory_bytes"]==1073741824 and data["boot_time"]==899
+    assert data["primary_interface"]=="fixture0" and data["addresses"]==["192.0.2.2/24"]
+    assert data["driver"]=="vmxnet3" and data["resolver_addresses"]==["127.0.0.53"]
+    assert data["cache_bindings"]==[{"address":"192.0.2.2","port":80,"container_port":"80/tcp"}]
+    assert data["backend_revision"]=="abc1234" and data["frontend_revision"] is None
+    assert "secret" not in json.dumps(data).lower()
+    assert h.host_information(lambda *a,**k:SimpleNamespace(returncode=1,stdout=""))["timezone"] is None
+
+
+def test_information_route_secure_and_no_mutation(ops_env,monkeypatch):
+    app=FastAPI();app.include_router(appliance.router)
+    calls=[]
+    def relay(data):
+        calls.append(data);return {"timezone":"Asia/Tehran"}
+    monkeypatch.setattr(appliance,"relay",relay)
+    path="/api/appliance/information"
+    status,_=asyncio.run(call(app,"GET",path,{**ops_env,"X-XCache-Relay":"b"*64}))
+    assert status==403 and not calls
+    status,_=asyncio.run(call(app,"GET",path,ops_env))
+    assert status==200 and calls==[{"op":"information","actor":"admin"}]
+    status,_=asyncio.run(call(app,"POST",path,ops_env,{}))
+    assert status==405 and len(calls)==1
+
+def test_shutdown_fixed_command_requires_both_actor_bound_confirmations(tmp_path,runner,monkeypatch):
+    a=h.Agent(tmp_path,runner=runner,boot=lambda:"boot-1",delay=lambda _:None)
+    monkeypatch.setattr(a,"shutdown_ready",lambda:True)
+    with pytest.raises(h.Rejected):
+        a.challenge("admin","shutdown","host")
+    nonce=a.dispatch({"op":"shutdown_challenge","actor":"admin"})["nonce"]
+    req={"op":"shutdown_execute","actor":"admin","nonce":nonce,"confirmation":"SHUTDOWN","out_of_band":True}
+    for bad in ({**req,"confirmation":"REBOOT"},{**req,"out_of_band":False},{**req,"out_of_band":1},{**req,"actor":"other"},{**req,"command":"poweroff -f"}):
+        with pytest.raises(h.Rejected):
+            a.dispatch(bad)
+    assert not runner.calls
+    job=a.dispatch(req)
+    assert wait_job(a,"shutdown_requested")["id"]==job["id"]
+    for _ in range(100):
+        if runner.calls:break
+        time.sleep(.005)
+    assert runner.calls==[("/usr/bin/systemctl","--no-block","poweroff")]
+    with pytest.raises(h.Rejected):
+        a.dispatch(req)
+    with pytest.raises(h.Rejected):
+        submit(a,"restart","collector")
+    # Changed boot does not prove a full power-off. Reconciliation never claims success.
+    after=h.Agent(tmp_path,runner=runner,boot=lambda:"boot-2")
+    assert after.jobs[-1]["state"]=="interrupted"
+    assert after.jobs[-1]["power_state"]=="boot_changed_after_request"
+
+
+def test_shutdown_unavailable_without_root_opt_in_or_guard(agent,runner,monkeypatch):
+    monkeypatch.setattr(h,"safe_read",lambda p: b"bad")
+    monkeypatch.setattr(agent,"power_profile_ready",lambda:True)
+    assert not agent.shutdown_ready()
+    monkeypatch.setattr(h,"safe_read",lambda p:h.POWEROFF_MARKER)
+    monkeypatch.setattr(agent,"power_profile_ready",lambda:False)
+    assert not agent.shutdown_ready()
+    with pytest.raises(h.Rejected):
+        agent.dispatch({"op":"shutdown_challenge","actor":"admin"})
+    assert not runner.calls
+
+
+def test_shutdown_api_secure_and_two_confirmations(ops_env,monkeypatch):
+    app=FastAPI();app.include_router(appliance.router)
+    calls=[]
+    def relay(data):
+        calls.append(data);return {"nonce":"a"*64}
+    monkeypatch.setattr(appliance,"relay",relay)
+    base="/api/appliance/power/"
+    status,_=asyncio.run(call(app,"POST",base+"challenge",{**ops_env,"Origin":"https://other.example"},{}))
+    assert status==403 and not calls
+    status,_=asyncio.run(call(app,"POST",base+"challenge",ops_env,{}))
+    assert status==200 and calls[-1]=={"op":"shutdown_challenge","actor":"admin"}
+    body={"nonce":"a"*64,"confirmation":"SHUTDOWN","out_of_band":False}
+    status,_=asyncio.run(call(app,"POST",base+"shutdown",ops_env,body))
+    assert status==400 and len(calls)==1
+    body["out_of_band"]=True
+    status,_=asyncio.run(call(app,"POST",base+"shutdown",ops_env,body))
+    assert status==202 and calls[-1]=={"op":"shutdown_execute","actor":"admin",**body}

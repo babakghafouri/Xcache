@@ -4,12 +4,12 @@ export const pages=[
  ['apps','Apps Usage','◷'],['cdns','Gaming CDN','◫'],['users','Clients','◎'],
  ['geo','Geography','◉'],['asn','ASN Usage','◉'],['live','Live logs','≋'],
  ['collector','Collector health','◈'],['reports','Bandwidth Reports','▤'],
- ['settings','Alert settings','⚙'],['operations','XCache Maintenance','⏻'],['updates','Update Center','⇧'],['control','Control Center','⌘'],['assistant','AI Assistant','✧'],
+ ['settings','Alert settings','⚙'],['operations','XCache Maintenance','⏻'],['updates','Update Center','⇧'],['information','Information','ⓘ'],['control','Control Center','⌘'],['assistant','AI Assistant','✧'],
 ];
 export const navigationGroups=[
  {id:'monitoring',label:'Monitoring',keys:['overview','insights','live','collector']},
  {id:'analytics',label:'Analytics',keys:['apps','users','geo','asn','reports']},
- {id:'management',label:'Management',keys:['operations','updates','control','assistant','settings']},
+ {id:'management',label:'Management',keys:['operations','updates','information','control','assistant','settings']},
 ];
 export const contextualPages={cdns:'apps'};
 const pageIds=new Set(pages.map(([id])=>id));

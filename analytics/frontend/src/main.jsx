@@ -31,6 +31,7 @@ const Assistant=lazy(()=>import('./Assistant').then(m=>({default:m.Assistant})))
 
 const ApplianceOperations=lazy(()=>import('./ApplianceOperations').then(m=>({default:m.ApplianceOperations})));
 const UpdateCenter=lazy(()=>import('./UpdateCenter').then(m=>({default:m.UpdateCenter})));
+const Information=lazy(()=>import('./Information').then(m=>({default:m.Information})));
 const Reports=lazy(()=>import('./Reports').then(m=>({default:m.Reports})));
 const ControlCenter=lazy(()=>import('./ControlCenter').then(m=>({default:m.ControlCenter})));
 const periods=[['15m','15 minutes'],['1h','Last hour'],['24h','24 hours'],['7d','7 days'],['30d','30 days'],['custom','Custom']];
@@ -67,6 +68,7 @@ function App(){
  {tab==='settings'&&<Settings onNavigate={navigate}/>}
  {tab==='operations'&&<ApplianceOperations/>}
  {tab==='updates'&&<UpdateCenter/>}
+ {tab==='information'&&<Information/>}
  {tab==='reports'&&<Reports refresh={refresh}/>}
  {tab==='assistant'&&<Assistant/>}
  </Suspense>

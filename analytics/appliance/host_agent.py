@@ -51,6 +51,9 @@ GROW_CONFIRMATION = re.compile(r"GROW [a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12
 PASSWORD_ROLLBACK = "/opt/xcache-analytics/analytics/.env.password-rollback"
 PASSWORD_FORMAT = re.compile(r"[A-Za-z0-9._~!@%+=,:/-]{16,72}\Z")
 TERMINAL = {"succeeded", "failed", "interrupted"}
+POWEROFF_APPROVAL = "/etc/xcache/remote-poweroff-approved"
+POWEROFF_MARKER = b"XCACHE REMOTE POWEROFF: OOB RECOVERY VERIFIED\n"
+POWEROFF = ("/usr/bin/systemctl", "--no-block", "poweroff")
 ACTOR = re.compile(r"[A-Za-z0-9_.-]{1,72}\Z")
 IDENT = re.compile(r"[a-f0-9]{32}\Z")
 UNITS = ("xcache-autotune.service", "xcache-lancache.service", "xcache-analytics.service")
@@ -689,6 +692,123 @@ def update_upgrade_preview(runner):
                 "apply_supported":False,"reason":"APT simulation unavailable; no upgrade applied."}
 
 
+def host_information(runner, now=time.time):
+    """Bounded read-only host configuration, no guessed public WAN address."""
+    deadline = time.monotonic() + 13
+    out = {"observed_at":now(),"os":None,"version":None,"cpu_model":None,"logical_cpus":None,
+           "memory_bytes":None,"uptime_seconds":None,"boot_time":None,"timezone":None,
+           "clock_synced":None,"primary_interface":None,"addresses":[],"gateway":None,
+           "mac":None,"driver":None,"queues":None,"resolver_addresses":[],"cache_bindings":[],
+           "backend_revision":None,"frontend_revision":None}
+    def read(argv, timeout=2):
+        remaining=deadline-time.monotonic()
+        if remaining<=0:
+            raise TimeoutError()
+        result=runner(argv, timeout=min(timeout,remaining))
+        if result.returncode or len(result.stdout)>1024*1024:
+            raise ValueError()
+        return result.stdout.strip()
+    def clean(value, size=160):
+        return value if isinstance(value,str) and 0<len(value)<=size and value.isprintable() else None
+    def ip(value):
+        try:return str(ipaddress.ip_address(value))
+        except (ValueError,TypeError):return None
+    try:
+        for line in read(("/usr/bin/cat","/etc/os-release")).splitlines():
+            key,sep,value=line.partition("=")
+            if sep and key=="PRETTY_NAME":out["os"]=clean(value.strip('"').strip("'"))
+            if sep and key=="VERSION_ID":out["version"]=clean(value.strip('"').strip("'"),32)
+    except Exception:pass
+    try:
+        cpu=read(("/usr/bin/cat","/proc/cpuinfo"))
+        rows=[line.split(":",1) for line in cpu.splitlines() if ":" in line]
+        models=[value.strip() for key,value in rows if key.strip()=="model name"]
+        out["cpu_model"]=clean(models[0]) if models else None
+        count=sum(key.strip()=="processor" for key,_ in rows)
+        out["logical_cpus"]=count if count>0 else None
+    except Exception:pass
+    try:
+        memory=read(("/usr/bin/cat","/proc/meminfo"))
+        m=re.search(r"^MemTotal:\s+(\d+)\s+kB$",memory,re.M)
+        if m and int(m[1])<2**43:out["memory_bytes"]=int(m[1])*1024
+    except Exception:pass
+    try:
+        uptime=float(read(("/usr/bin/cat","/proc/uptime")).split()[0])
+        if 0<=uptime<2**40:
+            out["uptime_seconds"]=int(uptime)
+            out["boot_time"]=int(now()-uptime)
+    except Exception:pass
+    try:
+        tz=read(("/usr/bin/timedatectl","show","-p","Timezone","-p","NTPSynchronized"))
+        fields=dict(line.split("=",1) for line in tz.splitlines())
+        out["timezone"]=clean(fields.get("Timezone"),96)
+        if fields.get("NTPSynchronized") in ("yes","no"):
+            out["clock_synced"]=fields["NTPSynchronized"]=="yes"
+    except Exception:pass
+    try:
+        routes=json.loads(read(("/usr/sbin/ip","-j","route","show","default")))
+        routes=[row for row in routes if row.get("dst")=="default" and isinstance(row.get("dev"),str)
+                and isinstance(row.get("metric",0),int)]
+        if routes:
+            lowest=min(r.get("metric",0) for r in routes)
+            selected=[r for r in routes if r.get("metric",0)==lowest]
+            if len(selected)==1:
+                route=selected[0]
+                dev=route["dev"]
+                if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,14}",dev):
+                    out["primary_interface"]=dev
+                    out["gateway"]=ip(route.get("gateway"))
+                    addresses=json.loads(read(("/usr/sbin/ip","-j","address","show")))
+                    row=next((x for x in addresses if x.get("ifname")==dev),{})
+                    mac=row.get("address")
+                    if isinstance(mac,str) and re.fullmatch(r"(?:[a-fA-F0-9]{2}:){5}[a-fA-F0-9]{2}",mac):
+                        out["mac"]=mac
+                    for a in row.get("addr_info",[])[:32]:
+                        value=ip(a.get("local"));prefix=a.get("prefixlen")
+                        if value and type(prefix) is int and 0<=prefix<=ipaddress.ip_address(value).max_prefixlen:
+                            out["addresses"].append(value+"/"+str(prefix))
+                    try:
+                        driver=read(("/usr/sbin/ethtool","-i",dev),timeout=1)
+                        for line in driver.splitlines():
+                            key,sep,value=line.partition(":")
+                            if sep and key=="driver":out["driver"]=clean(value.strip(),96)
+                    except Exception:pass
+                    try:
+                        queues=Path("/sys/class/net")/dev/"queues"
+                        if queues.is_dir():
+                            counts={"rx":len(list(queues.glob("rx-*"))),"tx":len(list(queues.glob("tx-*")))}
+                            if any(counts.values()):out["queues"]=counts
+                    except OSError:pass
+    except Exception:pass
+    try:
+        for line in read(("/usr/bin/cat","/etc/resolv.conf")).splitlines():
+            parts=line.split()
+            if len(parts)==2 and parts[0]=="nameserver":
+                address=ip(parts[1])
+                if address and address not in out["resolver_addresses"] and len(out["resolver_addresses"])<8:
+                    out["resolver_addresses"].append(address)
+    except Exception:pass
+    try:
+        bindings=json.loads(read(("/usr/bin/docker","container","inspect","--format",
+                                  "{{json .NetworkSettings.Ports}}","lancache")))
+        for port in ("80/tcp","443/tcp"):
+            for row in (bindings.get(port) or [])[:8]:
+                address=ip(row.get("HostIp"))
+                published=row.get("HostPort")
+                if address is not None and isinstance(published,str) and published.isdigit() and 0<int(published)<=65535:
+                    out["cache_bindings"].append({"address":address,"port":int(published),"container_port":port})
+    except Exception:pass
+    for part in ("backend","frontend"):
+        try:
+            revision=json.loads(read(("/usr/bin/docker","container","inspect","--format",
+                '{{json (index .Config.Labels "org.opencontainers.image.revision")}}',
+                "lancache-analytics-"+part+"-1"),timeout=1))
+            if isinstance(revision,str) and UPDATE_REVISION.fullmatch(revision):
+                out[part+"_revision"]=revision
+        except Exception:pass
+    return out
+
+
 class Agent:
     restore_paths = RESTORE_PATHS
     compose_restore_path = COMPOSE
@@ -724,6 +844,8 @@ class Agent:
             self.jobs = json.loads(p.read_text())
             for job in self.jobs:
                 if job["state"] not in TERMINAL:
+                    if job["action"] == "shutdown" and job["state"] == "shutdown_requested":
+                        job["power_state"] = ("boot_changed_after_request" if job["boot_id"] != self.boot() else "request_interrupted")
                     job["state"] = ("succeeded" if job["action"] == "reboot" and
                                     job["state"] == "reboot_requested" and
                                     job["boot_id"] != self.boot() else "interrupted")
@@ -753,7 +875,7 @@ class Agent:
         self.restore_plans = {k: v for k, v in self.restore_plans.items() if v["expires"] > now}
         self.grow_plans = {k: v for k, v in self.grow_plans.items() if v["expires"] > now}
         for job in self.jobs:
-            if job["state"] == "reboot_requested" and now - job["created_at"] > 180:
+            if job["state"] in ("reboot_requested","shutdown_requested") and now - job["created_at"] > 180:
                 job.update(state="failed", finished_at=now)
                 self.persist()
 
@@ -895,7 +1017,7 @@ class Agent:
     def worker(self, job, plan=None, password=None):
         self.delay(2)  # Return to the browser before potentially restarting it.
         with self.lock:
-            job["state"] = "reboot_requested" if job["action"] == "reboot" else "running"
+            job["state"] = {"reboot":"reboot_requested","shutdown":"shutdown_requested"}.get(job["action"],"running")
             self.persist()
         try:
             if job["action"] == "backup":
@@ -916,6 +1038,14 @@ class Agent:
                 finally:
                     with self.update_lock:
                         self.update_snapshot = None
+            elif job["action"] == "shutdown":
+                if not self.shutdown_ready():
+                    raise RuntimeError("Poweroff approval or guard changed")
+                result = self.runner(POWEROFF,timeout=15)
+                if result.returncode:
+                    raise RuntimeError("Poweroff request failed")
+                # Request accepted, not a proof of power loss. Reconcile only on next agent start.
+                return
             elif job["action"] == "reboot":
                 result = self.runner(("/usr/bin/systemctl", "--no-block", "reboot"), timeout=15)
                 if result.returncode:
@@ -1209,6 +1339,72 @@ class Agent:
             success = next((j.get("finished_at") for j in reversed(self.jobs) if j["action"] == "updates-refresh" and j["actor"] == actor and j["state"] == "succeeded"), None)
         return {**snapshot, "refresh_supported": update_refresh_ready(self.runner), "refresh_job":latest, "last_refresh":success, "operation_busy":active}
 
+    def power_profile_ready(self):
+        # Adaptive profile: verify active reviewed bridge guard, exact Compose,
+        # current XFS identity and enabled managed startup units.
+        try:
+            if not self.bridge_guard_ready():
+                return False
+            compose=self.current_file(COMPOSE)
+            if compose is None or digest(compose)!=COMPOSE_SHA:
+                return False
+            raw=self.current_file(STORAGE)
+            if raw is None or json.loads(raw)!={"mount":"/mnt/lancache","uuid":self.mounted_uuid()}:
+                return False
+            for unit in UNITS:
+                result=self.runner(("/usr/bin/systemctl","is-enabled",unit),timeout=2)
+                if result.returncode or result.stdout.strip()!="enabled":
+                    return False
+            return True
+        except Exception:
+            return False
+
+    def shutdown_ready(self):
+        try:
+            # Root opt-in after verifying ESXi/iLO/physical console can power on
+            # this exact host. No API writes this marker.
+            return safe_read(Path(POWEROFF_APPROVAL))==POWEROFF_MARKER and self.power_profile_ready()
+        except Exception:
+            return False
+
+    def shutdown_status(self,actor):
+        with self.lock:
+            self.expire()
+            busy=any(j["state"] not in TERMINAL for j in self.jobs)
+            latest=next((dict(j) for j in reversed(self.jobs) if j["action"]=="shutdown" and j["actor"]==actor),None)
+        return {"supported":self.shutdown_ready(),"busy":busy,"job":latest}
+
+    def shutdown_challenge(self,actor):
+        with self.lock:
+            self.expire()
+            if not self.shutdown_ready() or any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409,"Shutdown unavailable or another operation active")
+            if len(self.pending)>=128:
+                raise Rejected(429,"Too many pending confirmations")
+            nonce=secrets.token_hex(32)
+            self.pending[digest(nonce.encode())]=(self.now()+60,actor,"shutdown","host")
+            return {"nonce":nonce,"expires_in":60}
+
+    def shutdown_submit(self,actor,nonce,confirmation,out_of_band):
+        if not isinstance(nonce,str) or not HEX64.fullmatch(nonce) or confirmation!="SHUTDOWN" or out_of_band is not True:
+            raise Rejected(400,"Invalid shutdown confirmation")
+        with self.lock:
+            self.expire()
+            key=digest(nonce.encode())
+            if self.pending.get(key,(0,))[1:]!=(actor,"shutdown","host"):
+                raise Rejected(409,"Confirmation expired, used or mismatched")
+            if not self.shutdown_ready() or any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409,"Shutdown unavailable or another operation active")
+            del self.pending[key]
+            job={"id":secrets.token_hex(16),"actor":actor,"action":"shutdown","target":"host",
+                 "state":"queued","created_at":self.now(),"boot_id":self.boot()}
+            self.jobs.append(job)
+            self.jobs=self.jobs[-30:]
+            self.persist()
+            LOG.info("accepted shutdown id=%s actor=%s",job["id"],actor)
+            threading.Thread(target=self.worker,args=(job,),daemon=True).start()
+            return dict(job)
+
     def updates_challenge(self, actor):
         with self.lock:
             self.expire()
@@ -1260,7 +1456,9 @@ class Agent:
                  "storage_execute":{"op","actor","nonce","confirmation"},
                  "network_status":{"op","actor"}, "network_preview":{"op","actor","fields"},
                  "updates_status":{"op","actor"}, "updates_preview":{"op","actor"},
-                 "updates_challenge":{"op","actor"}, "updates_refresh":{"op","actor","nonce","confirmation"}}
+                 "updates_challenge":{"op","actor"}, "updates_refresh":{"op","actor","nonce","confirmation"},
+                 "information":{"op","actor"}, "shutdown_status":{"op","actor"},
+                 "shutdown_challenge":{"op","actor"}, "shutdown_execute":{"op","actor","nonce","confirmation","out_of_band"}}
         if not isinstance(op, str) or op not in valid or set(data) != valid[op]:
             raise Rejected(400, "Invalid operation")
         if op == "status":
@@ -1276,6 +1474,19 @@ class Agent:
         if op == "password_execute":
             return self.password_submit(actor, data["nonce"], data["confirmation"],
                                         data["current_password"], data["new_password"])
+        if op == "shutdown_status":
+            return self.shutdown_status(actor)
+        if op == "shutdown_challenge":
+            return self.shutdown_challenge(actor)
+        if op == "shutdown_execute":
+            return self.shutdown_submit(actor,data["nonce"],data["confirmation"],data["out_of_band"])
+        if op == "information":
+            if not self.update_lock.acquire(blocking=False):
+                raise Rejected(409,"Host inventory busy")
+            try:
+                return host_information(self.runner,self.now)
+            finally:
+                self.update_lock.release()
         if op == "updates_status":
             return self.updates_status(actor)
         if op == "updates_preview":
@@ -1416,6 +1627,9 @@ class LegacyAgent(Agent):
             if not self.legacy_guard_ready(boot=True):
                 raise RuntimeError("Legacy boot guard/restart policies not verified")
         return self.legacy_runner(argv, timeout=timeout)
+
+    def power_profile_ready(self):
+        return self.legacy_guard_ready(boot=True)
 
     def legacy_scope(self, action, target):
         if action == "restart":
