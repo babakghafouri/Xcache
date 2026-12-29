@@ -689,6 +689,123 @@ def update_upgrade_preview(runner):
                 "apply_supported":False,"reason":"APT simulation unavailable; no upgrade applied."}
 
 
+def host_information(runner, now=time.time):
+    """Bounded read-only host configuration, no guessed public WAN address."""
+    deadline = time.monotonic() + 13
+    out = {"observed_at":now(),"os":None,"version":None,"cpu_model":None,"logical_cpus":None,
+           "memory_bytes":None,"uptime_seconds":None,"boot_time":None,"timezone":None,
+           "clock_synced":None,"primary_interface":None,"addresses":[],"gateway":None,
+           "mac":None,"driver":None,"queues":None,"resolver_addresses":[],"cache_bindings":[],
+           "backend_revision":None,"frontend_revision":None}
+    def read(argv, timeout=2):
+        remaining=deadline-time.monotonic()
+        if remaining<=0:
+            raise TimeoutError()
+        result=runner(argv, timeout=min(timeout,remaining))
+        if result.returncode or len(result.stdout)>1024*1024:
+            raise ValueError()
+        return result.stdout.strip()
+    def clean(value, size=160):
+        return value if isinstance(value,str) and 0<len(value)<=size and value.isprintable() else None
+    def ip(value):
+        try:return str(ipaddress.ip_address(value))
+        except (ValueError,TypeError):return None
+    try:
+        for line in read(("/usr/bin/cat","/etc/os-release")).splitlines():
+            key,sep,value=line.partition("=")
+            if sep and key=="PRETTY_NAME":out["os"]=clean(value.strip('"').strip("'"))
+            if sep and key=="VERSION_ID":out["version"]=clean(value.strip('"').strip("'"),32)
+    except Exception:pass
+    try:
+        cpu=read(("/usr/bin/cat","/proc/cpuinfo"))
+        rows=[line.split(":",1) for line in cpu.splitlines() if ":" in line]
+        models=[value.strip() for key,value in rows if key.strip()=="model name"]
+        out["cpu_model"]=clean(models[0]) if models else None
+        count=sum(key.strip()=="processor" for key,_ in rows)
+        out["logical_cpus"]=count if count>0 else None
+    except Exception:pass
+    try:
+        memory=read(("/usr/bin/cat","/proc/meminfo"))
+        m=re.search(r"^MemTotal:\s+(\d+)\s+kB$",memory,re.M)
+        if m and int(m[1])<2**43:out["memory_bytes"]=int(m[1])*1024
+    except Exception:pass
+    try:
+        uptime=float(read(("/usr/bin/cat","/proc/uptime")).split()[0])
+        if 0<=uptime<2**40:
+            out["uptime_seconds"]=int(uptime)
+            out["boot_time"]=int(now()-uptime)
+    except Exception:pass
+    try:
+        tz=read(("/usr/bin/timedatectl","show","-p","Timezone","-p","NTPSynchronized"))
+        fields=dict(line.split("=",1) for line in tz.splitlines())
+        out["timezone"]=clean(fields.get("Timezone"),96)
+        if fields.get("NTPSynchronized") in ("yes","no"):
+            out["clock_synced"]=fields["NTPSynchronized"]=="yes"
+    except Exception:pass
+    try:
+        routes=json.loads(read(("/usr/sbin/ip","-j","route","show","default")))
+        routes=[row for row in routes if row.get("dst")=="default" and isinstance(row.get("dev"),str)
+                and isinstance(row.get("metric",0),int)]
+        if routes:
+            lowest=min(r.get("metric",0) for r in routes)
+            selected=[r for r in routes if r.get("metric",0)==lowest]
+            if len(selected)==1:
+                route=selected[0]
+                dev=route["dev"]
+                if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,14}",dev):
+                    out["primary_interface"]=dev
+                    out["gateway"]=ip(route.get("gateway"))
+                    addresses=json.loads(read(("/usr/sbin/ip","-j","address","show")))
+                    row=next((x for x in addresses if x.get("ifname")==dev),{})
+                    mac=row.get("address")
+                    if isinstance(mac,str) and re.fullmatch(r"(?:[a-fA-F0-9]{2}:){5}[a-fA-F0-9]{2}",mac):
+                        out["mac"]=mac
+                    for a in row.get("addr_info",[])[:32]:
+                        value=ip(a.get("local"));prefix=a.get("prefixlen")
+                        if value and type(prefix) is int and 0<=prefix<=ipaddress.ip_address(value).max_prefixlen:
+                            out["addresses"].append(value+"/"+str(prefix))
+                    try:
+                        driver=read(("/usr/sbin/ethtool","-i",dev),timeout=1)
+                        for line in driver.splitlines():
+                            key,sep,value=line.partition(":")
+                            if sep and key=="driver":out["driver"]=clean(value.strip(),96)
+                    except Exception:pass
+                    try:
+                        queues=Path("/sys/class/net")/dev/"queues"
+                        if queues.is_dir():
+                            counts={"rx":len(list(queues.glob("rx-*"))),"tx":len(list(queues.glob("tx-*")))}
+                            if any(counts.values()):out["queues"]=counts
+                    except OSError:pass
+    except Exception:pass
+    try:
+        for line in read(("/usr/bin/cat","/etc/resolv.conf")).splitlines():
+            parts=line.split()
+            if len(parts)==2 and parts[0]=="nameserver":
+                address=ip(parts[1])
+                if address and address not in out["resolver_addresses"] and len(out["resolver_addresses"])<8:
+                    out["resolver_addresses"].append(address)
+    except Exception:pass
+    try:
+        bindings=json.loads(read(("/usr/bin/docker","container","inspect","--format",
+                                  "{{json .NetworkSettings.Ports}}","lancache")))
+        for port in ("80/tcp","443/tcp"):
+            for row in (bindings.get(port) or [])[:8]:
+                address=ip(row.get("HostIp"))
+                published=row.get("HostPort")
+                if address is not None and isinstance(published,str) and published.isdigit() and 0<int(published)<=65535:
+                    out["cache_bindings"].append({"address":address,"port":int(published),"container_port":port})
+    except Exception:pass
+    for part in ("backend","frontend"):
+        try:
+            revision=json.loads(read(("/usr/bin/docker","container","inspect","--format",
+                '{{json (index .Config.Labels "org.opencontainers.image.revision")}}',
+                "lancache-analytics-"+part+"-1"),timeout=1))
+            if isinstance(revision,str) and UPDATE_REVISION.fullmatch(revision):
+                out[part+"_revision"]=revision
+        except Exception:pass
+    return out
+
+
 class Agent:
     restore_paths = RESTORE_PATHS
     compose_restore_path = COMPOSE
@@ -1260,7 +1377,8 @@ class Agent:
                  "storage_execute":{"op","actor","nonce","confirmation"},
                  "network_status":{"op","actor"}, "network_preview":{"op","actor","fields"},
                  "updates_status":{"op","actor"}, "updates_preview":{"op","actor"},
-                 "updates_challenge":{"op","actor"}, "updates_refresh":{"op","actor","nonce","confirmation"}}
+                 "updates_challenge":{"op","actor"}, "updates_refresh":{"op","actor","nonce","confirmation"},
+                 "information":{"op","actor"}}
         if not isinstance(op, str) or op not in valid or set(data) != valid[op]:
             raise Rejected(400, "Invalid operation")
         if op == "status":
@@ -1276,6 +1394,13 @@ class Agent:
         if op == "password_execute":
             return self.password_submit(actor, data["nonce"], data["confirmation"],
                                         data["current_password"], data["new_password"])
+        if op == "information":
+            if not self.update_lock.acquire(blocking=False):
+                raise Rejected(409,"Host inventory busy")
+            try:
+                return host_information(self.runner,self.now)
+            finally:
+                self.update_lock.release()
         if op == "updates_status":
             return self.updates_status(actor)
         if op == "updates_preview":

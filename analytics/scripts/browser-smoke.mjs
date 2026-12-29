@@ -352,6 +352,15 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await page.unroute(/\/api\/appliance\/updates\/status(?:\?|$)/);
  await page.unroute(/\/api\/appliance\/updates\/challenge$/);
  await page.unroute(/\/api\/appliance\/updates\/refresh$/);
+ await go('Information');
+ await page.getByRole('heading',{name:'Information',exact:true}).waitFor();
+ await page.getByText('Host information unavailable.',{exact:false}).waitFor();
+ await page.route(/\/api\/appliance\/information(?:\?|$)/,route=>route.fulfill({json:{observed_at:1700000000,timezone:'Asia/Tehran',clock_synced:true,os:'Ubuntu 24.04 LTS',primary_interface:'ens34',addresses:['192.0.2.2/24'],logical_cpus:12,memory_bytes:17179869184,backend_revision:'abc1234'}}));
+ await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await page.getByText('Asia/Tehran',{exact:true}).waitFor();
+ await page.getByText('Synchronized',{exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Shut down (not enabled)',exact:true}).isEnabled(),false);
+ await page.unroute(/\/api\/appliance\/information(?:\?|$)/);
  await go('XCache Maintenance');
  await page.getByRole('heading',{name:'XCache Maintenance',exact:true}).waitFor();
  assert.equal(await page.getByRole('group',{name:'Dashboard time range'}).count(),0);

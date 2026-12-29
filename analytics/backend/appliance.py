@@ -246,6 +246,11 @@ def updates_refresh(request: Request, body: UpdateRefresh):
     return relay({"op":"updates_refresh","actor":actor(request,mutate=True),**body.model_dump()})
 
 
+@router.get("/information")
+def information(request: Request):
+    return relay({"op":"information","actor":actor(request,sensitive=True)})
+
+
 @router.get("/network/status")
 def network_status(request: Request):
     return relay({"op":"network_status","actor":actor(request,sensitive=True)})
