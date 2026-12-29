@@ -21,6 +21,7 @@ grep -Fq "$uuid" /etc/fstab || { echo 'Configure persistent mount by UUID first.
 if [[ ${1:-} == --analytics ]]; then
   [[ "$src" == /opt/xcache-analytics/appliance ]] || { echo 'For Analytics clone this repository as /opt/xcache-analytics.' >&2; exit 1; }
   [[ ! -e /opt/xcache-analytics/analytics/.env && ! -e /usr/local/sbin/xcache-analytics-profile && ! -e /etc/systemd/system/xcache-analytics.service ]] || { echo 'Existing Analytics: refuse overwrite.' >&2; exit 1; }
+  [[ ! -e /usr/local/sbin/xcache-dashboard-password && ! -L /usr/local/sbin/xcache-dashboard-password && ! -e /usr/local/sbin/xcache-initial-setup && ! -L /usr/local/sbin/xcache-initial-setup ]] || { echo 'Existing password/setup helper: refuse overwrite.' >&2; exit 1; }
 fi
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends docker.io docker-compose-v2 docker-buildx git curl ca-certificates sysstat ethtool xfsprogs
@@ -63,25 +64,29 @@ systemctl enable --now xcache-lancache.service
 docker exec lancache nginx -t
 if [[ ${1:-} == --analytics ]]; then
   install -m 755 "$src/bin/xcache-analytics-profile" /usr/local/sbin/
+  install -o root -g root -m 755 "$src/console/xcache-dashboard-password" /usr/local/sbin/xcache-dashboard-password
+  install -o root -g root -m 755 "$src/console/xcache-initial-setup" /usr/local/sbin/xcache-initial-setup
   install -m 644 "$src/systemd/xcache-analytics.service" /etc/systemd/system/
   mkdir -p /mnt/lancache/.xcache-metrics /opt/xcache-analytics/analytics/geoip
   cd /opt/xcache-analytics/analytics
   python3 - <<'PY'
-import pathlib,secrets
+import os,pathlib,secrets
 p=pathlib.Path('.env')
-values={'CLICKHOUSE_PASSWORD':secrets.token_urlsafe(32),'DASHBOARD_USER':'admin','DASHBOARD_PASSWORD':secrets.token_urlsafe(32),'LANCACHE_LOG_DIR':'/mnt/lancache/logs','CACHE_CAPACITY_PATH':'/mnt/lancache/.xcache-metrics','DASHBOARD_BIND':'127.0.0.1','DASHBOARD_PORT':'8088'}
+values={'CLICKHOUSE_PASSWORD':secrets.token_urlsafe(32),'DASHBOARD_USER':'admin','DASHBOARD_PASSWORD':'xcache','DASHBOARD_SETUP_REQUIRED':'1','LANCACHE_LOG_DIR':'/mnt/lancache/logs','CACHE_CAPACITY_PATH':'/mnt/lancache/.xcache-metrics','DASHBOARD_BIND':'127.0.0.1','DASHBOARD_PORT':'8088'}
 out=[]
 for line in pathlib.Path('.env.example').read_text().splitlines():
  k=line.partition('=')[0]
  out.append(k+'='+values.pop(k) if k in values else line)
 out.extend(k+'='+v for k,v in values.items())
-with p.open('x') as f:f.write('\n'.join(out)+'\n')
-p.chmod(0o600)
+fd=os.open(p,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+with os.fdopen(fd,'w') as f:
+    f.write('\n'.join(out)+'\n');f.flush();os.fsync(f.fileno())
 PY
   /usr/local/sbin/xcache-analytics-profile
   docker compose -f docker-compose.yml -f /etc/xcache/analytics.generated.json config -q
   docker compose -f docker-compose.yml -f /etc/xcache/analytics.generated.json build
   systemctl daemon-reload
   systemctl enable --now xcache-analytics.service
+  echo "Dashboard is locked until local initial setup. Run sudo /usr/local/sbin/xcache-initial-setup on the administrator console; do not enable any management proxy yet."
 fi
 echo 'Appliance services installed; pilot before DNS cutover.'

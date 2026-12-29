@@ -7,6 +7,14 @@ const error=document.getElementById('loginError');
 const submit=document.getElementById('submitBtn');
 const buttonText=document.getElementById('buttonText');
 
+// The default credential is never accepted by the dashboard gateway.
+fetch('/auth/setup-state',{cache:'no-store',credentials:'same-origin'}).then(response=>response.ok?response.json():null).then(state=>{
+  if(state?.required===true){
+    form.hidden=true;
+    document.getElementById('initialSetupNotice').hidden=false;
+  }
+}).catch(()=>{});
+
 // A direct login URL in a new tab need not demand credentials again.
 fetch('/auth/session',{cache:'no-store',credentials:'same-origin'}).then(response=>{
   if(response.status===204)location.replace('/');
@@ -39,6 +47,7 @@ form.addEventListener('submit',async e=>{
     if(response.status===204){location.replace('/');return}
     if(response.status===429)message='Too many attempts. Please wait a minute.';
     else if(response.status===401)message='Incorrect username or password.';
+    else if(response.status===423){form.hidden=true;document.getElementById('initialSetupNotice').hidden=false;return}
     else if(response.status===403)message='Open your secured HTTPS address or local SSH tunnel.';
   }catch{password.value='';}
   error.textContent=message;
