@@ -1,0 +1,20 @@
+name: XCache signed service update rehearsal
+on:
+  pull_request:
+    paths: ['analytics/appliance/service-update.py','analytics/appliance/tests/service_update_rehearsal.py','.github/workflows/xcache-service-updates.yml']
+  push:
+    paths: ['analytics/appliance/service-update.py','analytics/appliance/tests/service_update_rehearsal.py','.github/workflows/xcache-service-updates.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signed-service-rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xfsprogs nftables
+      - name: Real cache and collector image transitions, health rollback and same-version ClickHouse backup
+        run: sudo -n env GITHUB_ACTIONS=true python3 -B analytics/appliance/tests/service_update_rehearsal.py

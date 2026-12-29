@@ -1,0 +1,53 @@
+name: XCache verify actual service pair
+on:
+  workflow_dispatch:
+    inputs:
+      service:
+        description: Fixed service to rehearse (no publication)
+        type: choice
+        options: [cache, collector]
+        required: true
+      previous_digest:
+        description: Exact installed OCI digest (sha256:...)
+        type: string
+        required: true
+      candidate_digest:
+        description: Exact candidate OCI digest (sha256:...)
+        type: string
+        required: true
+      release_version:
+        description: Reviewed service release version
+        type: string
+        required: true
+      sequence:
+        description: Monotonic service release sequence
+        type: number
+        required: true
+permissions:
+  contents: read
+jobs:
+  actual-pair:
+    if: github.ref == 'refs/heads/main' && github.repository == 'babakghafouri/Xcache'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xfsprogs nftables
+      - name: Rehearse exact published pair in disposable VM
+        env:
+          PAIR_KIND: ${{ inputs.service }}
+          PAIR_PREVIOUS: ${{ inputs.previous_digest }}
+          PAIR_CANDIDATE: ${{ inputs.candidate_digest }}
+          PAIR_VERSION: ${{ inputs.release_version }}
+          PAIR_SEQUENCE: ${{ inputs.sequence }}
+        run: |
+          sudo -n env GITHUB_ACTIONS=true GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_SHA="$GITHUB_SHA" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+            python3 -B analytics/appliance/tests/service_update_rehearsal.py --actual-kind "$PAIR_KIND" --previous-digest "$PAIR_PREVIOUS" --candidate-digest "$PAIR_CANDIDATE" --release-version "$PAIR_VERSION" --sequence "$PAIR_SEQUENCE" --evidence-out "$RUNNER_TEMP/service-evidence.json"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: xcache-service-evidence-${{ inputs.service }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/service-evidence.json
+          if-no-files-found: error
+          retention-days: 30

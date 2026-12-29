@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 from backend.ops_origins import management_origins, policy_for_headers
+from backend.product_release import release_cache
+from backend.service_release import service_catalog_cache
 
 router = APIRouter(prefix="/api/appliance")
 HEX = re.compile(r"[0-9a-f]{64}\Z")
@@ -252,6 +254,25 @@ def storage_prepare_execute(request: Request, body: StoragePreparationExecution)
     return relay({"op":"storage_prepare_execute","actor":actor(request,mutate=True),**body.model_dump()})
 
 
+def product_release_inventory(operator):
+    try:
+        return relay({"op":"product_release_identity","actor":operator})
+    except HTTPException:
+        return None
+
+
+@router.get("/product-release/status")
+def product_release_status(request: Request):
+    operator=actor(request,sensitive=True)
+    return release_cache.check(product_release_inventory(operator))
+
+
+@router.post("/product-release/check")
+def product_release_check(request: Request, body: EmptyAdminRequest):
+    operator=actor(request,mutate=True)
+    return release_cache.check(product_release_inventory(operator),force=True)
+
+
 @router.get("/updates/status")
 def updates_status(request: Request):
     # Inventory is management-only; OS package installation is not exposed.
@@ -286,6 +307,44 @@ class FrontendUpdateExecution(BaseModel):
     out_of_band: StrictBool
 
 
+class ServiceReview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["cache","collector"]
+
+
+class ServiceExecution(ServiceReview):
+    nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: Literal["UPDATE"]
+    out_of_band: StrictBool
+
+
+@router.get("/updates/service/status")
+def service_update_status(request: Request):
+    return relay({"op":"service_update_status","actor":actor(request,sensitive=True)})
+
+
+@router.post("/updates/service/check")
+def service_update_check(request: Request, body: ServiceReview):
+    username=actor(request,mutate=True)
+    release=service_catalog_cache.check()
+    if release["state"]!="available":
+        return {"catalog_state":release["state"],"services":{}}
+    result=relay({"op":"service_catalog","actor":username,"kind":body.kind,
+                  "manifest":release["manifest"],"signature":release["signature"]})
+    return {"catalog_state":"reviewed",**result}
+
+
+@router.post("/updates/service/challenge")
+def service_update_challenge(request: Request, body: ServiceReview):
+    return relay({"op":"service_update_challenge","actor":actor(request,mutate=True),"kind":body.kind})
+
+
+@router.post("/updates/service/execute",status_code=202)
+def service_update_execute(request: Request, body: ServiceExecution):
+    if not body.out_of_band:raise HTTPException(400,"Confirm independent recovery access")
+    return relay({"op":"service_update_execute","actor":actor(request,mutate=True),**body.model_dump()})
+
+
 @router.post("/updates/frontend/challenge")
 def frontend_update_challenge(request: Request, body: EmptyAdminRequest):
     return relay({"op":"frontend_update_challenge","actor":actor(request,mutate=True)})
@@ -296,6 +355,46 @@ def frontend_update_execute(request: Request, body: FrontendUpdateExecution):
     if not body.out_of_band:
         raise HTTPException(400,"Confirm independent recovery access")
     return relay({"op":"frontend_update_execute","actor":actor(request,mutate=True),**body.model_dump()})
+
+def product_candidate():
+    bundle=release_cache.approved_bundle()
+    if not bundle:
+        raise HTTPException(409,"No fresh verified newer release available")
+    return bundle["sha256"]
+
+
+def product_bundle(bundle):
+    if not bundle:return {"candidate":None,"manifest":None,"signature":None}
+    raw=bundle["raw"];signature=bundle["signature"]
+    if not isinstance(raw,bytes) or not 1<=len(raw)<=4096 or not isinstance(signature,bytes) or len(signature)!=64:
+        raise HTTPException(409,"Release exceeds reviewed worker format")
+    return {"candidate":bundle["sha256"],"manifest":base64.b64encode(raw).decode(),
+            "signature":base64.b64encode(signature).decode()}
+
+
+
+@router.get("/product-release/install/status")
+def product_install_status(request: Request):
+    operator=actor(request,sensitive=True)
+    bundle=release_cache.approved_bundle()
+    return relay({"op":"product_update_status","actor":operator,**product_bundle(bundle)})
+
+
+@router.post("/product-release/install/challenge")
+def product_install_challenge(request: Request, body: EmptyAdminRequest):
+    operator=actor(request,mutate=True)
+    bundle=release_cache.approved_bundle()
+    if not bundle:raise HTTPException(409,"No fresh verified newer release available")
+    return relay({"op":"product_update_challenge","actor":operator,**product_bundle(bundle)})
+
+
+@router.post("/product-release/install/execute",status_code=202)
+def product_install_execute(request: Request, body: FrontendUpdateExecution):
+    operator=actor(request,mutate=True)
+    if not body.out_of_band:
+        raise HTTPException(400,"Confirm independent recovery access")
+    return relay({"op":"product_update_execute","actor":operator,"candidate":product_candidate(),**body.model_dump()})
+
 
 class OSUpgradeExecution(FrontendUpdateExecution):
     pass
@@ -316,6 +415,31 @@ def os_upgrade_execute(request: Request, body: OSUpgradeExecution):
         raise HTTPException(400,"Confirm independent console and snapshot recovery")
     return relay({"op":"os_upgrade_execute","actor":actor(request,mutate=True),**body.model_dump()})
 
+
+
+class PolicyUpdateSelection(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    kind: Literal["routine","kernel"]
+    action: Literal["prepare","apply"]
+
+class PolicyUpdateExecution(PolicyUpdateSelection):
+    nonce: str=Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: Literal["REVIEW","UPDATE"]
+    out_of_band: StrictBool
+
+@router.get("/updates/policy/status")
+def policy_update_status(request: Request):
+    return relay({"op":"policy_update_status","actor":actor(request,sensitive=True)})
+
+@router.post("/updates/policy/challenge")
+def policy_update_challenge(request: Request, body: PolicyUpdateSelection):
+    return relay({"op":"policy_update_challenge","actor":actor(request,mutate=True),**body.model_dump()})
+
+@router.post("/updates/policy/execute",status_code=202)
+def policy_update_execute(request: Request, body: PolicyUpdateExecution):
+    if (body.action=="apply" and (body.confirmation!="UPDATE" or not body.out_of_band)) or (body.action=="prepare" and (body.confirmation!="REVIEW" or body.out_of_band)):
+        raise HTTPException(400,"Review update scope and recovery confirmation")
+    return relay({"op":"policy_update_execute","actor":actor(request,mutate=True),**body.model_dump()})
 
 class ShutdownExecution(BaseModel):
     model_config = ConfigDict(extra="forbid")

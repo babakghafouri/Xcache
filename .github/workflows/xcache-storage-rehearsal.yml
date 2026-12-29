@@ -4,11 +4,13 @@ on:
     paths:
       - 'appliance/console/xcache-storage'
       - 'appliance/console/tests/storage_rehearsal.sh'
+      - 'analytics/appliance/host_agent.py'
       - '.github/workflows/xcache-storage-rehearsal.yml'
   pull_request:
     paths:
       - 'appliance/console/xcache-storage'
       - 'appliance/console/tests/storage_rehearsal.sh'
+      - 'analytics/appliance/host_agent.py'
       - '.github/workflows/xcache-storage-rehearsal.yml'
   workflow_dispatch:
 permissions:

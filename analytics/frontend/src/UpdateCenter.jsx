@@ -2,6 +2,8 @@ import React,{useEffect,useState} from 'react';
 import {get} from './api';
 import './update-center.css';
 import {OsUpgradePanel} from './OsUpgradePanel';
+import {ProductVersionCard,KernelUpdateCard} from './ProductRelease';
+import {ServiceUpdateFlow} from './ServiceUpdateFlow';
 
 const services=[
  ['lancache','XCache','Cache engine','layers'],
@@ -82,9 +84,10 @@ function FrontendProgress({job,unverified}){
  </div>;
 }
 
-export function UpdateCenter(){
+export function UpdateCenter({release}){
  const [snapshot,setSnapshot]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(true),[attempt,setAttempt]=useState(0);
- const [plan,setPlan]=useState(null),[challenge,setChallenge]=useState(null),[confirm,setConfirm]=useState(''),[working,setWorking]=useState(''),[selected,setSelected]=useState(null),[job,setJob]=useState(null);
+ const [plan,setPlan]=useState(null),[working,setWorking]=useState(''),[selected,setSelected]=useState(null),[job,setJob]=useState(null),[refreshError,setRefreshError]=useState('');
+ const [serviceBusy,setServiceBusy]=useState(false),[productBusy,setProductBusy]=useState(false),[routineBusy,setRoutineBusy]=useState(false),[kernelBusy,setKernelBusy]=useState(false),[policyReady,setPolicyReady]=useState(false);
  const [frontendJob,setFrontendJob]=useState(null),[frontendChallenge,setFrontendChallenge]=useState(null),[frontendConfirm,setFrontendConfirm]=useState(''),[consoleConfirmed,setConsoleConfirmed]=useState(false);
  useEffect(()=>{
   const controller=new AbortController();setBusy(true);setError('');
@@ -98,9 +101,9 @@ export function UpdateCenter(){
   return()=>controller.abort();
  },[attempt]);
  useEffect(()=>{
-  if(!(active(job)||active(frontendJob))||busy)return;
+  if(!(active(job)||active(frontendJob)||snapshot?.operation_busy||serviceBusy||productBusy||routineBusy||kernelBusy)||busy)return;
   const timer=setTimeout(()=>setAttempt(v=>v+1),3000);return()=>clearTimeout(timer);
- },[job,frontendJob,busy,attempt]);
+ },[job,frontendJob,busy,attempt,snapshot?.operation_busy,serviceBusy,productBusy,routineBusy,kernelBusy]);
  const pkg=snapshot?.packages;
  const backend=snapshot?.containers.find(c=>c.name==='lancache-analytics-backend-1');
  const frontend=snapshot?.containers.find(c=>c.name==='lancache-analytics-frontend-1');
@@ -108,7 +111,7 @@ export function UpdateCenter(){
  const revision=revisions.every(v=>typeof v==='string'&&/^[a-f0-9]{7,40}$/i.test(v))?(revisions[0]===revisions[1]?revisions[0].slice(0,12):'Mixed revisions'):'Not recorded';
  const row=snapshot?.containers.find(c=>c.name===selected);
  const selectedService=services.find(s=>s[0]===selected);
- const blocked=busy||!!working||active(job)||active(frontendJob)||!!snapshot?.operation_busy;
+ const blocked=busy||!!working||active(job)||active(frontendJob)||!!snapshot?.operation_busy||serviceBusy||productBusy||routineBusy||kernelBusy;
  const frontendReady=snapshot?.frontend_update_supported===true;
  const stale=!!error||(!snapshot);
  async function prepareFrontend(){
@@ -124,17 +127,17 @@ export function UpdateCenter(){
   }catch(e){setError('Update request result is uncertain. Sign in again or check current status before retrying.');setAttempt(v=>v+1)}
   finally{setWorking('');setFrontendChallenge(null);setFrontendConfirm('');setConsoleConfirmed(false);setSelected(null)}
  }
- async function prepare(){
-  setWorking('confirm');setError('');setChallenge(null);setConfirm('');setPlan(null);
-  try{setChallenge(await post('challenge',{}));}catch(e){setError(e.message)}finally{setWorking('')}
- }
  async function refresh(){
-  setWorking('submit');setError('');
+  // Online index-only check: one operator click immediately obtains and
+  // consumes its existing actor-bound nonce. Installation remains separate.
+  setWorking('submit');setError('');setRefreshError('');setPlan(null);
   try{
-   const next=await post('refresh',{nonce:challenge.nonce,confirmation:confirm});
-   if(!next||!['queued','running','succeeded','failed','interrupted'].includes(next.state))throw Error('Update check status is unavailable. Check current status before retrying.');
-   setJob(next);setChallenge(null);setConfirm('');setPlan(null);
-  }catch(e){setError(e.message);setChallenge(null);setAttempt(v=>v+1)}
+   const confirmation=await post('challenge',{});
+   if(!confirmation||typeof confirmation.nonce!=='string'||!/^[a-f0-9]{64}$/.test(confirmation.nonce))throw Error('Update check authorization unavailable.');
+   const next=await post('refresh',{nonce:confirmation.nonce,confirmation:'REFRESH'});
+   if(!next||!['queued','running','succeeded','failed','interrupted'].includes(next.state))throw Error('Update check request status unavailable.');
+   setJob(next);
+  }catch(e){setRefreshError('Update check request was not confirmed. Current status is being refreshed; review before retrying.');setAttempt(v=>v+1)}
   finally{setWorking('')}
  }
  async function preview(){
@@ -152,36 +155,27 @@ export function UpdateCenter(){
    <div className="xc-update-hero-visual" aria-hidden="true"><div className="xc-update-halo outer"/><div className="xc-update-halo inner"/><div className="xc-update-hub"><Glyph type="update"/></div><span className="xc-update-orbit top"><Glyph type="server"/></span><span className="xc-update-orbit bottom"><Glyph type="shield"/></span></div>
   </section>
   {error&&<div className="xc-update-alert" role="alert">{error}</div>}
+  {refreshError&&<div className="xc-update-alert" role="alert">{refreshError}</div>}
   {busy&&!active(job)&&!active(frontendJob)&&<div className="xc-update-loading" role="status"><progress aria-label="Reading update status"/>Checking current status…</div>}
   <div className="xc-update-top-grid">
-   <section className="xc-update-card" aria-labelledby="xc-version-title">
-    <header className="xc-update-card-head"><span className="xc-update-icon"><Glyph type="layers"/></span><div><h2 id="xc-version-title">XCache version</h2><p>Installed product revision</p></div></header>
-    <strong className="xc-update-value">{revision}</strong>
-    <Badge>Release not verified online</Badge>
-    <div className="xc-update-facts"><span>Last local check</span><strong>{time(snapshot?.observed_at)}</strong></div>
-    <button type="button" className="xc-update-button secondary" onClick={()=>setAttempt(v=>v+1)} disabled={blocked}>Check now <Glyph type="update"/></button>
-   </section>
+   <ProductVersionCard release={release} revision={revision} disabled={blocked} onBusy={setProductBusy}
+    onCheck={()=>{setAttempt(v=>v+1);release?.check(true)}}><span className="xc-update-icon"><Glyph type="layers"/></span></ProductVersionCard>
    <section className="xc-update-card" aria-labelledby="xc-system-title">
     <header className="xc-update-card-head"><span className="xc-update-icon"><Glyph type="server"/></span><div><h2 id="xc-system-title">System update</h2><p>{snapshot?.os?.PRETTY_NAME||'Operating system not verified'}</p></div></header>
     <div className="xc-update-system-count"><strong className="xc-update-value">{count(pkg)}</strong><span>Available candidates</span></div>
     <div className="xc-update-facts"><span>Last online check</span><strong>{time(snapshot?.last_refresh)}</strong></div>
     <small>Checked against the local update list. Online check refreshes this list only.</small>
     <div className="xc-update-actions">
-     <button type="button" className="xc-update-button secondary" disabled={blocked||stale||!snapshot?.refresh_supported||!!challenge||!!frontendChallenge} onClick={prepare}>Check for updates</button>
-     <button type="button" className="xc-update-button primary" aria-label="Review system update" disabled={blocked||stale||!!challenge||!!frontendChallenge} onClick={preview}>Update <Glyph type="arrow"/></button>
+     <button type="button" className="xc-update-button secondary" disabled={blocked||stale||!snapshot?.refresh_supported||!!frontendChallenge} onClick={refresh}>Check for updates</button>
+     {!policyReady&&<button type="button" className="xc-update-button primary" aria-label="Review system update" disabled={blocked||stale||!!frontendChallenge} onClick={preview}>Update <Glyph type="arrow"/></button>}
     </div>
     {!snapshot?.refresh_supported&&!active(job)&&<small>Online check is unavailable on this host.</small>}
-    <small className="xc-update-muted">Update reviews the candidate list. Approved installation is shown separately.</small>
-    <OsUpgradePanel blocked={!!blocked||!!challenge||!!frontendChallenge} refreshKey={attempt}/>
+    {!policyReady&&<small className="xc-update-muted">Update reviews the candidate list. Approved installation is shown separately.</small>}
+    <OsUpgradePanel blocked={!!blocked||!!frontendChallenge} refreshKey={attempt} onBusy={setRoutineBusy} onReady={setPolicyReady}/>
    </section>
+   <KernelUpdateCard kernel={snapshot?.kernel} blocked={!!blocked||!!frontendChallenge} refreshKey={attempt} onBusy={setKernelBusy}><span className="xc-update-icon"><Glyph type="server"/></span></KernelUpdateCard>
   </div>
-  {challenge&&<section className="xc-update-card xc-update-confirm" role="group" aria-label="Confirm update check">
-   <header className="xc-update-card-head"><span className="xc-update-icon"><Glyph type="shield"/></span><div><h2>Confirm update check</h2><p>Only update information is refreshed; no packages will be installed.</p></div></header>
-   <label htmlFor="xc-update-confirm">Type REFRESH within 60 seconds.</label>
-   <input id="xc-update-confirm" aria-label="Update check confirmation" value={confirm} onChange={e=>setConfirm(e.target.value)} autoComplete="off"/>
-   <div className="xc-update-actions"><button type="button" className="xc-update-button primary" disabled={blocked||confirm!=='REFRESH'} onClick={refresh}>Confirm check</button><button type="button" className="xc-update-button secondary" disabled={!!working} onClick={()=>{setChallenge(null);setConfirm('')}}>Cancel</button></div>
-  </section>}
-  {working&&<div className="xc-update-loading" role="status"><progress aria-label="Preparing update"/>{working==='review'?'Reviewing update plan…':working==='confirm'?'Preparing update check…':working==='frontend-prepare'?'Preparing Frontend update…':working==='frontend-submit'?'Submitting Frontend update…':'Submitting update check…'}</div>}
+  {working&&<div className="xc-update-loading" role="status"><progress aria-label="Preparing update"/>{working==='review'?'Reviewing update plan…':working==='frontend-prepare'?'Preparing Frontend update…':working==='frontend-submit'?'Submitting Frontend update…':'Submitting update check…'}</div>}
   <CheckProgress job={job} unverified={!!error}/>
   <FrontendProgress job={frontendJob} unverified={!!error}/>
   {plan&&<section className="xc-update-card xc-update-review" role="group" aria-label="System update review">
@@ -200,11 +194,11 @@ export function UpdateCenter(){
       return <div className="xc-update-service" key={id} role="listitem">
        <div className="xc-update-service-name"><span className="xc-update-icon"><Glyph type={glyph}/></span><div><strong>{name}</strong><small>{description}</small></div></div>
        <Badge tone={tone}>{label}</Badge>
-       <button type="button" className="xc-update-button secondary" disabled={!c?.running||blocked||stale||!!frontendChallenge||!!challenge} aria-label={'Review update '+name} onClick={()=>{setSelected(id);setFrontendChallenge(null)}}>Update <Glyph type="arrow"/></button>
+       <button type="button" className="xc-update-button secondary" disabled={!c?.running||blocked||stale||!!frontendChallenge} aria-label={'Review update '+name} onClick={()=>{setSelected(id);setFrontendChallenge(null)}}>Update <Glyph type="arrow"/></button>
       </div>
     })}
    </div>
-   {row&&selectedService&&<div className="xc-update-service-review" role="group" aria-label="Service update review">
+   {row&&selectedService&&!['lancache','lancache-analytics-collector-1'].includes(selected)&&<div className="xc-update-service-review" role="group" aria-label="Service update review">
     <div className="xc-update-card-head"><span className="xc-update-icon"><Glyph type={selectedService[3]}/></span><div><h3>{selectedService[1]}</h3><p>{(statusLabel[row.state]||statusLabel.unavailable)[2]}</p></div></div>
     {selected==='lancache-analytics-frontend-1'&&frontendReady?<><Badge tone="good">Approved release available</Badge><p>Only Frontend will be replaced; the previous release is retained for health-check rollback. The dashboard may disconnect briefly. Use an independent management console if recovery is needed.</p>
      {frontendChallenge?<div className="xc-update-confirm" role="group" aria-label="Confirm Frontend update">
@@ -213,9 +207,10 @@ export function UpdateCenter(){
       <div className="xc-update-actions"><button type="button" className="xc-update-button primary" disabled={blocked||frontendConfirm!=='UPDATE'||!consoleConfirmed} onClick={installFrontend}>Confirm update</button><button type="button" className="xc-update-button secondary" disabled={!!working} onClick={()=>{setFrontendChallenge(null);setFrontendConfirm('');setConsoleConfirmed(false)}}>Cancel</button></div>
      </div>:<div className="xc-update-actions"><button type="button" className="xc-update-button primary" disabled={blocked||stale} onClick={prepareFrontend}>Install update</button><button type="button" className="xc-update-button secondary" onClick={()=>setSelected(null)}>Close</button></div>}</>:<>
      <Badge tone="warn">Installation not enabled</Badge>
-     <p>{row.name==='lancache'||row.name==='lancache-analytics-clickhouse-1'?'This essential service requires a verified recovery plan and maintenance window.':'A verified release and service recovery plan are required.'} Nothing has changed.</p>
+     <p>{row.name==='lancache-analytics-clickhouse-1'?'Database upgrades require a version-specific migration and independently verified backup restoration; installation is not enabled.':'A verified release and service recovery plan are required.'} Nothing has changed.</p>
      <div className="xc-update-actions"><button type="button" className="xc-update-button primary" disabled>Install update</button><button type="button" className="xc-update-button secondary" onClick={()=>setSelected(null)}>Close</button></div></>}
    </div>}
+   <ServiceUpdateFlow kind={selected==='lancache'?'cache':selected==='lancache-analytics-collector-1'?'collector':null} blocked={busy||!!working||active(job)||active(frontendJob)||!!snapshot?.operation_busy||productBusy||routineBusy||kernelBusy} onClose={()=>setSelected(null)} onBusy={setServiceBusy} onChanged={()=>setAttempt(v=>v+1)}/>
   </section>
   <div className="xc-update-footer"><Glyph type="shield"/> XCache · Controlled updates protect your network</div>
  </div>
