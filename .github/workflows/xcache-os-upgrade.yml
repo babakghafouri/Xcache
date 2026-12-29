@@ -1,0 +1,21 @@
+name: XCache reviewed OS update rehearsal
+on:
+  pull_request:
+    paths: ['analytics/appliance/os-upgrade.py', 'analytics/appliance/install-os-upgrade-worker.sh', 'analytics/appliance/xcache-os-upgrade.service', 'analytics/appliance/tests/os_upgrade_rehearsal.py', '.github/workflows/xcache-os-upgrade.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signed-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: |
+          bash -n analytics/appliance/install-os-upgrade-worker.sh
+          python3 -m py_compile analytics/appliance/os-upgrade.py analytics/appliance/tests/os_upgrade_rehearsal.py
+          docker run --rm -v "$PWD/analytics/appliance:/source:ro" ubuntu:24.04 bash -euc '
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 gnupg
+            python3 /source/tests/os_upgrade_rehearsal.py
+          '

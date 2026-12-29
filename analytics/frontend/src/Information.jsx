@@ -7,9 +7,9 @@ const list=v=>Array.isArray(v)&&v.length?v.join(', '):'Unavailable';
 function Rows({items}){
  return <dl style={{display:'grid',gridTemplateColumns:'minmax(100px,1fr) minmax(0,2fr)',gap:'0.65rem',margin:0}}>{items.map(([name,value])=><React.Fragment key={name}><dt>{name}</dt><dd style={{margin:0,overflowWrap:'anywhere'}}><strong>{show(value)}</strong></dd></React.Fragment>)}</dl>;
 }
-async function powerPost(path,body){
- const response=await fetch('/api/appliance/power/'+path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-XCache-Operation':'1'},body:JSON.stringify(body)});
- if(!response.ok)throw Error('Power operation rejected ('+response.status+'). Check current status before retry.');
+async function timezonePost(path,body){
+ const response=await fetch('/api/appliance/information/timezone/'+path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-XCache-Operation':'1'},body:JSON.stringify(body)});
+ if(!response.ok)throw Error('Timezone operation rejected ('+response.status+'). Refresh status before retry.');
  return response.json();
 }
 function duration(s){
@@ -26,20 +26,39 @@ export function Information(){
   }).catch(()=>{if(!controller.signal.aborted){setError(true);setInfo(null)}}).finally(()=>{if(!controller.signal.aborted)setBusy(false)});
   return()=>controller.abort();
  },[revision]);
- const [power,setPower]=useState(null),[powerError,setPowerError]=useState(""),[powerBusy,setPowerBusy]=useState(false),[challenge,setChallenge]=useState(null),[typed,setTyped]=useState(""),[recovery,setRecovery]=useState(false),[requested,setRequested]=useState(false);
+ const [tz,setTZ]=useState(null),[chosen,setChosen]=useState(""),[tzBusy,setTZBusy]=useState(false),[tzError,setTZError]=useState(""),[tzPlan,setTZPlan]=useState(null),[jobId,setJobId]=useState(null);
  useEffect(()=>{
-  const controller=new AbortController();
-  get("appliance/power/status",{},controller.signal).then(data=>setPower(data)).catch(()=>{if(!controller.signal.aborted)setPower(null)});
-  return()=>controller.abort();
+  let stopped=false,request=null;
+  async function refresh(){
+   if(request)return;
+   request=new AbortController();
+   try{const data=await get("appliance/information/timezones",{},request.signal);if(!stopped)setTZ(data)}
+   catch(e){if(!stopped)setTZ(null)}finally{request=null}
+  }
+  refresh();const timer=setInterval(refresh,5000);
+  return()=>{stopped=true;clearInterval(timer);request?.abort()}
  },[revision]);
- async function preparePower(){
-  setPowerBusy(true);setPowerError("");setTyped("");setRecovery(false);
-  try{setChallenge(await powerPost("challenge",{}));}catch(e){setPowerError(e.message)}finally{setPowerBusy(false)}
+ const job=tz?.job?.id===jobId?tz.job:null;
+ useEffect(()=>{
+  if(job?.state==="succeeded"&&job.result?.verified===true){
+   setChosen("");setRevision(v=>v+1);
+  }
+ },[job?.id,job?.state]);
+ const zone=chosen||tz?.current||"";
+ const canWrite=window.isSecureContext===true&&tz?.supported===true&&Array.isArray(tz.zones);
+ const active=jobId&&(!job||!["succeeded","failed","interrupted"].includes(job.state));
+ const disabled=!canWrite||tzBusy||tz?.busy||active;
+ async function reviewTimezone(){
+  if(disabled||zone===tz.current||!tz.zones.includes(zone))return;
+  setTZError("");setTZBusy(true);
+  try{setTZPlan(await timezonePost("challenge",{timezone:zone}));}
+  catch(e){setTZError(e.message)}finally{setTZBusy(false)}
  }
- async function shutDown(){
-  setPowerBusy(true);setPowerError("");
-  try{await powerPost("shutdown",{nonce:challenge.nonce,confirmation:typed,out_of_band:recovery});setRequested(true);setChallenge(null);}
-  catch(e){setPowerError(e.message);setChallenge(null)}finally{setPowerBusy(false)}
+ async function applyTimezone(){
+  if(disabled||!tzPlan||tzPlan.timezone!==zone)return;
+  setTZError("");setTZBusy(true);
+  try{const result=await timezonePost("execute",{timezone:tzPlan.timezone,nonce:tzPlan.nonce,confirmation:"CHANGE"});setJobId(result.id);setTZPlan(null);}
+  catch(e){setTZError(e.message);setTZPlan(null)}finally{setTZBusy(false)}
  }
  const i=info;
  return <div className="apps-page appliance-operations">
@@ -56,21 +75,24 @@ export function Information(){
    ]}/><p className="dash-note">Host address is not proof of a public WAN IP. A host resolver may be a local stub, not its upstream DNS.</p></div>
   </section>
   <section className="md-card au-main"><header className="md-card-header"><h2 className="card-title">Time Zone</h2></header><div className="md-card-body">
-   <Rows items={[[ 'Host timezone',i?.timezone],['Clock synchronization',i?.clock_synced===true?'Synchronized':i?.clock_synced===false?'Not synchronized':null],['Observed',when(i?.observed_at)]]}/>
+   <Rows items={[[ 'Host timezone',tz?.current??i?.timezone],['Clock synchronization',i?.clock_synced===true?'Synchronized':i?.clock_synced===false?'Not synchronized':null],['Observed',when(i?.observed_at)]]}/>
+   {canWrite?<div style={{marginTop:'1rem'}}>
+    <label className="field"><span>Choose host timezone</span><select aria-label="Choose host timezone" disabled={disabled||!!tzPlan} value={zone} onChange={e=>{setChosen(e.target.value);setTZPlan(null)}}>
+      {!tz.zones.includes(zone)&&<option value={zone}>{zone||'Select timezone'}</option>}
+      {tz.zones.map(value=><option key={value} value={value}>{value}</option>)}
+    </select></label>
+    <p className="dash-note">Changes the server timezone, not its UTC clock or NTP settings. Local-time scheduled tasks may run at different UTC times.</p>
+    <button type="button" disabled={disabled||!!tzPlan||zone===tz.current||!tz.zones.includes(zone)} onClick={reviewTimezone}>Review timezone change</button>
+    {tzPlan&&<div role="group" aria-label="Confirm timezone change">
+      <p>{tzPlan.current} → {tzPlan.timezone}. Confirmation expires in 60 seconds.</p>
+      <button type="button" disabled={disabled} onClick={applyTimezone}>Apply timezone</button>
+      <button type="button" disabled={tzBusy} onClick={()=>setTZPlan(null)}>Cancel</button>
+    </div>}
+    {active&&<p role="status">Timezone update in progress…</p>}
+    {job?.state==="succeeded"&&job.result?.verified===true&&<p role="status">Timezone changed and verified: {job.result.timezone}</p>}
+    {job&&["failed","interrupted"].includes(job.state)&&<p role="alert">Timezone update not verified. Refresh the observed timezone before retrying.</p>}
+    {tzError&&<p role="alert">{tzError}</p>}
+   </div>:<p className="dash-note">Timezone editing unavailable on this connection or host.</p>}
   </div></section>
-  <section className="md-card au-main"><header className="md-card-header"><h2 className="card-title">Backup &amp; Restore</h2></header><div className="md-card-body"><a href="#operations">Open Maintenance</a><p className="dash-note">Use the existing backup and recovery panel with its preview and confirmation.</p></div></section>
-  <section className="md-card au-main"><header className="md-card-header"><h2 className="card-title">Power</h2></header><div className="md-card-body"><a href="#operations">Reboot in Maintenance</a> <button type="button" disabled={!power?.supported||power?.busy||powerBusy||!!challenge||requested} onClick={preparePower}>Shut down</button>
-    <p className="dash-note">Shutdown stops all services and disconnects the web panel. You must be able to power on through ESXi, iLO or physical console.</p>
-    {!power?.supported&&<p>Shutdown unavailable: root must opt in and the reviewed startup guard must be ready.</p>}
-    {power?.job&&<p>Last power request: {power.job.state}{power.job.power_state?' ('+power.job.power_state+')':''}. This is not proof of actual power loss.</p>}
-    {powerError&&<p role="alert">{powerError}</p>}
-    {requested&&<p role="status">Shutdown request accepted. Actual power-off cannot be verified in the web panel.</p>}
-    {challenge&&<div role="group" aria-label="Confirm shutdown">
-      <p>Confirm both steps within 60 seconds.</p>
-      <label><input type="checkbox" checked={recovery} onChange={e=>setRecovery(e.target.checked)}/> I have independent ESXi/iLO/physical power-on access.</label>
-      <label>Type SHUTDOWN <input value={typed} onChange={e=>setTyped(e.target.value)} autoComplete="off"/></label>
-      <button type="button" disabled={powerBusy||!recovery||typed!=='SHUTDOWN'} onClick={shutDown}>Request shutdown</button>
-      <button type="button" disabled={powerBusy} onClick={()=>setChallenge(null)}>Cancel</button>
-    </div>}</div></section>
  </div>;
 }

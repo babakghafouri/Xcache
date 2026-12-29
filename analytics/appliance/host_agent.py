@@ -43,10 +43,19 @@ RESTORE_PATHS = (COMPOSE, STORAGE)
 PASSWORD_HELPER = "/usr/local/sbin/xcache-dashboard-password"
 ADMIN_HELPERS = {
     "storage": ("/usr/local/sbin/xcache-storage", b"XCache storage JSON protocol: 1"),
+    "prepare": ("/usr/local/sbin/xcache-prepare-disk", b"XCache disk preparation JSON protocol: 1"),
     "network": ("/usr/local/sbin/xcache-network", b"XCache managed network:"),
 }
+NETWORK_ROLLBACK_MARKER = "/etc/netplan/.xcache-network-rollback.json"
+PREPARE_WORKER = "xcache-disk-prepare.service"
+PREPARE_UNIT = Path("/etc/systemd/system/xcache-disk-prepare.service")
+PREPARE_UNIT_SHA = "4ccb899fb9feed2d0660c519ac9074607e15d643c7bf22ad20e4caff517c31a4"
+PREPARE_SPOOL = Path("/var/lib/xcache-ops")
+PREPARE_APPROVAL = Path("/etc/xcache/disk-preparation-approved.json")
+PREPARE_WORKER_LOCK = threading.Lock()
 ADMIN_OUTPUT_LIMIT = 65536
 MAX_BYTES = (1 << 53) - 1
+PREPARE_ID = re.compile(r"(?:wwn-|scsi-|nvme-|ata-|virtio-)[A-Za-z0-9._:+-]{1,120}\Z")
 GROW_CONFIRMATION = re.compile(r"GROW [a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z")
 PASSWORD_ROLLBACK = "/opt/xcache-analytics/analytics/.env.password-rollback"
 PASSWORD_FORMAT = re.compile(r"[A-Za-z0-9._~!@%+=,:/-]{16,72}\Z")
@@ -54,6 +63,11 @@ TERMINAL = {"succeeded", "failed", "interrupted"}
 POWEROFF_APPROVAL = "/etc/xcache/remote-poweroff-approved"
 POWEROFF_MARKER = b"XCACHE REMOTE POWEROFF: OOB RECOVERY VERIFIED\n"
 POWEROFF = ("/usr/bin/systemctl", "--no-block", "poweroff")
+# A timezone identifier is a single argv value and must also occur in the host list.
+TIMEZONE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_+\-]*(?:/[A-Za-z0-9][A-Za-z0-9_+\-]*){0,3}\Z")
+TZ_LIST = ("/usr/bin/timedatectl", "--no-pager", "list-timezones")
+TZ_CURRENT = ("/usr/bin/timedatectl", "show", "-p", "Timezone", "--value")
+TZ_SET = ("/usr/bin/timedatectl", "set-timezone")
 ACTOR = re.compile(r"[A-Za-z0-9_.-]{1,72}\Z")
 IDENT = re.compile(r"[a-f0-9]{32}\Z")
 UNITS = ("xcache-autotune.service", "xcache-lancache.service", "xcache-analytics.service")
@@ -203,6 +217,68 @@ def password_command(current, new):
             raise RuntimeError("Password helper failed")
 
 
+def prepare_worker_ready():
+    """Only the fixed reviewed systemd unit may perform remote preparation."""
+    try:
+        if digest(safe_read(PREPARE_UNIT))!=PREPARE_UNIT_SHA:
+            return False
+        # The file is a separate root opt-in for this exact device; a local-only
+        # approval or missing file must not start a privileged worker.
+        approval=json.loads(local_private_read(PREPARE_APPROVAL,8192))
+        if approval.get("remote") is not True:
+            return False
+        result=command(("/usr/bin/systemctl","show",PREPARE_WORKER,
+                        "-p","LoadState","-p","FragmentPath","-p","DropInPaths"),timeout=3)
+        props=dict(line.split("=",1) for line in result.stdout.splitlines() if "=" in line)
+        return (not result.returncode and props.get("LoadState")=="loaded"
+                and props.get("FragmentPath")==str(PREPARE_UNIT) and props.get("DropInPaths")=="")
+    except (OSError,ValueError,KeyError,TypeError,AttributeError,subprocess.SubprocessError):
+        return False
+
+
+def prepare_worker_request(payload,timeout=520):
+    """Relay one fixed request through the separate host mount namespace worker.
+
+    The agent unit retains its existing read-only system protection. No disk
+    mutation or fstab write runs in that sandbox, and no dynamic systemd unit or
+    arbitrary command is constructed from request data.
+    """
+    if not PREPARE_WORKER_LOCK.acquire(blocking=False):
+        raise Rejected(409,"Disk preparation worker is already busy")
+    try:
+        if not prepare_worker_ready():
+            raise Rejected(409,"Reviewed preparation worker or exact root approval unavailable")
+        info=PREPARE_SPOOL.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid!=0 or info.st_mode & 0o077:
+            raise OSError("Untrusted preparation spool")
+        req=PREPARE_SPOOL/"disk-preparation-request.json"
+        res=PREPARE_SPOOL/"disk-preparation-response.json"
+        state=command(("/usr/bin/systemctl","show",PREPARE_WORKER,"-p","ActiveState","--value"),timeout=3)
+        if state.returncode or state.stdout.strip() not in ("inactive","failed") or os.path.lexists(req) or os.path.lexists(res):
+            raise Rejected(409,"Previous preparation request requires local review")
+        request_id=secrets.token_hex(16)
+        raw=json.dumps({"request_id":request_id,"payload":payload},separators=(",",":")).encode()
+        if len(raw)>2048:
+            raise Rejected(400,"Invalid preparation request")
+        atomic_file(req,raw)
+        # systemd starts a single reviewed oneshot. Timeout/failure is uncertain:
+        # never resubmit or discard the spool automatically.
+        result=command(("/usr/bin/systemctl","start","--wait",PREPARE_WORKER),timeout=timeout)
+        if result.returncode:
+            raise Rejected(409,"Preparation worker failed; inspect local state before retrying")
+        data=json.loads(local_private_read(res,ADMIN_OUTPUT_LIMIT))
+        if (not isinstance(data,dict) or set(data)!={"request_id","reply"}
+                or data["request_id"]!=request_id or not isinstance(data["reply"],dict)
+                or os.path.lexists(req)):
+            raise Rejected(409,"Unverified preparation worker result; inspect local state")
+        res.unlink()
+        return data["reply"]
+    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
+        raise Rejected(409,"Preparation worker result unavailable; inspect before retrying") from None
+    finally:
+        PREPARE_WORKER_LOCK.release()
+
+
 def admin_helper_ready(kind):
     if kind not in ADMIN_HELPERS:
         return False
@@ -211,9 +287,32 @@ def admin_helper_ready(kind):
         p = Path(path)
         content = safe_read(p)
         st = p.lstat()
-        return st.st_nlink == 1 and bool(st.st_mode & stat.S_IXUSR) and marker in content
+        return (st.st_nlink == 1 and bool(st.st_mode & stat.S_IXUSR) and marker in content
+                and (kind!="prepare" or prepare_worker_ready()))
     except OSError:
         return False
+
+
+def admin_helper_argv(kind,payload):
+    # The long-running host agent remains read-only for /etc and has no
+    # INET/CAP_NET_ADMIN access. Only the two exact web-trial transitions
+    # need the root helper to write/verify the private Netplan transaction.
+    # PID 1 starts a short, separately constrained one-shot helper. No
+    # request fields become command-line arguments, paths or unit properties.
+    args=(ADMIN_HELPERS[kind][0],"--stdin")
+    if kind=="network" and payload.get("op") in ("web_begin","web_confirm"):
+        return ("/usr/bin/systemd-run","--quiet","--wait","--pipe","--collect",
+                "--service-type=oneshot","--working-directory=/",
+                "--property=TimeoutStartSec=45s","--property=UMask=0077",
+                "--property=NoNewPrivileges=yes","--property=ProtectSystem=strict",
+                "--property=ReadWritePaths=/etc/netplan",
+                "--property=ProtectHome=yes","--property=PrivateTmp=yes",
+                "--property=ProtectKernelTunables=yes","--property=ProtectKernelModules=yes",
+                "--property=ProtectControlGroups=yes","--property=LockPersonality=yes",
+                "--property=RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6",
+                "--property=CapabilityBoundingSet=CAP_NET_RAW CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_CHOWN",
+                "--",*args)
+    return args
 
 
 def admin_helper(kind, payload, timeout=16):
@@ -221,13 +320,15 @@ def admin_helper(kind, payload, timeout=16):
     # or unfiltered diagnostics from a privileged subprocess.
     if not admin_helper_ready(kind):
         raise Rejected(409, "Reviewed administration helper unavailable")
+    if kind=="prepare":
+        return prepare_worker_request(payload,timeout=timeout)
     raw = json.dumps(payload, separators=(",", ":")).encode()
     if len(raw) > 2048:
         raise Rejected(400, "Invalid administration request")
     data = bytearray()
     deadline = time.monotonic() + timeout
-    path = ADMIN_HELPERS[kind][0]
-    with subprocess.Popen((path, "--stdin"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    argv = admin_helper_argv(kind,payload)
+    with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, cwd="/", start_new_session=True,
                           env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root",
                                "LANG": "C", "DOCKER_HOST": "unix:///var/run/docker.sock"}) as proc:
@@ -293,6 +394,40 @@ def admin_rows(value, limit=128):
     return value
 
 
+def storage_preparation_candidate(row):
+    """Read-only detection, never a proof that a disk contains no valuable data."""
+    try:
+        if (row.get("type")!="disk" or row.get("children") or row.get("ro") is not False
+                or row.get("rm") is not False or row.get("fstype") or row.get("uuid")
+                or any(row.get("mountpoints") or []) or type(row.get("size")) is not int
+                or not 512*1024**2 <= row["size"] <= MAX_BYTES):
+            return None
+        device=admin_text(row["path"],128)
+        if not re.fullmatch(r"/dev/[A-Za-z0-9._-]+",device):
+            return None
+        info=os.stat(device)
+        if not stat.S_ISBLK(info.st_mode):
+            return None
+        if row.get("maj:min")!=f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}":
+            return None
+        aliases=[]
+        for path in Path("/dev/disk/by-id").glob("*"):
+            if (path.is_symlink() and re.fullmatch(r"(?:wwn-|scsi-|nvme-|ata-|virtio-)[A-Za-z0-9._:+-]{1,120}",path.name)
+                    and not re.search(r"-part\d+$",path.name)):
+                try:
+                    other=path.stat()
+                    if stat.S_ISBLK(other.st_mode) and info.st_rdev==other.st_rdev:
+                        aliases.append(path.name)
+                except OSError:
+                    continue
+        if not aliases:
+            return None
+        stable=sorted(aliases,key=lambda name:(not name.startswith("wwn-"),name))[0]
+        return {"device":device,"size_bytes":row["size"],"identity":stable}
+    except (OSError,ValueError,TypeError,KeyError):
+        return None
+
+
 def storage_status_data(reply):
     if reply.get("schema") != 1 or reply.get("ok") is not True:
         raise ValueError("Unsupported storage contract")
@@ -322,7 +457,58 @@ def storage_status_data(reply):
                          "reason":admin_text(item["reason"])}
     if not volume or not volume["can_grow"]:
         operations["grow"]["available"]=False
-    return {"volume":volume,"disks":disks,"candidates":candidates,"candidate_error":admin_text(s.get("candidate_error"),240,True),"operations":operations}
+    preparation=[{"device":admin_text(row["device"],128),
+                  "size_bytes":admin_bytes(row["size_bytes"]),
+                  "identity":admin_text(row["identity"],128)}
+                 for row in admin_rows(s.get("preparation_candidates",[]))]
+    return {"volume":volume,"disks":disks,"candidates":candidates,"preparation_candidates":preparation,"candidate_error":admin_text(s.get("candidate_error"),240,True),"operations":operations}
+
+
+def prepare_disk_fields(row):
+    identity=admin_text(row["identity"],128)
+    device=admin_text(row["device"],128)
+    filesystem=row["filesystem"]
+    if (not PREPARE_ID.fullmatch(identity) or re.search(r"-part\d+$",identity)
+            or not re.fullmatch(r"/dev/[A-Za-z0-9._-]+",device)
+            or filesystem not in ("xfs","ext4")):
+        raise ValueError("Invalid spare disk identity")
+    size=admin_bytes(row["size_bytes"])
+    if size < 512*1024**2:
+        raise ValueError("Invalid spare disk size")
+    return {"identity":identity,"device":device,"size_bytes":size,"filesystem":filesystem}
+
+
+def prepare_disk_status_data(reply):
+    if reply.get("schema")!=1 or reply.get("ok") is not True:
+        raise ValueError("Invalid preparation status")
+    row=reply["status"]
+    available=admin_bool(row["available"])
+    status={"available":available,"reason":admin_text(row["reason"],240)}
+    return status|prepare_disk_fields(row) if available else status
+
+
+def prepare_disk_preview_data(reply):
+    if reply.get("schema")!=1 or reply.get("ok") is not True:
+        raise ValueError("Invalid preparation preview")
+    row=reply["preview"]
+    fields=prepare_disk_fields(row)
+    if (row["action"]!="prepare-disk" or not isinstance(row.get("token"),str)
+            or not HEX64.fullmatch(row["token"]) or row["confirmation"]!="PREPARE "+fields["identity"]
+            or type(row["expires_in"]) is not int or not 1<=row["expires_in"]<=120):
+        raise ValueError("Invalid preparation confirmation")
+    return fields|{"action":"prepare-disk","token":row["token"],"confirmation":row["confirmation"],"expires_in":row["expires_in"]}
+
+
+def prepare_disk_result_data(reply,plan):
+    if reply.get("schema")!=1 or reply.get("ok") is not True:
+        raise ValueError("Invalid preparation result")
+    row=reply["result"]
+    uuid=row["uuid"]
+    if (not isinstance(uuid,str) or not UUID.fullmatch(uuid) or row["filesystem"]!=plan["filesystem"]
+            or row["mount"]!="/mnt/xcache-prepared/"+uuid
+            or row["verified"] is not True or row["cache_enrolled"] is not False):
+        raise ValueError("Separate mount was not verified")
+    return {"verified":True,"cache_enrolled":False,"filesystem":row["filesystem"],"mount":row["mount"]}
 
 
 def storage_preview_data(reply):
@@ -382,13 +568,48 @@ def network_status_data(reply):
             "desired":network_details(d["desired"]) if d.get("desired") is not None else None,
             "supported_apply":admin_bool(d["supported_apply"]),
             "apply_reason":admin_text(d["apply_reason"],600),
-            "ipv6_preserved":admin_bool(d["ipv6_preserved"]),"web_apply":False}
+            "ipv6_preserved":admin_bool(d["ipv6_preserved"]),"web_apply":admin_bool(d.get("web_apply",False)),
+            "web_origin":network_origin(d["web_origin"]) if d.get("web_origin") is not None else None,
+            "fingerprint":d["fingerprint"] if isinstance(d.get("fingerprint"),str) and HEX64.fullmatch(d["fingerprint"]) else None}
+
+
+def network_origin(value):
+    if not isinstance(value,str):
+        raise ValueError("Invalid management origin")
+    m=re.fullmatch(r"https://([0-9.]+)(?::([0-9]{1,5}))?",value)
+    if not m or str(ipaddress.IPv4Address(m[1]))!=m[1]:
+        raise ValueError("Invalid management origin")
+    if m[2] is not None and (not 1<=int(m[2])<=65535 or int(m[2])==443 or str(int(m[2]))!=m[2]):
+        raise ValueError("Invalid management port")
+    return value
+
+
+def network_trial_data(reply):
+    if reply.get("ok") is not True:
+        raise ValueError("Invalid network trial")
+    d=reply["data"]
+    if d.get("state") in ("none","confirmed") and set(d)=={"state"}:
+        return {"state":d["state"]}
+    if d.get("state") not in ("queued","awaiting_confirmation") or not {"state","origin","expires_in"}<=set(d)<={"state","origin","expires_in","token"}:
+        raise ValueError("Invalid network trial")
+    if type(d["expires_in"]) is not int or not 0<=d["expires_in"]<=180:
+        raise ValueError("Invalid trial expiry")
+    result={"state":d["state"],"origin":network_origin(d["origin"]),"expires_in":d["expires_in"]}
+    if "token" in d:
+        if d["state"]!="awaiting_confirmation" or not isinstance(d["token"],str) or not HEX64.fullmatch(d["token"]):
+            raise ValueError("Invalid network confirmation")
+        result["token"]=d["token"]
+    return result
 
 
 def network_preview_request(fields):
     mode=fields.get("mode")
-    if mode=="dhcp" and set(fields)=={"mode"}:
-        return {"op":"preview","mode":"dhcp"}
+    if mode=="dhcp" and set(fields) in ({"mode"},{"mode","dns"}):
+        dns=fields.get("dns",[])
+        if not isinstance(dns,list) or len(dns)>4 or any(not isinstance(v,str) or len(v)>64 for v in dns):
+            raise Rejected(400,"Invalid DNS addresses")
+        try: return {"op":"preview","mode":"dhcp",**({"dns":[str(ipaddress.ip_address(v)) for v in dns]} if dns else {})}
+        except ValueError: raise Rejected(400,"Invalid DNS addresses") from None
     if mode!="static" or set(fields)!={"mode","address","gateway","dns"}:
         raise Rejected(400,"Invalid network preview")
     if not isinstance(fields["address"],str) or not isinstance(fields["gateway"],str):
@@ -651,6 +872,112 @@ UPDATE_UNIT_BYTES = "[Unit]\nDescription=XCache operator-confirmed package index
 UPDATE_CONF_BYTES = "// XCache dedicated index refresh: no update hooks or package actions.\n#clear APT::Update::Pre-Invoke;\n#clear APT::Update::Post-Invoke;\n#clear APT::Update::Post-Invoke-Success;\nAcquire::AllowInsecureRepositories \"false\";\nAcquire::AllowDowngradeToInsecureRepositories \"false\";\nAPT::Get::AllowUnauthenticated \"false\";\nAcquire::Retries \"1\";\nAcquire::http::Timeout \"25\";\nAcquire::https::Timeout \"25\";\n".encode()
 UPDATE_REFRESH = ("/usr/bin/systemctl", "start", UPDATE_UNIT)
 UPDATE_SIMULATE = ("/usr/bin/apt-get", "-s", "upgrade", "--no-remove")
+FRONTEND_UPDATE_HELPER = "/usr/local/lib/xcache-ops/frontend-update.py"
+FRONTEND_UPDATE_SHA = "832ae9973bd9599b8bfa97c4e63d517cd1c183cde8173711c010cccdefab7585"
+FRONTEND_UPDATE_PHASES = {"preflight","protecting","pulling","replacing","verifying","rolling_back",
+                          "completed","rolled_back","failed_before_change","recovery_required"}
+
+def frontend_worker_status(runner):
+    try:
+        if digest(safe_read(Path(FRONTEND_UPDATE_HELPER))) != FRONTEND_UPDATE_SHA:
+            raise ValueError()
+        result=runner(("/usr/bin/python3","-I",FRONTEND_UPDATE_HELPER,"--status"),timeout=3)
+        if result.returncode or len(result.stdout)>4096:
+            raise ValueError()
+        data=json.loads(result.stdout)
+        if not isinstance(data,dict) or set(data)!={"supported","plan_sha","job"}:
+            raise ValueError()
+        token=data["plan_sha"]
+        supported=data["supported"] is True and isinstance(token,str) and HEX64.fullmatch(token)
+        job=data["job"]
+        if (not isinstance(job,dict) or set(job)!={"id","phase"} or
+                not isinstance(job["id"],str) or not IDENT.fullmatch(job["id"]) or
+                job["phase"] not in FRONTEND_UPDATE_PHASES):
+            job=None
+        return {"supported":bool(supported),"plan_sha":token if supported else None,"job":job}
+    except Exception:
+        return {"supported":False,"plan_sha":None,"job":None}
+
+
+OS_UPGRADE_HELPER = "/usr/local/lib/xcache-ops/os-upgrade.py"
+OS_UPGRADE_UNIT = "xcache-os-upgrade.service"
+OS_UPGRADE_UNIT_FILE = "/etc/systemd/system/" + OS_UPGRADE_UNIT
+OS_UPGRADE_HELPER_SHA = "4deb7478ae49a1d5a7a18acc5b3f09bde037f43e599575436d25cf5d57b10fa1"
+OS_UPGRADE_UNIT_SHA = "65f651a6c1bc44b76cedb03f81da36e48ac0fa1232f23aa431878065196a5e96"
+OS_UPGRADE_START = ("/usr/bin/systemctl", "start", OS_UPGRADE_UNIT)
+OS_PHASES = {"verifying","simulating","applying","verifying-result","completed","refused","recovery-required"}
+OS_ACTIVE_PHASES = {"verifying","simulating","applying","verifying-result"}
+OS_PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]{1,127}\Z")
+OS_VERSION = re.compile(r"[0-9][A-Za-z0-9.+:~\-]{0,127}\Z")
+OS_ARCH = re.compile(r"[a-z0-9][a-z0-9-]{0,31}\Z")
+
+def os_worker_status(runner):
+    """Report only the pinned fixed worker, strict fields and observed state."""
+    marker=os.path.lexists("/var/lib/xcache-os-upgrade/active.json")
+    activation=Path("/var/lib/xcache-ops/os-upgrade-activation.json")
+    try:
+        age=time.time()-activation.lstat().st_mtime
+        pending=True
+        stale=age>120 or age<0
+    except FileNotFoundError:
+        pending=stale=False
+    except OSError:
+        pending=stale=True
+    unavailable={"supported":False,"plan_sha":None,"packages":[],"expires":None,
+                 "job":None,"busy":marker or pending,"recovery_required":marker or stale}
+    try:
+        # Never invoke a worker or systemd if the independently installed fixed
+        # files are absent or modified. No broadening of the web-agent sandbox.
+        if (digest(safe_read(Path(OS_UPGRADE_HELPER))) != OS_UPGRADE_HELPER_SHA or
+                digest(safe_read(Path(OS_UPGRADE_UNIT_FILE))) != OS_UPGRADE_UNIT_SHA):
+            return unavailable
+        result=runner(("/usr/bin/systemctl","show",OS_UPGRADE_UNIT,"-p","LoadState",
+                       "-p","FragmentPath","-p","DropInPaths","-p","ActiveState"),timeout=2)
+        fields=dict(line.split("=",1) for line in result.stdout.splitlines())
+        if (result.returncode or set(fields)!={"LoadState","FragmentPath","DropInPaths","ActiveState"} or
+                fields["LoadState"]!="loaded" or fields["FragmentPath"]!=OS_UPGRADE_UNIT_FILE or
+                fields["DropInPaths"]!=""):
+            return unavailable
+        unit_active=fields["ActiveState"] in {"activating","active","deactivating","reloading"}
+        result=runner(("/usr/bin/python3","-I",OS_UPGRADE_HELPER,"--status"),timeout=3)
+        if result.returncode or len(result.stdout)>16384:
+            return {**unavailable,"busy":unit_active or pending,"recovery_required":True}
+        data=json.loads(result.stdout)
+        if not isinstance(data,dict) or set(data)!={"supported","plan_sha","package_count","expires",
+                                                  "packages","job","requires_external_recovery"} or data["requires_external_recovery"] is not True:
+            return {**unavailable,"busy":unit_active or pending,"recovery_required":True}
+        job=data["job"]
+        if job is not None:
+            if (not isinstance(job,dict) or not isinstance(job.get("id"),str) or not IDENT.fullmatch(job["id"])
+                    or job.get("phase") not in OS_PHASES or type(job.get("updated_at")) is not int):
+                return {**unavailable,"busy":unit_active or pending,"recovery_required":True}
+            phase=job["phase"]
+            if phase=="completed" and not (job.get("verified") is True and job.get("percent")==100):
+                phase="recovery-required"
+            if phase in OS_ACTIVE_PHASES and not unit_active:
+                phase="recovery-required"
+            job={"id":job["id"],"phase":phase,"percent":100 if phase=="completed" else None,
+                 "updated_at":job["updated_at"]}
+        recovery=bool(job and job["phase"]=="recovery-required") or (marker and not unit_active) or stale
+        packages=data["packages"]
+        if (not isinstance(packages,list) or len(packages)>25 or type(data["package_count"]) is not int
+                or data["package_count"]!=len(packages)):
+            return {**unavailable,"busy":unit_active or pending,"recovery_required":recovery}
+        for item in packages:
+            if (not isinstance(item,dict) or set(item)!={"name","from","to","arch"} or
+                    not all(isinstance(item[k],str) for k in item) or not OS_PACKAGE.fullmatch(item["name"]) or
+                    not OS_VERSION.fullmatch(item["from"]) or not OS_VERSION.fullmatch(item["to"]) or
+                    not OS_ARCH.fullmatch(item["arch"])):
+                return {**unavailable,"busy":unit_active or pending,"recovery_required":recovery}
+        supported=(data["supported"] is True and not unit_active and not pending and not recovery and
+                   fields["ActiveState"]=="inactive" and isinstance(data["plan_sha"],str) and
+                   HEX64.fullmatch(data["plan_sha"]) and type(data["expires"]) is int and bool(packages))
+        return {"supported":bool(supported),"plan_sha":data["plan_sha"] if supported else None,
+                "packages":packages if supported else [],"expires":data["expires"] if supported else None,
+                "job":job,"busy":unit_active or pending,"recovery_required":recovery}
+    except Exception:
+        return unavailable
+
 PROTECTED_PACKAGE = re.compile(r"^(?:linux(?:-|$)|docker(?:-|\.)|containerd|runc(?:-|$)|systemd|libsystemd|libc6|libc-bin|dbus|iptables|nftables|netplan|openssh|nginx|clickhouse|unbound|xcache|lancache)", re.I)
 UPDATE_INST = re.compile(r"Inst ([a-z0-9][a-z0-9+.:\-]{0,159})(?: \[([^\s\]]+)\])? \(([^\s()]+)(?: [^\r\n]*)?\)\Z")
 
@@ -690,6 +1017,23 @@ def update_upgrade_preview(runner):
     except Exception:
         return {"state":"unavailable","count":None,"items":[],"protected_count":None,
                 "apply_supported":False,"reason":"APT simulation unavailable; no upgrade applied."}
+
+
+def timezone_inventory(runner):
+    """Use only the actual host's installed timezone database."""
+    try:
+        listed = runner(TZ_LIST, timeout=4)
+        current = runner(TZ_CURRENT, timeout=3)
+        if listed.returncode or current.returncode or len(listed.stdout)>65536:
+            raise ValueError()
+        zones = sorted({line for line in listed.stdout.splitlines()
+                        if len(line)<=96 and TIMEZONE.fullmatch(line)})
+        zone = current.stdout.strip()
+        if not zones or len(zones)>2048 or len(zone)>96 or not TIMEZONE.fullmatch(zone):
+            raise ValueError()
+        return {"supported":True,"current":zone,"zones":zones}
+    except Exception:
+        return {"supported":False,"current":None,"zones":[]}
 
 
 def host_information(runner, now=time.time):
@@ -810,6 +1154,7 @@ def host_information(runner, now=time.time):
 
 
 class Agent:
+    frontend_update_supported = False
     restore_paths = RESTORE_PATHS
     compose_restore_path = COMPOSE
 
@@ -826,6 +1171,7 @@ class Agent:
         self.password_runner, self.password_ready, self.password_recovery = password_runner, password_ready, password_recovery
         self.restore_plans = {}
         self.grow_plans = {}
+        self.network_plans = {}
         self.admin_runner,self.admin_ready=admin_runner,admin_ready
         self.rollbacks = self.state / "restore-rollbacks"
         self.rollbacks.mkdir(mode=0o700, exist_ok=True)
@@ -874,6 +1220,7 @@ class Agent:
         self.pending = {k: v for k, v in self.pending.items() if v[0] > now}
         self.restore_plans = {k: v for k, v in self.restore_plans.items() if v["expires"] > now}
         self.grow_plans = {k: v for k, v in self.grow_plans.items() if v["expires"] > now}
+        self.network_plans = {k: v for k, v in self.network_plans.items() if v["expires"] > now}
         for job in self.jobs:
             if job["state"] in ("reboot_requested","shutdown_requested") and now - job["created_at"] > 180:
                 job.update(state="failed", finished_at=now)
@@ -968,9 +1315,51 @@ class Agent:
     def network_status(self):
         return self.read_admin("network",{"op":"status"},network_status_data)
 
-    def network_preview(self,fields):
-        # Deliberately no remote network apply operation at all.
-        return self.read_admin("network",network_preview_request(fields),network_status_data)
+    def network_preview(self,fields,actor=None):
+        request=network_preview_request(fields)
+        with self.lock:
+            self.expire()
+            result=self.read_admin("network",request,network_status_data)
+            self.network_plans={k:v for k,v in self.network_plans.items() if v["actor"]!=actor}
+            if result["web_apply"] and result["fingerprint"] and result["web_origin"] and actor is not None:
+                if len(self.network_plans)>=16 or any(j["state"] not in TERMINAL for j in self.jobs):
+                    raise Rejected(409,"Network trial unavailable or another operation active")
+                nonce=secrets.token_hex(32)
+                self.network_plans[digest(nonce.encode())]={"actor":actor,"expires":self.now()+90,
+                    "fields":{k:v for k,v in request.items() if k!="op"},"fingerprint":result["fingerprint"]}
+                result["nonce"]=nonce
+            result.pop("fingerprint",None)
+            return result
+
+    def network_execute(self,actor,nonce,confirmation):
+        if not isinstance(nonce,str) or not HEX64.fullmatch(nonce) or confirmation!="APPLY":
+            raise Rejected(400,"Invalid network trial confirmation")
+        with self.lock:
+            self.expire()
+            key=digest(nonce.encode())
+            plan=self.network_plans.get(key)
+            if (not plan or plan["actor"]!=actor or any(j["state"] not in TERMINAL for j in self.jobs)
+                    or os.path.lexists(NETWORK_ROLLBACK_MARKER)):
+                raise Rejected(409,"Expired or mismatched trial, or another operation active")
+            del self.network_plans[key]
+            self.network_plans.clear()
+            result=self.read_admin("network",{"op":"web_begin","actor":actor,"fields":plan["fields"],
+                "fingerprint":plan["fingerprint"],"confirmation":confirmation},network_trial_data)
+            LOG.info("Network trial scheduled by actor=%s",actor)
+            return result
+
+    def network_trial(self,actor,origin):
+        if not isinstance(origin,str) or len(origin)>300:
+            raise Rejected(400,"Invalid management origin")
+        return self.read_admin("network",{"op":"web_status","actor":actor,"origin":origin},network_trial_data)
+
+    def network_confirm(self,actor,origin,token,confirmation):
+        if not isinstance(origin,str) or len(origin)>300 or not isinstance(token,str) or not HEX64.fullmatch(token) or confirmation!="KEEP":
+            raise Rejected(400,"Invalid network trial confirmation")
+        result=self.read_admin("network",{"op":"web_confirm","actor":actor,"origin":origin,
+             "token":token,"confirmation":confirmation},network_trial_data)
+        LOG.info("Network trial retained by actor=%s",actor)
+        return result
 
     def storage_preview(self,actor):
         with self.lock:
@@ -993,7 +1382,7 @@ class Agent:
             self.expire()
             key=digest(nonce.encode())
             item=self.grow_plans.get(key)
-            if not item or item["actor"]!=actor or not hmac.compare_digest(item["plan"]["confirmation"],confirmation):
+            if not item or item["actor"]!=actor or item["plan"].get("action")!="grow" or not hmac.compare_digest(item["plan"]["confirmation"],confirmation):
                 raise Rejected(409,"Expired, used or mismatched storage confirmation")
             if not self.admin_ready("storage") or any(j["state"] not in TERMINAL for j in self.jobs):
                 raise Rejected(409,"Storage helper unavailable or another operation active")
@@ -1006,6 +1395,57 @@ class Agent:
             LOG.info("accepted storage growth id=%s actor=%s",job["id"],actor)
             threading.Thread(target=self.worker,args=(job,item["plan"]),daemon=True).start()
             return dict(job)
+
+    def storage_prepare_status(self):
+        if not self.admin_ready("prepare"):
+            return {"available":False,"reason":"Reviewed disk preparation worker or exact root approval is unavailable."}
+        try:
+            return self.read_admin("prepare",{"op":"status"},prepare_disk_status_data)
+        except Rejected:
+            return {"available":False,"reason":"Reviewed disk preparation helper or approved disk is unavailable."}
+
+    def storage_prepare_preview(self,actor):
+        with self.lock:
+            self.expire()
+            if any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409,"Another host operation is active")
+            self.grow_plans={k:v for k,v in self.grow_plans.items() if v["actor"]!=actor}
+            if len(self.grow_plans)>=16:
+                raise Rejected(429,"Too many pending confirmations")
+            plan=self.read_admin("prepare",{"op":"preview"},prepare_disk_preview_data)
+            nonce=secrets.token_hex(32)
+            self.grow_plans[digest(nonce.encode())]={"actor":actor,"expires":self.now()+plan["expires_in"],"plan":plan}
+            return {k:v for k,v in plan.items() if k!="token"}|{"nonce":nonce}
+
+    def storage_prepare_submit(self,actor,nonce,confirmation):
+        if (not isinstance(nonce,str) or not HEX64.fullmatch(nonce)
+                or not isinstance(confirmation,str) or not confirmation.startswith("PREPARE ")
+                or not PREPARE_ID.fullmatch(confirmation[8:])):
+            raise Rejected(400,"Invalid preparation confirmation")
+        with self.lock:
+            self.expire()
+            key=digest(nonce.encode())
+            item=self.grow_plans.get(key)
+            if not item or item["actor"]!=actor or item["plan"].get("action")!="prepare-disk":
+                raise Rejected(409,"Expired, used or mismatched preparation confirmation")
+            del self.grow_plans[key]
+            if not hmac.compare_digest(item["plan"]["confirmation"],confirmation):
+                raise Rejected(409,"Preparation confirmation did not match")
+            if not self.admin_ready("prepare") or any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409,"Preparation helper unavailable or another operation active")
+            job={"id":secrets.token_hex(16),"actor":actor,"action":"prepare-disk","target":"storage",
+                 "state":"queued","created_at":self.now(),"boot_id":self.boot()}
+            self.jobs.append(job)
+            self.jobs=self.jobs[-30:]
+            self.persist()
+            LOG.info("accepted spare disk preparation id=%s actor=%s",job["id"],actor)
+            threading.Thread(target=self.worker,args=(job,item["plan"]),daemon=True).start()
+            return dict(job)
+
+    def storage_prepare_apply(self,plan):
+        reply=self.admin_runner("prepare",{"op":"apply","token":plan["token"],
+                                          "confirmation":plan["confirmation"]},timeout=520)
+        return prepare_disk_result_data(reply,plan)
 
     def storage_apply(self,plan):
         # The shared helper independently consumes its one-use token and
@@ -1028,6 +1468,8 @@ class Agent:
                 self.password_runner(*password)
             elif job["action"] == "grow":
                 job["result"]=self.storage_apply(plan)
+            elif job["action"] == "prepare-disk":
+                job["result"]=self.storage_prepare_apply(plan)
             elif job["action"] == "updates-refresh":
                 if not update_refresh_ready(self.runner):
                     raise RuntimeError("APT refresh worker unavailable")
@@ -1038,6 +1480,45 @@ class Agent:
                 finally:
                     with self.update_lock:
                         self.update_snapshot = None
+            elif job["action"] == "timezone":
+                before = timezone_inventory(self.runner)
+                if (not before["supported"] or before["current"] != job["previous_timezone"]
+                        or job["target"] not in before["zones"]):
+                    raise RuntimeError("Timezone preview changed")
+                result = self.runner((*TZ_SET, job["target"]), timeout=8)
+                if result.returncode:
+                    raise RuntimeError("Timezone update failed")
+                observed = self.runner(TZ_CURRENT, timeout=3)
+                if observed.returncode or observed.stdout.strip() != job["target"]:
+                    raise RuntimeError("Timezone update not verified")
+                job["result"] = {"verified":True,"timezone":job["target"]}
+            elif job["action"] == "updates-frontend":
+                approval=frontend_worker_status(self.runner)
+                if (not self.frontend_update_supported or not self.power_profile_ready()
+                        or not approval["supported"] or approval["plan_sha"] != plan):
+                    raise RuntimeError("Reviewed Frontend update is unavailable")
+                try:
+                    result=self.runner(("/usr/bin/python3","-I",FRONTEND_UPDATE_HELPER,"--apply",plan,job["id"]),timeout=1200)
+                    if result.returncode:
+                        raise RuntimeError("Frontend update not completed")
+                finally:
+                    with self.update_lock:
+                        self.update_snapshot=None
+
+            elif job["action"] == "updates-os":
+                approved=os_worker_status(self.runner)
+                if (not self.power_profile_ready() or not approved["supported"] or approved["plan_sha"]!=plan
+                        or self.now()>=approved["expires"]):
+                    raise RuntimeError("Reviewed system update no longer available")
+                self.os_upgrade_activate(job,plan)
+                result=self.runner(OS_UPGRADE_START,timeout=1100)
+                observed=os_worker_status(self.runner)
+                verified=observed.get("job")
+                if result.returncode or not verified or verified["id"]!=job["id"] or verified["phase"]!="completed":
+                    raise RuntimeError("System update not verified")
+                job["result"]={"verified":True}
+                with self.update_lock:
+                    self.update_snapshot=None
             elif job["action"] == "shutdown":
                 if not self.shutdown_ready():
                     raise RuntimeError("Poweroff approval or guard changed")
@@ -1337,7 +1818,54 @@ class Agent:
             latest = next((dict(j) for j in reversed(self.jobs) if j["action"] == "updates-refresh" and j["actor"] == actor), None)
             active = any(j["state"] not in TERMINAL for j in self.jobs)
             success = next((j.get("finished_at") for j in reversed(self.jobs) if j["action"] == "updates-refresh" and j["actor"] == actor and j["state"] == "succeeded"), None)
-        return {**snapshot, "refresh_supported": update_refresh_ready(self.runner), "refresh_job":latest, "last_refresh":success, "operation_busy":active}
+        approved=frontend_worker_status(self.runner) if self.frontend_update_supported else {"supported":False,"job":None}
+        with self.lock:
+            front=next((dict(j) for j in reversed(self.jobs) if j["action"]=="updates-frontend" and j["actor"]==actor),None)
+        if front and approved.get("job") and approved["job"]["id"]==front["id"]:
+            front["phase"]=approved["job"]["phase"]
+        os_state=os_worker_status(self.runner)
+        return {**snapshot, "refresh_supported": update_refresh_ready(self.runner), "refresh_job":latest, "last_refresh":success,
+                "frontend_update_supported":bool(approved["supported"]), "frontend_update_job":front,
+                "operation_busy":active or os_state["busy"] or os_state["recovery_required"]}
+
+    def frontend_update_challenge(self,actor):
+        with self.lock:
+            self.expire()
+            if (not self.frontend_update_supported or not self.power_profile_ready()
+                    or any(j["state"] not in TERMINAL for j in self.jobs)):
+                raise Rejected(409,"Reviewed service update unavailable or other operation active")
+            approved=frontend_worker_status(self.runner)
+            if not approved["supported"]:
+                raise Rejected(409,"Root-reviewed Frontend release required")
+            if len(self.pending)>=128:
+                raise Rejected(429,"Too many pending confirmations")
+            nonce=secrets.token_hex(32)
+            self.pending[digest(nonce.encode())]=(self.now()+60,actor,"updates-frontend","frontend",approved["plan_sha"])
+            return {"nonce":nonce,"expires_in":60}
+
+    def frontend_update_submit(self,actor,nonce,confirmation,out_of_band):
+        if (not isinstance(nonce,str) or not HEX64.fullmatch(nonce)
+                or confirmation!="UPDATE" or out_of_band is not True):
+            raise Rejected(400,"Type UPDATE and confirm independent recovery access")
+        with self.lock:
+            self.expire()
+            key=digest(nonce.encode())
+            if (not self.frontend_update_supported or not self.power_profile_ready()
+                    or any(j["state"] not in TERMINAL for j in self.jobs)):
+                raise Rejected(409,"Reviewed service update unavailable or other operation active")
+            approved=frontend_worker_status(self.runner)
+            if (not approved["supported"] or
+                    self.pending.get(key,(0,))[1:]!=(actor,"updates-frontend","frontend",approved["plan_sha"])):
+                raise Rejected(409,"Confirmation expired, used or reviewed plan changed")
+            del self.pending[key]
+            job={"id":secrets.token_hex(16),"actor":actor,"action":"updates-frontend","target":"frontend",
+                 "state":"queued","created_at":self.now(),"boot_id":self.boot()}
+            self.jobs.append(job)
+            self.jobs=self.jobs[-30:]
+            self.persist()
+            LOG.info("accepted reviewed Frontend update id=%s actor=%s",job["id"],actor)
+            threading.Thread(target=self.worker,args=(job,approved["plan_sha"]),daemon=True).start()
+            return dict(job)
 
     def power_profile_ready(self):
         # Adaptive profile: verify active reviewed bridge guard, exact Compose,
@@ -1358,6 +1886,54 @@ class Agent:
             return True
         except Exception:
             return False
+
+    def timezone_status(self,actor):
+        inventory=timezone_inventory(self.runner)
+        with self.lock:
+            self.expire()
+            busy=any(j["state"] not in TERMINAL for j in self.jobs)
+            latest=next((dict(j) for j in reversed(self.jobs) if j["action"]=="timezone" and j["actor"]==actor),None)
+        return {**inventory,"busy":busy,"job":latest}
+
+    def timezone_challenge(self,actor,zone):
+        if not isinstance(zone,str) or len(zone)>96 or not TIMEZONE.fullmatch(zone):
+            raise Rejected(400,"Invalid timezone")
+        inventory=timezone_inventory(self.runner)
+        if not inventory["supported"]:
+            raise Rejected(409,"Host timezone configuration unavailable")
+        if zone not in inventory["zones"] or zone==inventory["current"]:
+            raise Rejected(400,"Unknown or unchanged timezone")
+        with self.lock:
+            self.expire()
+            if any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409,"Another host operation is active")
+            if len(self.pending)>=128:
+                raise Rejected(429,"Too many pending confirmations")
+            nonce=secrets.token_hex(32)
+            self.pending[digest(nonce.encode())]=(self.now()+60,actor,"timezone",zone,inventory["current"])
+            return {"nonce":nonce,"expires_in":60,"current":inventory["current"],"timezone":zone}
+
+    def timezone_submit(self,actor,zone,nonce,confirmation):
+        if (not isinstance(zone,str) or len(zone)>96 or not TIMEZONE.fullmatch(zone)
+                or not isinstance(nonce,str) or not HEX64.fullmatch(nonce) or confirmation!="CHANGE"):
+            raise Rejected(400,"Invalid timezone confirmation")
+        with self.lock:
+            self.expire()
+            key=digest(nonce.encode())
+            preview=self.pending.get(key)
+            if not preview or len(preview)!=5 or preview[1:4]!=(actor,"timezone",zone):
+                raise Rejected(409,"Confirmation expired, used or mismatched")
+            if any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409,"Another host operation is active")
+            del self.pending[key]
+            job={"id":secrets.token_hex(16),"actor":actor,"action":"timezone","target":zone,
+                 "previous_timezone":preview[4],"state":"queued","created_at":self.now(),"boot_id":self.boot()}
+            self.jobs.append(job)
+            self.jobs=self.jobs[-30:]
+            self.persist()
+            LOG.info("accepted timezone change id=%s actor=%s previous=%s target=%s",job["id"],actor,preview[4],zone)
+            threading.Thread(target=self.worker,args=(job,),daemon=True).start()
+            return dict(job)
 
     def shutdown_ready(self):
         try:
@@ -1438,7 +2014,109 @@ class Agent:
             threading.Thread(target=self.worker,args=(job,),daemon=True).start()
             return dict(job)
 
-    def dispatch(self, data):
+
+    def os_upgrade_activate(self,job,plan):
+        # The separate unit consumes the exact digest + matching persisted job
+        # ID. This is inside the existing root-only agent StateDirectory, not
+        # a write to APT configuration, devices, or systemd unit files.
+        path=self.state/"os-upgrade-activation.json"
+        fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+        try:
+            with os.fdopen(fd,"w") as f:
+                json.dump({"id":job["id"],"plan_sha":plan,"expires":int(self.now())+90},f)
+                f.flush()
+                os.fsync(f.fileno())
+            fd=os.open(self.state,os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        except Exception:
+            # A partial activation is an explicit refusal. Do not retry or
+            # replace an uncertain file; root recovery reviews it.
+            raise
+
+    def os_upgrade_status(self,actor):
+        observed=os_worker_status(self.runner)
+        with self.lock:
+            saved=next((j for j in reversed(self.jobs) if j["action"]=="updates-os" and j["actor"]==actor),None)
+            latest=dict(saved) if saved else None
+            actual=observed.get("job")
+            if latest and actual and latest["id"]==actual["id"]:
+                latest.update(phase=actual["phase"],percent=actual["percent"])
+                if actual["phase"]=="completed":
+                    latest.update(state="succeeded",result={"verified":True})
+                elif actual["phase"] in {"refused","recovery-required"}:
+                    latest["state"]="failed"
+                elif observed["busy"]:
+                    latest["state"]="running"
+                if latest["state"] in TERMINAL and (saved["state"]!=latest["state"] or saved.get("phase")!=latest["phase"]):
+                    # If the web agent restarted while the separate systemd
+                    # worker ran, reconcile the audit record from the matching
+                    # durable verified result rather than its old interruption.
+                    saved.update(state=latest["state"],phase=latest["phase"],percent=latest["percent"],
+                                 finished_at=actual.get("updated_at", self.now()))
+                    if latest["state"]=="succeeded":
+                        saved["result"]={"verified":True}
+                    self.persist()
+            # After an interrupted browser/agent connection, durable worker
+            # state remains authoritative; never invent completion.
+            ready=bool(observed["supported"] and self.power_profile_ready())
+            return {"supported":ready,"packages":observed["packages"] if ready else [],
+                    "expires":observed["expires"] if ready else None,"job":latest,
+                    "operation_busy":observed["busy"] or any(j["state"] not in TERMINAL for j in self.jobs),
+                    "recovery_required":observed["recovery_required"]}
+
+    def os_upgrade_challenge(self,actor):
+        with self.lock:
+            self.expire()
+            observed=os_worker_status(self.runner)
+            if (not observed["supported"] or not self.power_profile_ready() or
+                    self.now()>=observed["expires"] or any(j["state"] not in TERMINAL for j in self.jobs)):
+                raise Rejected(409,"Reviewed system update unavailable or other operation active")
+            if len(self.pending)>=128:
+                raise Rejected(429,"Too many pending confirmations")
+            nonce=secrets.token_hex(32)
+            expires=min(self.now()+60,observed["expires"])
+            self.pending[digest(nonce.encode())]=(expires,actor,"updates-os",observed["plan_sha"])
+            return {"nonce":nonce,"expires_in":max(0,int(expires-self.now())),"packages":observed["packages"]}
+
+    def os_upgrade_submit(self,actor,nonce,confirmation,out_of_band):
+        if not isinstance(nonce,str) or not HEX64.fullmatch(nonce) or confirmation!="UPDATE" or out_of_band is not True:
+            raise Rejected(400,"Invalid reviewed system update confirmation")
+        with self.lock:
+            self.expire()
+            key=digest(nonce.encode())
+            preview=self.pending.get(key)
+            observed=os_worker_status(self.runner)
+            if (not preview or preview[1:3]!=(actor,"updates-os") or not observed["supported"]
+                    or preview[3]!=observed["plan_sha"] or not self.power_profile_ready()
+                    or self.now()>=observed["expires"] or any(j["state"] not in TERMINAL for j in self.jobs)):
+                raise Rejected(409,"Expired or changed update approval")
+            del self.pending[key]
+            self.pending={k:v for k,v in self.pending.items() if v[2]!="updates-os"}
+            job={"id":secrets.token_hex(16),"actor":actor,"action":"updates-os","target":"os",
+                 "state":"queued","created_at":self.now(),"boot_id":self.boot()}
+            self.jobs.append(job)
+            self.jobs=self.jobs[-30:]
+            self.persist()
+            LOG.info("accepted reviewed system update id=%s actor=%s",job["id"],actor)
+            threading.Thread(target=self.worker,args=(job,observed["plan_sha"]),daemon=True).start()
+            return dict(job)
+
+    def dispatch(self,data):
+        # Serialize mutations against network trial enrollment to avoid racing
+        # service restart, password, restore, update or power actions with it.
+        safe={"status","download","storage_status","network_status","network_trial","network_confirm",
+              "updates_status","information","shutdown_status","os_upgrade_status","timezone_status","storage_prepare_status"}
+        if isinstance(data,dict) and isinstance(data.get("op"),str) and data["op"] in safe:
+            return self._dispatch(data)
+        with self.lock:
+            if os.path.lexists(NETWORK_ROLLBACK_MARKER):
+                raise Rejected(409,"Network trial or recovery is pending")
+            return self._dispatch(data)
+
+    def _dispatch(self, data):
         if not isinstance(data, dict):
             raise Rejected(400, "Invalid request")
         actor = data.get("actor")
@@ -1454,13 +2132,37 @@ class Agent:
                  "password_execute": {"op", "actor", "nonce", "confirmation", "current_password", "new_password"},
                  "storage_status":{"op","actor"}, "storage_preview":{"op","actor"},
                  "storage_execute":{"op","actor","nonce","confirmation"},
+                 "storage_prepare_status":{"op","actor"}, "storage_prepare_preview":{"op","actor"},
+                 "storage_prepare_execute":{"op","actor","nonce","confirmation"},
                  "network_status":{"op","actor"}, "network_preview":{"op","actor","fields"},
+                 "network_execute":{"op","actor","nonce","confirmation"}, "network_trial":{"op","actor","origin"},
+                 "network_confirm":{"op","actor","origin","token","confirmation"},
                  "updates_status":{"op","actor"}, "updates_preview":{"op","actor"},
                  "updates_challenge":{"op","actor"}, "updates_refresh":{"op","actor","nonce","confirmation"},
+                 "timezone_status":{"op","actor"}, "timezone_challenge":{"op","actor","timezone"},
+                 "timezone_execute":{"op","actor","timezone","nonce","confirmation"},
+                 "frontend_update_challenge":{"op","actor"},
+                 "frontend_update_execute":{"op","actor","nonce","confirmation","out_of_band"},
+
+                 "os_upgrade_status":{"op","actor"}, "os_upgrade_challenge":{"op","actor"},
+                 "os_upgrade_execute":{"op","actor","nonce","confirmation","out_of_band"},
                  "information":{"op","actor"}, "shutdown_status":{"op","actor"},
                  "shutdown_challenge":{"op","actor"}, "shutdown_execute":{"op","actor","nonce","confirmation","out_of_band"}}
         if not isinstance(op, str) or op not in valid or set(data) != valid[op]:
             raise Rejected(400, "Invalid operation")
+        # Durable separate worker may outlive this agent. Never permit another
+        # mutating host operation during its transaction or unresolved recovery.
+        if op not in {"status","download","storage_status","network_status","information","updates_status",
+                      "shutdown_status","os_upgrade_status","timezone_status","network_trial","storage_prepare_status"}:
+            os_state=os_worker_status(self.runner)
+            if os_state["busy"] or os_state["recovery_required"]:
+                raise Rejected(409,"System update active or local recovery required")
+        if op == "os_upgrade_status":
+            return self.os_upgrade_status(actor)
+        if op == "os_upgrade_challenge":
+            return self.os_upgrade_challenge(actor)
+        if op == "os_upgrade_execute":
+            return self.os_upgrade_submit(actor,data["nonce"],data["confirmation"],data["out_of_band"])
         if op == "status":
             return self.status(actor)
         if op == "download":
@@ -1480,6 +2182,12 @@ class Agent:
             return self.shutdown_challenge(actor)
         if op == "shutdown_execute":
             return self.shutdown_submit(actor,data["nonce"],data["confirmation"],data["out_of_band"])
+        if op == "timezone_status":
+            return self.timezone_status(actor)
+        if op == "timezone_challenge":
+            return self.timezone_challenge(actor,data["timezone"])
+        if op == "timezone_execute":
+            return self.timezone_submit(actor,data["timezone"],data["nonce"],data["confirmation"])
         if op == "information":
             if not self.update_lock.acquire(blocking=False):
                 raise Rejected(409,"Host inventory busy")
@@ -1487,6 +2195,10 @@ class Agent:
                 return host_information(self.runner,self.now)
             finally:
                 self.update_lock.release()
+        if op == "frontend_update_challenge":
+            return self.frontend_update_challenge(actor)
+        if op == "frontend_update_execute":
+            return self.frontend_update_submit(actor,data["nonce"],data["confirmation"],data["out_of_band"])
         if op == "updates_status":
             return self.updates_status(actor)
         if op == "updates_preview":
@@ -1498,6 +2210,12 @@ class Agent:
             return self.updates_challenge(actor)
         if op == "updates_refresh":
             return self.updates_submit(actor,data["nonce"],data["confirmation"])
+        if op == "storage_prepare_status":
+            return self.storage_prepare_status()
+        if op == "storage_prepare_preview":
+            return self.storage_prepare_preview(actor)
+        if op == "storage_prepare_execute":
+            return self.storage_prepare_submit(actor,data["nonce"],data["confirmation"])
         if op == "storage_status":
             return self.storage_status()
         if op == "storage_preview":
@@ -1509,7 +2227,13 @@ class Agent:
         if op == "network_preview":
             if not isinstance(data["fields"],dict):
                 raise Rejected(400,"Invalid network preview")
-            return self.network_preview(data["fields"])
+            return self.network_preview(data["fields"],actor)
+        if op == "network_execute":
+            return self.network_execute(actor,data["nonce"],data["confirmation"])
+        if op == "network_trial":
+            return self.network_trial(actor,data["origin"])
+        if op == "network_confirm":
+            return self.network_confirm(actor,data["origin"],data["token"],data["confirmation"])
         action, target = data["action"], data["target"]
         if not isinstance(action, str) or not isinstance(target, str):
             raise Rejected(400, "Invalid action or target")
@@ -1568,6 +2292,7 @@ class LegacyAgent(Agent):
     without restarting any service. Existing dashboard authentication and
     actor-bound confirmations are still enforced by the parent agent/API.
     """
+    frontend_update_supported = True
     restore_paths = (LEGACY_COMPOSE,)
     compose_restore_path = LEGACY_COMPOSE
 
@@ -1578,7 +2303,7 @@ class LegacyAgent(Agent):
         super().__init__(state_dir, runner=self._run_legacy, reader=reader, writer=writer,
                          backup_paths=tuple(sorted(self.profile["approved"])),
                          password_ready=password_helper_ready, password_recovery=password_recovery_pending,
-                         admin_ready=lambda kind: kind == "network" and admin_helper_ready(kind), **kwargs)
+                         admin_ready=lambda kind: kind in ("network","prepare") and admin_helper_ready(kind), **kwargs)
 
     def approved_bytes(self, path):
         data = self.reader(Path(path))
@@ -1692,7 +2417,7 @@ class LegacyAgent(Agent):
                          "reboot_supported": self.legacy_guard_ready(boot=True),
                          "restart_targets": [t for t in LEGACY_RESTART_TARGETS if t != "lancache" or guard],
                          "password_supported": self.password_ready(), "storage_supported": guard, "network_supported": True,
-                         "legacy_note": "Reviewed legacy backup/Compose restore only. Storage is read-only; network preview never changes network settings."}
+                         "legacy_note": "Reviewed legacy backup/Compose restore only. Storage is read-only; network trials require direct HTTPS and independent recovery enrollment."}
 
     def runtime_network_status(self):
         # Unsupported Netplan layouts must not become guessed DHCP/static
@@ -1747,10 +2472,10 @@ class LegacyAgent(Agent):
         except Rejected:
             return self.runtime_network_status()
 
-    def network_preview(self, fields):
+    def network_preview(self, fields, actor=None):
         if self.network_status().get("preview_supported") is False:
             raise Rejected(409, "Advanced legacy network configuration is runtime-only")
-        return super().network_preview(fields)
+        return super().network_preview(fields,actor)
 
     def storage_status(self):
         if self.mounted_uuid() != self.profile["mount_uuid"]:
@@ -1768,32 +2493,76 @@ class LegacyAgent(Agent):
             free = stats.f_bavail * block
             if not 0 <= used <= total <= MAX_BYTES or not 0 <= free <= total:
                 raise ValueError("Invalid cache capacity")
-            result = self.legacy_runner(("/usr/bin/lsblk", "-J", "-b", "-o",
-                                         "PATH,SIZE,TYPE,MOUNTPOINTS"), timeout=3)
+            result = self.legacy_runner(("/usr/bin/lsblk", "-J", "--tree", "-b", "-o",
+                                         "PATH,SIZE,TYPE,MOUNTPOINTS,FSTYPE,UUID,RO,RM,MAJ:MIN"), timeout=3)
             if result.returncode or len(result.stdout) > 65536:
                 raise ValueError("Block inventory unavailable")
             nodes = json.loads(result.stdout)["blockdevices"]
             def descendants(row):
                 return [row] + [n for c in row.get("children", []) for n in descendants(c)]
-            disks, matches = [], []
-            for root in nodes[:128]:
+            disks, matches, preparation = [], [], []
+            if not isinstance(nodes,list) or len(nodes)>128:
+                raise ValueError("Block inventory exceeds safety limit")
+            # Verify physical ancestry before offering even a local preparation
+            # candidate. A boot/EFI disk is protected even if root is elsewhere.
+            root_seen=cache_seen=False
+            for root in nodes:
                 if root.get("type") != "disk":
                     continue
                 rows = descendants(root)
                 paths = [r.get("path") for r in rows]
                 mountpoints = [mp for r in rows for mp in (r.get("mountpoints") or [])]
+                root_seen |= "/" in mountpoints
+                cache_seen |= device in paths or "/mnt/lancache" in mountpoints
                 matches.extend(r for r in rows if r.get("path") == device)
-                role = "system" if "/" in mountpoints else "cache" if device in paths or "/mnt/lancache" in mountpoints else "unknown"
+                system = any(p in ("/","/boot","/boot/efi") for p in mountpoints)
+                cache = device in paths or "/mnt/lancache" in mountpoints
+                role = "system" if system else "cache" if cache else "additional"
+                label = "System / boot disk - PROTECTED" if system else "Current cache disk - PROTECTED" if cache else "Additional disk - NOT enrolled"
+                if not system and not cache:
+                    candidate = storage_preparation_candidate(root)
+                    if candidate:
+                        preparation.append(candidate)
+                        label = "Standalone disk detected - local inspection required"
+                    elif len(rows)>1 or any(mountpoints) or root.get("fstype") or root.get("uuid"):
+                        label = "Existing partition, filesystem or mount - do not prepare"
                 disks.append({"device": admin_text(root["path"],128), "size_bytes":admin_bytes(root.get("size"),True),
-                              "role": role, "label": "System disk" if role=="system" else "Cache disk" if role=="cache" else "Unassigned / unknown"})
+                              "role": role, "label": label})
+            if not (root_seen and cache_seen):
+                preparation=[]
             dev_size = admin_bytes(matches[0].get("size"),True) if len(matches)==1 else None
-            reason = "Legacy cache volume is observed read-only. Storage growth requires separately validated adaptive enrollment."
+            reason = "Legacy XFS growth requires separately validated adaptive enrollment."
+            candidate_error = None if root_seen and cache_seen else "System/cache ancestry not verified; independent disk preparation unavailable."
             return {"volume":{"device":device,"filesystem_bytes":total,"device_bytes":dev_size,"used_bytes":used,
                               "available_bytes":free,"can_grow":False,"error":None},
-                    "disks":disks,"candidates":[],"candidate_error":reason,
-                    "operations":{k:{"supported":False,"available":False,"reason":reason} for k in ("grow","add","remove","shrink")}}
+                    "disks":disks,"candidates":[],"preparation_candidates":preparation,"candidate_error":candidate_error,
+                    "operations":{
+                        "grow":{"supported":False,"available":False,"reason":reason},
+                        "add":{"supported":False,"available":False,"reason":"Independent disks do not extend the mounted standalone XFS. Prepare a spare locally; migrate to an approved expandable layout before cache enrollment."},
+                        "remove":{"supported":False,"available":False,"reason":"Evacuate and verify data on replacement storage before detaching a disk. No direct removal."},
+                        "shrink":{"supported":False,"available":False,"reason":"XFS cannot shrink in place. A supervised migration to a smaller filesystem is required."}}}
         except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
             raise Rejected(409, "Legacy storage status unavailable") from None
+
+    def storage_prepare_status(self):
+        if not self.legacy_guard_ready():
+            return {"available":False,"reason":"Reviewed legacy cache guard is not active."}
+        return super().storage_prepare_status()
+
+    def storage_prepare_preview(self,actor):
+        if not self.legacy_guard_ready():
+            raise Rejected(409,"Reviewed legacy guard is not active")
+        return super().storage_prepare_preview(actor)
+
+    def storage_prepare_submit(self,actor,nonce,confirmation):
+        if not self.legacy_guard_ready():
+            raise Rejected(409,"Reviewed legacy guard is not active")
+        return super().storage_prepare_submit(actor,nonce,confirmation)
+
+    def storage_prepare_apply(self,plan):
+        if not self.legacy_guard_ready():
+            raise Rejected(409,"Reviewed legacy guard is not active")
+        return super().storage_prepare_apply(plan)
 
     def dispatch(self, data):
         if isinstance(data, dict) and data.get("op") in {"storage_preview", "storage_execute"}:

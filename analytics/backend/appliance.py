@@ -65,6 +65,18 @@ class NetworkPreview(BaseModel):
     dns: list[str] | None = Field(default=None,max_length=4)
 
 
+class NetworkExecution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: Literal["APPLY"]
+
+
+class NetworkConfirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: Literal["KEEP"]
+
+
 def authorize(request, *, mutate=False, sensitive=False):
     relay = os.environ.get("XCACHE_OPS_RELAY", "")
     operator = os.environ.get("XCACHE_OPS_OPERATOR", "")
@@ -115,7 +127,7 @@ def relay(data):
                 404: "Selected file does not match a retained local backup",
                 409: "Restore unavailable: mount/Compose incompatible, changed preview, expired confirmation or operation busy",
             }
-            if data.get("op") in ("storage_status","storage_preview","storage_execute","network_status","network_preview"):
+            if data.get("op") in ("storage_status","storage_preview","storage_execute","network_status","network_preview","network_execute","network_trial","network_confirm"):
                 raise HTTPException(status, {400:"Invalid administration request",
                     409:"Administration status, validation or confirmation unavailable; refresh before retrying",
                     429:"Too many pending confirmations"}.get(status,errors[status]))
@@ -219,9 +231,30 @@ def storage_execute(request: Request, body: StorageExecution):
     return relay({"op":"storage_execute","actor":actor(request,mutate=True),**body.model_dump()})
 
 
+class StoragePreparationExecution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: str = Field(pattern=r"^PREPARE (?:wwn-|scsi-|nvme-|ata-|virtio-)[A-Za-z0-9._:+-]{1,120}$")
+
+
+@router.get("/storage/prepare/status")
+def storage_prepare_status(request: Request):
+    return relay({"op":"storage_prepare_status","actor":actor(request,sensitive=True)})
+
+
+@router.post("/storage/prepare/preview")
+def storage_prepare_preview(request: Request, body: EmptyAdminRequest):
+    return relay({"op":"storage_prepare_preview","actor":actor(request,mutate=True)})
+
+
+@router.post("/storage/prepare/execute",status_code=202)
+def storage_prepare_execute(request: Request, body: StoragePreparationExecution):
+    return relay({"op":"storage_prepare_execute","actor":actor(request,mutate=True),**body.model_dump()})
+
+
 @router.get("/updates/status")
 def updates_status(request: Request):
-    # Inventory is management-only; no package installation or pull route.
+    # Inventory is management-only; OS package installation is not exposed.
     return relay({"op":"updates_status","actor":actor(request,sensitive=True)})
 
 
@@ -244,6 +277,44 @@ def updates_challenge(request: Request, body: EmptyAdminRequest):
 @router.post("/updates/refresh",status_code=202)
 def updates_refresh(request: Request, body: UpdateRefresh):
     return relay({"op":"updates_refresh","actor":actor(request,mutate=True),**body.model_dump()})
+
+
+class FrontendUpdateExecution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: Literal["UPDATE"]
+    out_of_band: StrictBool
+
+
+@router.post("/updates/frontend/challenge")
+def frontend_update_challenge(request: Request, body: EmptyAdminRequest):
+    return relay({"op":"frontend_update_challenge","actor":actor(request,mutate=True)})
+
+
+@router.post("/updates/frontend/execute",status_code=202)
+def frontend_update_execute(request: Request, body: FrontendUpdateExecution):
+    if not body.out_of_band:
+        raise HTTPException(400,"Confirm independent recovery access")
+    return relay({"op":"frontend_update_execute","actor":actor(request,mutate=True),**body.model_dump()})
+
+class OSUpgradeExecution(FrontendUpdateExecution):
+    pass
+
+@router.get("/updates/os/status")
+def os_upgrade_status(request: Request):
+    return relay({"op":"os_upgrade_status","actor":actor(request,sensitive=True)})
+
+
+@router.post("/updates/os/challenge")
+def os_upgrade_challenge(request: Request, body: EmptyAdminRequest):
+    return relay({"op":"os_upgrade_challenge","actor":actor(request,mutate=True)})
+
+
+@router.post("/updates/os/execute",status_code=202)
+def os_upgrade_execute(request: Request, body: OSUpgradeExecution):
+    if not body.out_of_band:
+        raise HTTPException(400,"Confirm independent console and snapshot recovery")
+    return relay({"op":"os_upgrade_execute","actor":actor(request,mutate=True),**body.model_dump()})
 
 
 class ShutdownExecution(BaseModel):
@@ -270,6 +341,31 @@ def power_shutdown(request: Request, body: ShutdownExecution):
     return relay({"op":"shutdown_execute","actor":actor(request,mutate=True),**body.model_dump()})
 
 
+class TimezonePreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    timezone: str = Field(max_length=96, pattern=r"^[A-Za-z0-9][A-Za-z0-9_+\-]*(?:/[A-Za-z0-9][A-Za-z0-9_+\-]*){0,3}$")
+
+
+class TimezoneExecution(TimezonePreview):
+    nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: Literal["CHANGE"]
+
+
+@router.get("/information/timezones")
+def timezones(request: Request):
+    return relay({"op":"timezone_status","actor":actor(request,sensitive=True)})
+
+
+@router.post("/information/timezone/challenge")
+def timezone_challenge(request: Request, body: TimezonePreview):
+    return relay({"op":"timezone_challenge","actor":actor(request,mutate=True),**body.model_dump()})
+
+
+@router.post("/information/timezone/execute",status_code=202)
+def timezone_execute(request: Request, body: TimezoneExecution):
+    return relay({"op":"timezone_execute","actor":actor(request,mutate=True),**body.model_dump()})
+
+
 @router.get("/information")
 def information(request: Request):
     return relay({"op":"information","actor":actor(request,sensitive=True)})
@@ -282,10 +378,34 @@ def network_status(request: Request):
 
 @router.post("/network/preview")
 def network_preview(request: Request, body: NetworkPreview):
-    # No network execution route: remote reconfiguration cannot be guaranteed
-    # to preserve the dashboard's bind, TLS identity and management origins.
-    return relay({"op":"network_preview","actor":actor(request,mutate=True),
+    username=actor(request,mutate=True)
+    result=relay({"op":"network_preview","actor":username,
                   "fields":body.model_dump(exclude_none=True)})
+    # A direct target must have been enrolled in BOTH the root helper and
+    # the existing exact management origin policy, not inferred from headers.
+    origins=management_origins(os.environ.get("XCACHE_OPS_ORIGIN",""),os.environ.get("XCACHE_OPS_ORIGINS",""))
+    if result.get("web_apply") and result.get("web_origin") not in {entry.value for entry in origins if entry.secure}:
+        result={**result,"web_apply":False,"web_origin":None,
+                "apply_reason":"Direct HTTPS management origin is not enrolled; no network changes available."}
+        result.pop("nonce",None)
+    return result
+
+
+@router.post("/network/execute",status_code=202)
+def network_execute(request: Request, body: NetworkExecution):
+    return relay({"op":"network_execute","actor":actor(request,mutate=True),**body.model_dump()})
+
+
+@router.post("/network/trial")
+def network_trial(request: Request, body: EmptyAdminRequest):
+    username,policy=authorize(request,mutate=True)
+    return relay({"op":"network_trial","actor":username,"origin":policy.value})
+
+
+@router.post("/network/confirm")
+def network_confirm(request: Request, body: NetworkConfirmation):
+    username,policy=authorize(request,mutate=True)
+    return relay({"op":"network_confirm","actor":username,"origin":policy.value,**body.model_dump()})
 
 
 @router.get("/backups/{job_id}")

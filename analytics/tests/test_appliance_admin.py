@@ -104,13 +104,14 @@ def test_network_status_preview_only_and_validation(admin_agent):
     assert calls[-1]==("network",{"op":"preview",**desired},16)
     assert a.dispatch({"op":"network_preview","actor":"admin","fields":{"mode":"dhcp"}})["desired"]["mode"]=="dhcp"
     count=len(calls)
-    for invalid in ({**desired,"gateway":"198.51.100.1"},{**desired,"interface":"ens192"},{"mode":"dhcp","dns":["192.0.2.53"]}):
+    for invalid in ({**desired,"gateway":"198.51.100.1"},{**desired,"interface":"ens192"},{"mode":"dhcp","dns":["not-an-ip"]}):
         with pytest.raises(h.Rejected):a.dispatch({"op":"network_preview","actor":"admin","fields":invalid})
     with pytest.raises(h.Rejected):a.dispatch({"op":"network_execute","actor":"admin","fields":desired})
+    with pytest.raises(h.Rejected):a.dispatch({"op":"network_execute","actor":"admin","nonce":"a"*64,"confirmation":"APPLY"})
     assert len(calls)==count
 
 
-def test_management_api_exact_fields_secure_origin_and_no_network_execute(admin_agent,ops_env,monkeypatch):
+def test_management_api_exact_fields_secure_origin_and_gated_network_execute(admin_agent,ops_env,monkeypatch):
     a,captured=admin_agent
     app=FastAPI();app.include_router(appliance.router)
     def dispatch(data):
@@ -132,7 +133,9 @@ def test_management_api_exact_fields_secure_origin_and_no_network_execute(admin_
     assert req("POST","storage/execute",{"nonce":p["nonce"],"confirmation":CONFIRM})[0]==202
     wait_job(a,"succeeded")
     assert req("POST","network/preview",{"mode":"dhcp"})[0]==200
-    assert req("POST","network/execute",{"mode":"dhcp"})[0]==404
+    assert req("POST","network/execute",{"mode":"dhcp"})[0]==422
+    assert req("POST","network/execute",{"nonce":"a"*64,"confirmation":"APPLY"})[0]==409
+    assert req("POST","network/execute",{"nonce":"a"*64,"confirmation":"APPLY"},headers=private)[0]==403
 
 
 def test_real_bounded_subprocess_transport_no_arbitrary_command(tmp_path,monkeypatch):
