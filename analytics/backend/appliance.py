@@ -246,6 +246,31 @@ def updates_refresh(request: Request, body: UpdateRefresh):
     return relay({"op":"updates_refresh","actor":actor(request,mutate=True),**body.model_dump()})
 
 
+
+class OSUpgradeExecution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: Literal["UPDATE"]
+    out_of_band: StrictBool
+
+
+@router.get("/updates/os/status")
+def os_upgrade_status(request: Request):
+    return relay({"op":"os_upgrade_status","actor":actor(request,sensitive=True)})
+
+
+@router.post("/updates/os/challenge")
+def os_upgrade_challenge(request: Request, body: EmptyAdminRequest):
+    return relay({"op":"os_upgrade_challenge","actor":actor(request,mutate=True)})
+
+
+@router.post("/updates/os/execute",status_code=202)
+def os_upgrade_execute(request: Request, body: OSUpgradeExecution):
+    if not body.out_of_band:
+        raise HTTPException(400,"Confirm independent console and snapshot recovery")
+    return relay({"op":"os_upgrade_execute","actor":actor(request,mutate=True),**body.model_dump()})
+
+
 class ShutdownExecution(BaseModel):
     model_config = ConfigDict(extra="forbid")
     nonce: str = Field(pattern=r"^[a-f0-9]{64}$")

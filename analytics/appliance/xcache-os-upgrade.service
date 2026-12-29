@@ -1,0 +1,23 @@
+[Unit]
+Description=XCache exact root-enrolled offline package upgrade
+# Never enabled at boot; only explicitly started after recovery review.
+ConditionPathExists=/var/lib/xcache-os-upgrade/approved.json
+ConditionPathExists=/var/lib/xcache-ops/os-upgrade-activation.json
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+TimeoutStartSec=1100
+ExecStart=/usr/bin/python3 -I /usr/local/lib/xcache-ops/os-upgrade.py --apply
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+# apt/dpkg and reviewed maintainer scripts need host filesystem writes.
+# This separate worker does NOT enlarge xcache-ops.service's sandbox.
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes

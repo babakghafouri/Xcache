@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {get} from './api';
+import {OsUpgradePanel} from './OsUpgradePanel';
 
 const display=v=>v??'Unavailable';
 const time=v=>Number.isFinite(v)?new Date(v*1000).toLocaleString():'Not recorded';
@@ -73,6 +74,7 @@ export function UpdateCenter(){
     {plan&&<div role="status"><p>{plan.state==='simulated'?plan.count+' planned package changes; '+plan.protected_count+' protected packages or new dependencies.': 'Upgrade simulation unavailable.'} {plan.reason}</p>
       {plan.items?.length>0&&<details><summary>Package plan</summary><ul>{plan.items.map((p,i)=><li key={i}>{p.package}: {display(p.installed)} → {p.candidate}{p.protected||p.new_dependency?' (maintenance review)':''}</li>)}</ul></details>}
     </div>}
+    <OsUpgradePanel blocked={!!blocked||!!challenge} refreshKey={attempt}/>
     {pkg?.items?.length>0&&<details><summary>Cached package candidates</summary><ul>{pkg.items.map((p,i)=><li key={i}>{p.package}: {p.installed} → {p.candidate}</li>)}</ul></details>}
    </div>
   </section>
