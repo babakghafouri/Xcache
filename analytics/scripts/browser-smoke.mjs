@@ -314,7 +314,12 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await page.getByRole('heading',{name:'Update Center',exact:true}).waitFor();
  await page.getByText('Update inventory unavailable.',{exact:false}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Review system update',exact:true}).isEnabled(),false);
- const updateCalls=[];
+ const updateCalls=[],releaseCalls=[];
+ let productStatus={state:'not-published',checked_at:1700000000,last_success_at:1700000000,release:null,installed_revision:'abc1234',install_supported:false};
+ await page.route(/\/api\/appliance\/product-release\/check$/,route=>{
+  assert.equal(route.request().method(),'POST');assert.deepEqual(route.request().postDataJSON(),{});
+  releaseCalls.push('check');return route.fulfill({json:productStatus});
+ });
  let refreshJob=null, nextRefreshState=null, frontendReady=false,frontendJob=null,nextFrontendJob=null;
  await page.route(/\/api\/appliance\/updates\/status(?:\?|$)/,route=>{
   updateCalls.push(route.request().method());
@@ -324,12 +329,19 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
    refreshJob={...refreshJob,state:nextRefreshState,finished_at:1700000001};
    nextRefreshState=null;
   }
-  return route.fulfill({json:{observed_at:1700000000,os:{PRETTY_NAME:'Ubuntu 24.04 LTS'},packages:{state:'cached',count:1,index_timestamp:1699999999,items:[{package:'curl',installed:'1',candidate:'2',architecture:'amd64'}]},containers:[{name:'lancache-analytics-backend-1',configured:'xcache:current',state:'local-different',running:{id:'sha256:'+'1'.repeat(64),digests:['xcache@sha256:'+'3'.repeat(64)],revision:'abc1234'},local_candidate:{id:'sha256:'+'2'.repeat(64),digests:[],revision:null}},{name:'lancache-analytics-frontend-1',configured:'xcache:private',state:'local-same',running:{id:'sha256:'+'4'.repeat(64),digests:[],revision:'abc1234'},local_candidate:{id:'sha256:'+'4'.repeat(64),digests:[],revision:'abc1234'}}],apply_supported:false,refresh_supported:true,refresh_job:observedJob,last_refresh:observedJob?.finished_at,frontend_update_supported:observedFrontendReady,frontend_update_job:observedFrontendJob}});
+  return route.fulfill({json:{observed_at:1700000000,os:{PRETTY_NAME:'Ubuntu 24.04 LTS'},packages:{state:'cached',count:1,index_timestamp:1699999999,items:[{package:'curl',installed:'1',candidate:'2',architecture:'amd64'}]},kernel:{running:'6.8.0-10-generic',installed_images:[{package:'linux-image-6.8.0-10-generic',version:'6.8.0-10.10',running:true}],candidate_state:'cached',candidate_count:1,candidates:[{package:'linux-image-generic',installed:'6.8.0.10.10',candidate:'6.8.0.11.11'}],reboot_required:true,kernel_reboot_requested:true,apply_supported:false},containers:[{name:'lancache-analytics-backend-1',configured:'xcache:current',state:'local-different',running:{id:'sha256:'+'1'.repeat(64),digests:['xcache@sha256:'+'3'.repeat(64)],revision:'abc1234'},local_candidate:{id:'sha256:'+'2'.repeat(64),digests:[],revision:null}},{name:'lancache-analytics-frontend-1',configured:'xcache:private',state:'local-same',running:{id:'sha256:'+'4'.repeat(64),digests:[],revision:'abc1234'},local_candidate:{id:'sha256:'+'4'.repeat(64),digests:[],revision:'abc1234'}}],apply_supported:false,refresh_supported:true,refresh_job:observedJob,last_refresh:observedJob?.finished_at,frontend_update_supported:observedFrontendReady,frontend_update_job:observedFrontendJob}});
  });
  await page.getByRole('button',{name:'Check now',exact:true}).click();
  await page.getByRole('heading',{name:'System update',exact:true}).waitFor();
  await page.getByRole('list',{name:'XCache services'}).getByText('Review needed',{exact:true}).waitFor();
  await page.getByText('Ubuntu 24.04 LTS',{exact:true}).waitFor();
+ await page.getByText('No official release published',{exact:true}).waitFor();
+ assert.deepEqual(releaseCalls,['check']);
+ await page.getByRole('heading',{name:'Kernel update',exact:true}).waitFor();
+ await page.getByText('6.8.0-10-generic',{exact:true}).waitFor();
+ await page.getByText('6.8.0.11.11',{exact:true}).waitFor();
+ await page.getByText('Kernel reboot requested',{exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Install kernel update'}).isEnabled(),false);
  assert.deepEqual(updateCalls,['GET']);
  const updatePage=page.locator('.xc-update-center');
  assert.equal(await updatePage.getByRole('listitem').count(),5);
@@ -362,12 +374,10 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
   updateCalls.push('refresh');refreshJob={id:'mock',state:'running'};nextRefreshState='succeeded';
   return route.fulfill({json:{id:'mock',state:'queued'}});
  });
+
  await page.getByRole('button',{name:'Check for updates',exact:true}).click();
- await page.getByRole('group',{name:'Confirm update check'}).waitFor();
- assert.equal(await page.getByRole('button',{name:'Confirm check',exact:true}).isEnabled(),false);
- await page.getByRole('textbox',{name:'Update check confirmation'}).fill('REFRESH');
- assert.deepEqual(updateCalls,['GET','preview','challenge']);
- await page.getByRole('button',{name:'Confirm check',exact:true}).click();
+ assert.equal(await page.getByRole('textbox',{name:'Update check confirmation'}).count(),0);
+ assert.equal(await page.getByRole('button',{name:'Confirm check',exact:true}).count(),0);
  const updateProgress=page.getByRole('status',{name:'System update check progress'});
  await updateProgress.getByText('Update check queued',{exact:true}).waitFor();
  assert.equal(await updateProgress.getByRole('progressbar',{name:'Update check progress'}).getAttribute('value'),null);
@@ -384,7 +394,10 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await page.setViewportSize({width:390,height:844});await fits();await shot('update-center-mobile');
  await page.setViewportSize({width:2048,height:900});
  refreshJob={id:'failed-check',state:'failed',finished_at:1700000002};
+ productStatus={state:'new-version',checked_at:1700000002,last_success_at:1700000002,release:{version:'v2.0.0',commit:'a'.repeat(40),tested:true,published_at:'2026-12-29T12:00:00Z'},installed_revision:'abc1234',install_supported:false};
  await page.getByRole('button',{name:'Check now',exact:true}).click();
+ await page.getByText('New version available',{exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Install',exact:true}).isEnabled(),false);
  await updateProgress.getByText('Update check failed',{exact:true}).waitFor();
  assert.equal(await updateProgress.getByRole('progressbar').count(),0);
  assert.equal(await updateProgress.getByText('100%',{exact:true}).count(),0);
@@ -472,7 +485,56 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await page.unroute(/\/api\/appliance\/updates\/os\/status(?:\?|$)/);
  await page.unroute(/\/api\/appliance\/updates\/os\/challenge$/);
  await page.unroute(/\/api\/appliance\/updates\/os\/execute$/);
+ // Once-enrolled policy: actual backend remains disabled in this browser fixture.
+ let policyJob=null,policyPlan=null,policyPolls=0,policyCalls=[];
+ const policyItems=[{name:'curl',from:'1',to:'2',arch:'amd64'}];
+ await page.route(/\/api\/appliance\/updates\/policy\/status(?:\?|$)/,route=>{
+  if(policyJob?.state==='running'&&++policyPolls>=2){
+   policyJob={...policyJob,state:'succeeded',phase:'completed',percent:100};
+   if(policyJob.operation==='prepare')policyPlan={count:1,deferred:2,items:policyItems,expires:1700000060};
+   else policyPlan=null;
+  }
+  return route.fulfill({json:{supported:true,kernel_supported:true,plans:policyPlan?{routine:policyPlan}:{},
+   operation_busy:policyJob?.state==='running',recovery_required:false,job:policyJob}});
+ });
+ await page.route(/\/api\/appliance\/updates\/policy\/challenge$/,route=>{
+  const data=route.request().postDataJSON();assert.equal(data.kind,'routine');policyCalls.push(data.action);
+  return route.fulfill({json:{nonce:'f'.repeat(64),expires_in:60,plan:data.action==='apply'?policyPlan:null}});
+ });
+ await page.route(/\/api\/appliance\/updates\/policy\/execute$/,route=>{
+  const data=route.request().postDataJSON();assert.equal(data.kind,'routine');assert.equal(data.nonce,'f'.repeat(64));
+  assert.equal(data.confirmation,data.action==='prepare'?'REVIEW':'UPDATE');
+  assert.equal(data.out_of_band,data.action==='apply');
+  policyCalls.push(data.action+'-execute');policyPolls=0;
+  policyJob={id:'policy-'+data.action,state:'running',kind:'routine',operation:data.action,
+             phase:data.action==='prepare'?'downloading':'applying',percent:null};
+  return route.fulfill({json:{...policyJob,state:'queued'}});
+ });
+ await page.getByRole('button',{name:'Check now',exact:true}).click();
+ const policyPanel=page.getByRole('group',{name:'Routine and kernel updates'});
+ await policyPanel.getByRole('button',{name:'Review system updates'}).click();
+ await policyPanel.getByText('Preparing verified software',{exact:true}).first().waitFor();
+ assert.equal(await policyPanel.getByRole('progressbar',{name:'Policy update progress bar'}).getAttribute('value'),null);
+ await policyPanel.getByText('Signed update plan ready',{exact:true}).waitFor();
+ await policyPanel.getByRole('button',{name:'Install system updates'}).click();
+ const policyConfirm=policyPanel.getByRole('group',{name:'Confirm policy update'});
+ assert.equal(await policyConfirm.getByRole('button',{name:'Confirm policy installation'}).isEnabled(),false);
+ await policyConfirm.getByRole('textbox',{name:'Policy installation confirmation'}).fill('UPDATE');
+ assert.equal(await policyConfirm.getByRole('button',{name:'Confirm policy installation'}).isEnabled(),false);
+ await policyConfirm.getByRole('checkbox').check();
+ await policyConfirm.getByRole('button',{name:'Confirm policy installation'}).click();
+ await policyPanel.getByText('Installing reviewed update',{exact:true}).first().waitFor();
+ await policyPanel.getByText('System update installed',{exact:true}).waitFor();
+ assert.equal(await policyPanel.getByRole('progressbar',{name:'Policy update progress bar'}).getAttribute('value'),'100');
+ assert.deepEqual(policyCalls,['prepare','prepare-execute','apply','apply-execute']);
+ assert.equal(await policyPanel.getByRole('button',{name:'Review kernel update'}).isEnabled(),true);
+ assert.equal(await policyPanel.getByRole('button',{name:'Install kernel update'}).isEnabled(),false);
+ await page.unroute(/\/api\/appliance\/updates\/policy\/status(?:\?|$)/);
+ await page.unroute(/\/api\/appliance\/updates\/policy\/challenge$/);
+ await page.unroute(/\/api\/appliance\/updates\/policy\/execute$/);
  await go('Information');
+ await page.getByRole('status',{name:'XCache release notification'}).getByText('New XCache version available',{exact:true}).waitFor();
+ await page.unroute(/\/api\/appliance\/product-release\/check$/);
  await page.getByRole('heading',{name:'Information',exact:true}).waitFor();
  await page.getByText('Host information unavailable.',{exact:false}).waitFor();
  await page.route(/\/api\/appliance\/information(?:\?|$)/,route=>route.fulfill({json:{observed_at:1700000000,timezone:'Asia/Tehran',clock_synced:true,os:'Ubuntu 24.04 LTS',primary_interface:'ens34',addresses:['192.0.2.2/24'],logical_cpus:12,memory_bytes:17179869184,backend_revision:'abc1234'}}));

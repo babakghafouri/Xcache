@@ -16,6 +16,7 @@ import {Topbar} from './Shell';
 import {pageFromHash,pageHash,pageMeta,hasTimeRange,needsServiceSummary} from './navigation.js';
 import {Input,useData} from './ui';
 import {TelemetryProvider} from './Telemetry';
+import {useProductRelease,ProductReleaseNotice} from './ProductRelease';
 const LiveInsights=lazy(()=>import('./LiveInsights').then(m=>({default:m.LiveInsights})));
 const AppsUsage=lazy(()=>import('./AppsUsage').then(m=>({default:m.AppsUsage})));
 const AsnUsage=lazy(()=>import('./AsnUsage').then(m=>({default:m.AsnUsage})));
@@ -35,6 +36,7 @@ const ControlCenter=lazy(()=>import('./ControlCenter').then(m=>({default:m.Contr
 const periods=[['15m','15 minutes'],['1h','Last hour'],['24h','24 hours'],['7d','7 days'],['30d','30 days'],['custom','Custom']];
 const localInput=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
 function App(){
+ const release=useProductRelease();
  const [period,setPeriod]=useState('1h'),[start,setStart]=useState(localInput(new Date(Date.now()-86400000))),[end,setEnd]=useState(localInput(new Date())),[custom,setCustom]=useState(null),[refresh,setRefresh]=useState(0),[tab,setTab]=useState(()=>pageFromHash(window.location.hash)),[theme,setTheme]=useState(()=>localStorage.getItem('xcache-theme')==='dark'?'dark':'light'),[auto,setAuto]=useState(true),[rangeError,setRangeError]=useState('');
  useEffect(()=>{document.documentElement.dataset.theme=theme;localStorage.setItem('xcache-theme',theme)},[theme]);
  useEffect(()=>{document.documentElement.lang='en';document.documentElement.dir='ltr';document.title='XCacheDash | '+pageMeta(tab)[1]},[tab]);
@@ -51,7 +53,7 @@ function App(){
  function changePeriod(v){setPeriod(v);if(v==='custom'&&!custom)setCustom({period:'custom',start:new Date(start).toISOString(),end:new Date(end).toISOString()})}
  function apply(e){e.preventDefault();const a=new Date(start),b=new Date(end);if(!Number.isFinite(+a)||!Number.isFinite(+b)||b<=a||b-a>90*86400000||+b>Date.now()+300000){setRangeError('Choose a valid range of at most 90 days, not in the future.');return}setRangeError('');setCustom({period:'custom',start:a.toISOString(),end:b.toISOString()})}
  return <div className="md-shell" dir="ltr"><Topbar tab={tab} onNavigate={navigate} theme={theme} toggleTheme={()=>setTheme(x=>x==='light'?'dark':'light')} onRefresh={()=>setRefresh(x=>x+1)} auto={auto} setAuto={setAuto} error={s.error} sourceReady={s.data!=null&&!s.loading} sourceObserved={needsServiceSummary(tab)}/>
- <main className="md-main md-workspace">{hasTimeRange(tab)&&<section className="md-card md-range"><div className="md-card-header"><div className="md-heading"><h1 className="card-title">{pageMeta(tab)[1]}</h1><div className="md-tabs" role="group" aria-label="Dashboard time range">{periods.map(([v,label])=><button key={v} className={period===v?'selected':''} aria-pressed={period===v} onClick={()=>changePeriod(v)}>{label}</button>)}</div></div><span className="md-range-note">HTTP analytics · UTC storage</span></div>{period==='custom'&&<form className="filters md-card-body" onSubmit={apply}><Input label="From (local)" type="datetime-local" value={start} onChange={setStart}/><Input label="To (local)" type="datetime-local" value={end} onChange={setEnd}/><button type="submit">Apply range</button>{rangeError&&<span className="error">{rangeError}</span>}</form>}</section>}
+ <main className="md-main md-workspace">{tab!=='updates'&&<ProductReleaseNotice release={release} onNavigate={navigate}/>} {hasTimeRange(tab)&&<section className="md-card md-range"><div className="md-card-header"><div className="md-heading"><h1 className="card-title">{pageMeta(tab)[1]}</h1><div className="md-tabs" role="group" aria-label="Dashboard time range">{periods.map(([v,label])=><button key={v} className={period===v?'selected':''} aria-pressed={period===v} onClick={()=>changePeriod(v)}>{label}</button>)}</div></div><span className="md-range-note">HTTP analytics · UTC storage</span></div>{period==='custom'&&<form className="filters md-card-body" onSubmit={apply}><Input label="From (local)" type="datetime-local" value={start} onChange={setStart}/><Input label="To (local)" type="datetime-local" value={end} onChange={setEnd}/><button type="submit">Apply range</button>{rangeError&&<span className="error">{rangeError}</span>}</form>}</section>}
  <Suspense fallback={<p className="md-card md-page-loading" role="status">Loading page…</p>}>
  {tab==='overview'&&<TelemetryProvider enabled={auto} refresh={refresh} scope="primary-network"><Dashboard kpi={k} services={s} geo={g} users={u} params={params} live={live} auto={auto} poll={poll} refresh={refresh} onNavigate={navigate}/></TelemetryProvider>}
  {tab==='insights'&&<TelemetryProvider enabled={auto} refresh={refresh} scope="appliance"><LiveInsights key={JSON.stringify(params)} params={params} refresh={refresh} poll={poll} auto={auto} onNavigate={navigate}/></TelemetryProvider>}
@@ -65,7 +67,7 @@ function App(){
  {tab==='control'&&<ControlCenter/>}
  {tab==='settings'&&<Settings onNavigate={navigate}/>}
  {tab==='operations'&&<ApplianceOperations/>}
- {tab==='updates'&&<UpdateCenter/>}
+ {tab==='updates'&&<UpdateCenter release={release}/>}
  {tab==='information'&&<Information/>}
  {tab==='assistant'&&<Assistant/>}
  </Suspense>

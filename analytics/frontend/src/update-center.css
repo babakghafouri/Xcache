@@ -33,7 +33,7 @@
 .xc-update-orbit.top{top:12%;left:17%}
 .xc-update-orbit.bottom{bottom:9%;right:14%}
 @keyframes xu-orbit{to{transform:rotate(360deg)}}
-.xc-update-top-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:stretch}
+.xc-update-top-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:stretch}
 .xc-update-card{background:var(--xu-card);border:1px solid var(--xu-border);border-radius:15px;box-shadow:0 7px 22px -18px #25473940;padding:clamp(15px,2vw,23px);min-width:0;display:grid;gap:11px;align-content:start}
 .xc-update-card-head{display:flex;align-items:center;gap:12px;min-width:0}
 .xc-update-card-head>div{min-width:0}
@@ -107,3 +107,10 @@
 .xc-update-checkbox input{accent-color:#247c4c;min-height:0;max-width:none;width:18px;height:18px}
 @media(max-width:850px){.xc-update-steps.frontend{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:500px){.xc-update-steps.frontend{grid-template-columns:1fr}}
+
+.xc-kernel-card details{background:var(--xu-bg);border-radius:8px;padding:8px;color:var(--xu-muted);font-size:.77rem;overflow-wrap:anywhere}
+.xc-kernel-card details p{font-size:.74rem;margin-top:5px}
+.xc-product-release-notice{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:9px 14px;border:1px solid #65ad83;border-radius:10px;background:color-mix(in srgb,var(--accent-tx) 9%,var(--bg-card));color:var(--text-main);font:500 .84rem/1.35 system-ui}
+.xc-product-release-notice strong{color:var(--accent-tx)}
+.md-shell .xc-product-release-notice button{color:var(--accent-tx);border-color:#65ad83;padding:6px 10px}
+@media(min-width:851px) and (max-width:1180px){.xc-update-top-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

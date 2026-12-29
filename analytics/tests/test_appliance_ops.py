@@ -396,7 +396,7 @@ def test_update_refresh_worker_absent_and_simulation_do_not_apply(agent,runner,m
         calls.append(argv)
         return SimpleNamespace(returncode=0,stdout="Inst curl [1] (2 Ubuntu:24.04 [amd64])\nInst linux-image-generic [1] (2 Ubuntu:24.04 [amd64])\n")
     plan=h.update_upgrade_preview(run)
-    assert plan["state"]=="simulated" and plan["count"]==2 and plan["protected_count"]==1
+    assert plan["state"]=="simulated" and plan["count"]==1 and plan["protected_count"]==0 and plan["kernel_count"]==1
     assert not plan["apply_supported"] and calls==[h.UPDATE_SIMULATE]
     rejected=h.update_upgrade_preview(lambda *a,**kw:SimpleNamespace(returncode=0,stdout="Remv essential [1]\n"))
     assert rejected["state"]=="unavailable" and not rejected["apply_supported"]
@@ -409,6 +409,8 @@ def test_update_worker_whitelisted_source_files():
     assert (root/"apt-refresh.conf").read_bytes()==h.UPDATE_CONF_BYTES
     assert h.UPDATE_REFRESH==("/usr/bin/systemctl","start","xcache-apt-refresh.service")
     assert b"ProtectSystem=strict" in h.UPDATE_UNIT_BYTES
+    assert b"NoNewPrivileges=yes" in h.UPDATE_UNIT_BYTES
+    assert b"User=root" not in h.UPDATE_UNIT_BYTES and b"Group=root" not in h.UPDATE_UNIT_BYTES
     assert b"update\n" in h.UPDATE_UNIT_BYTES
     assert b"upgrade" not in h.UPDATE_UNIT_BYTES
 
@@ -805,3 +807,127 @@ def test_os_upgrade_secure_api_no_package_or_command_parameters(ops_env,monkeypa
     assert status==400 and len(calls)==2
     status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,body))
     assert status==202 and calls[-1]=={"op":"os_upgrade_execute","actor":"admin",**body}
+
+def test_kernel_separated_and_actual_running_pending_versions():
+    def run(argv,timeout):
+        if argv==("/usr/bin/uname","-r"):
+            return SimpleNamespace(returncode=0,stdout="6.8.0-10-generic\n")
+        if argv[:2]==("/usr/bin/dpkg-query","-W"):
+            return SimpleNamespace(returncode=0,stdout="installed\tlinux-image-6.8.0-10-generic\t6.8.0-10.10\ninstalled\tlinux-image-6.8.0-11-generic\t6.8.0-11.11\n")
+        if argv==("/usr/bin/test","-e","/run/reboot-required"):
+            return SimpleNamespace(returncode=0,stdout="")
+        if argv==("/usr/bin/cat","/run/reboot-required.pkgs"):
+            return SimpleNamespace(returncode=0,stdout="linux-image-6.8.0-11-generic\n")
+        if argv==("/usr/bin/apt","list","--upgradable"):
+            return SimpleNamespace(returncode=0,stdout="Listing...\ncurl/noble-updates 2 amd64 [upgradable from: 1]\nlinux-image-generic/noble-updates 6.8.0.12.12 amd64 [upgradable from: 6.8.0.11.11]\n")
+        return SimpleNamespace(returncode=1,stdout="")
+    data=h.update_inventory(run,now=lambda:123,index_timestamp=lambda:120)
+    assert data["packages"]["count"]==1 and data["packages"]["items"][0]["package"]=="curl"
+    k=data["kernel"]
+    assert k["running"]=="6.8.0-10-generic" and len(k["installed_images"])==2
+    assert [row["running"] for row in k["installed_images"]]==[True,False]
+    assert k["candidate_count"]==1 and k["candidates"][0]["candidate"]=="6.8.0.12.12"
+    assert k["reboot_required"] and k["kernel_reboot_requested"] and not k["apply_supported"]
+
+
+def test_read_only_refresh_retry_failed_but_not_running(monkeypatch):
+    monkeypatch.setattr(h,"safe_read",lambda p:h.UPDATE_UNIT_BYTES if str(p)==h.UPDATE_UNIT_FILE else h.UPDATE_CONF_BYTES)
+    def runner(state):
+        return lambda *a,**kw: SimpleNamespace(returncode=0,stdout="LoadState=loaded\nFragmentPath="+h.UPDATE_UNIT_FILE+"\nDropInPaths=\nActiveState="+state+"\n")
+    assert h.update_refresh_ready(runner("inactive"))
+    assert h.update_refresh_ready(runner("failed"))
+    assert not h.update_refresh_ready(runner("active"))
+    assert not h.update_refresh_ready(runner("activating"))
+
+def test_product_release_match_only_authenticated_operator(ops_env,monkeypatch):
+    app=FastAPI();app.include_router(appliance.router)
+    calls=[]
+    monkeypatch.setattr(appliance,"relay",lambda data: calls.append(data) or {"containers":[]})
+    monkeypatch.setattr(appliance.release_cache,"check",lambda inventory,force=False: {"state":"not-published","force":force})
+    path="/api/appliance/product-release/"
+    status,_=asyncio.run(call(app,"POST",path+"check",{**ops_env,"Origin":"https://other.example"},{}))
+    assert status==403 and not calls
+    status,_=asyncio.run(call(app,"POST",path+"check",ops_env,{"url":"https://evil.example"}))
+    assert status==422 and not calls
+    status,_=asyncio.run(call(app,"GET",path+"status",ops_env))
+    assert status==200 and calls[-1]=={"op":"product_release_identity","actor":"admin"}
+    status,_=asyncio.run(call(app,"POST",path+"check",ops_env,{}))
+    assert status==200 and calls[-1]=={"op":"product_release_identity","actor":"admin"}
+
+
+def test_policy_update_worker_pins_actor_scope_and_one_use(agent,runner,monkeypatch):
+    from pathlib import Path
+    assert h.digest((Path(h.__file__).parent/"os-policy-update.py").read_bytes())==h.POLICY_UPDATE_HELPER_SHA
+    for unit,pin in h.POLICY_UPDATE_UNITS.values():
+        assert h.digest((Path(h.__file__).parent/unit).read_bytes())==pin
+    observed={"supported":False,"kernel_supported":False,"policy_sha":None,"plans":{},
+              "job":None,"busy":False,"recovery_required":False}
+    monkeypatch.setattr(h,"policy_worker_status",lambda _:dict(observed))
+    with pytest.raises(h.Rejected):
+        agent.dispatch({"op":"policy_update_challenge","actor":"admin","kind":"routine","action":"prepare"})
+    monkeypatch.setattr(agent,"power_profile_ready",lambda:True)
+    observed.update(supported=True,policy_sha="a"*64)
+    with pytest.raises(h.Rejected):
+        agent.dispatch({"op":"policy_update_challenge","actor":"admin","kind":"kernel","action":"prepare"})
+    challenge={"op":"policy_update_challenge","actor":"admin","kind":"routine","action":"prepare"}
+    req={"op":"policy_update_execute","actor":"admin","kind":"routine","action":"prepare",
+         "nonce":agent.dispatch(challenge)["nonce"],"confirmation":"REVIEW","out_of_band":False}
+    for bad in ({**req,"actor":"other"},{**req,"confirmation":"UPDATE"},{**req,"out_of_band":True},
+                {**req,"package":"curl"},{**req,"kind":"kernel"}):
+        with pytest.raises(h.Rejected):agent.dispatch(bad)
+    assert not runner.calls
+    old_runner=agent.runner
+    def execute(argv,timeout=90):
+        activation=json.loads((agent.state/"os-policy-activation.json").read_text())
+        assert argv==("/usr/bin/systemctl","start",h.POLICY_UPDATE_UNITS[(activation["kind"],activation["action"])][0])
+        assert activation["pin"]==("a"*64 if activation["action"]=="prepare" else "b"*64)
+        (agent.state/"os-policy-activation.json").unlink()
+        observed["job"]={"id":activation["id"],"kind":activation["kind"],"action":activation["action"],
+                         "phase":"completed","percent":100,"updated_at":int(time.time()),"reboot_required":False}
+        if activation["action"]=="prepare":
+            observed["plans"]={"routine":{"pin":"b"*64,"count":1,"deferred":2,"expires":int(time.time())+600,
+                "items":[{"name":"curl","arch":"amd64","from":"1","to":"2"}]}}
+        else:observed["plans"]={}
+        return old_runner(argv,timeout)
+    agent.runner=execute
+    job=agent.dispatch(req);assert wait_job(agent,"succeeded")["id"]==job["id"]
+    result=agent.policy_status("admin")
+    assert result["job"]["percent"]==100 and "pin" not in result["plans"]["routine"]
+    assert agent.policy_status("other")["job"] is None
+    with pytest.raises(h.Rejected):agent.dispatch(req)
+    req={"op":"policy_update_execute","actor":"admin","kind":"routine","action":"apply","confirmation":"UPDATE",
+         "out_of_band":True,"nonce":agent.dispatch({**challenge,"action":"apply"})["nonce"]}
+    observed["plans"]["routine"]["pin"]="c"*64
+    with pytest.raises(h.Rejected):agent.dispatch(req)
+    observed["plans"]["routine"]["pin"]="b"*64
+    req["nonce"]=agent.dispatch({**challenge,"action":"apply"})["nonce"]
+    job=agent.dispatch(req);assert wait_job(agent,"succeeded")["id"]==job["id"]
+    assert agent.policy_status("admin")["job"]["percent"]==100
+    observed.update(recovery_required=True)
+    with pytest.raises(h.Rejected):
+        agent.dispatch({"op":"challenge","actor":"admin","action":"restart","target":"frontend"})
+
+
+def test_policy_update_api_requires_scope_auth_and_typed_apply(ops_env,monkeypatch):
+    app=FastAPI();app.include_router(appliance.router)
+    calls=[]
+    def relay(data):calls.append(data);return {"nonce":"a"*64}
+    monkeypatch.setattr(appliance,"relay",relay)
+    path="/api/appliance/updates/policy/"
+    status,_=asyncio.run(call(app,"GET",path+"status",{**ops_env,"X-XCache-Relay":"b"*64}))
+    assert status==403 and not calls
+    status,_=asyncio.run(call(app,"GET",path+"status",ops_env))
+    assert status==200 and calls[-1]=={"op":"policy_update_status","actor":"admin"}
+    body={"kind":"kernel","action":"apply"}
+    status,_=asyncio.run(call(app,"POST",path+"challenge",{**ops_env,"Origin":"https://other.example"},body))
+    assert status==403 and len(calls)==1
+    status,_=asyncio.run(call(app,"POST",path+"challenge",ops_env,body))
+    assert status==200 and calls[-1]=={"op":"policy_update_challenge","actor":"admin",**body}
+    req={**body,"nonce":"a"*64,"confirmation":"UPDATE","out_of_band":True}
+    for bad in ({**req,"package":"linux-image-test"},{**req,"kind":"arbitrary"},{**req,"action":"reboot"}):
+        status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,bad))
+        assert status==422 and len(calls)==2
+    status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,{**req,"out_of_band":False}))
+    assert status==400 and len(calls)==2
+    status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,req))
+    assert status==202 and calls[-1]=={"op":"policy_update_execute","actor":"admin",**req}

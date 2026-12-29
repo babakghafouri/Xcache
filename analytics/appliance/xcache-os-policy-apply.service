@@ -1,0 +1,20 @@
+[Unit]
+Description=XCache approved offline Ubuntu package installation
+ConditionPathExists=/etc/xcache/os-update-policy.json
+ConditionPathExists=/var/lib/xcache-ops/os-policy-activation.json
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+TimeoutStartSec=1400
+ExecStart=/usr/bin/python3 -I /usr/local/lib/xcache-ops/os-policy-update.py --apply
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes

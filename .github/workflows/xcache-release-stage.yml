@@ -1,0 +1,41 @@
+name: XCache stage tested product release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Stable release tag (vMAJOR.MINOR.PATCH)'
+        required: true
+      commit:
+        description: 'Exact current main commit with all seven successful validation workflows'
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  stage:
+    if: github.repository == 'babakghafouri/Xcache' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Build and verify exact local web images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_COMMIT: ${{ inputs.commit }}
+        run: python3 analytics/scripts/product-release.py stage --version "$RELEASE_VERSION" --commit "$RELEASE_COMMIT" --directory "$RUNNER_TEMP/xcache-product-release"
+      - name: Upload immutable tested image archives and stage manifest
+        id: artifact
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: xcache-product-release-stage
+          path: ${{ runner.temp }}/xcache-product-release
+          retention-days: 7
+          if-no-files-found: error
+      - name: Record approved-publication inputs
+        env:
+          ARTIFACT_ID: ${{ steps.artifact.outputs.artifact-id }}
+        run: |
+          printf 'Staged run: %s\nStaged artifact: %s\nNo release, tag, image push or deployment occurred.\n' "$GITHUB_RUN_ID" "$ARTIFACT_ID" >> "$GITHUB_STEP_SUMMARY"
