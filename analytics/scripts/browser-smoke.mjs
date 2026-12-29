@@ -353,6 +353,46 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await page.unroute(/\/api\/appliance\/updates\/status(?:\?|$)/);
  await page.unroute(/\/api\/appliance\/updates\/challenge$/);
  await page.unroute(/\/api\/appliance\/updates\/refresh$/);
+ // Reviewed OS installation is a separate root-enrolled capability. This is
+ // a browser mock, never an actual package change on the analytics fixture.
+ const osCalls=[];
+ let osJob=null,osPolls=0;
+ const reviewedPackages=[{name:'curl',from:'1',to:'2',arch:'amd64'}];
+ await page.route(/\/api\/appliance\/updates\/os\/status(?:\?|$)/,route=>{
+  if(osJob?.state==='running'&&++osPolls>=2)osJob={...osJob,state:'succeeded',phase:'completed',percent:100};
+  return route.fulfill({json:{supported:!osJob,packages:osJob?[]:reviewedPackages,
+   operation_busy:osJob?.state==='running',recovery_required:false,expires:1700000060,job:osJob}});
+ });
+ await page.route(/\/api\/appliance\/updates\/os\/challenge$/,route=>{
+  assert.deepEqual(route.request().postDataJSON(),{});osCalls.push('challenge');
+  return route.fulfill({json:{nonce:'e'.repeat(64),expires_in:60,packages:reviewedPackages}});
+ });
+ await page.route(/\/api\/appliance\/updates\/os\/execute$/,route=>{
+  assert.deepEqual(route.request().postDataJSON(),{nonce:'e'.repeat(64),confirmation:'UPDATE',out_of_band:true});
+  osCalls.push('execute');osJob={id:'os-fixture',state:'running',phase:'applying',percent:null};
+  return route.fulfill({json:{id:'os-fixture',state:'queued'}});
+ });
+ await page.getByRole('button',{name:'Check now',exact:true}).click();
+ const osPanel=page.getByRole('group',{name:'Approved system installation'});
+ await osPanel.getByRole('button',{name:'Install approved system update'}).click();
+ const osConfirm=osPanel.getByRole('group',{name:'Confirm approved system update'});
+ assert.equal(await osConfirm.getByRole('button',{name:'Confirm system installation'}).isEnabled(),false);
+ await osConfirm.getByRole('textbox',{name:'System installation confirmation'}).fill('UPDATE');
+ assert.equal(await osConfirm.getByRole('button',{name:'Confirm system installation'}).isEnabled(),false);
+ await osConfirm.getByRole('checkbox').check();
+ await osConfirm.getByRole('button',{name:'Confirm system installation'}).click();
+ await osPanel.getByText('Installing reviewed update',{exact:true}).waitFor();
+ assert.equal(await osPanel.getByRole('progressbar',{name:'System installation progress bar'}).getAttribute('value'),null);
+ await osPanel.getByText('System update complete',{exact:true}).waitFor();
+ assert.equal(await osPanel.getByRole('progressbar',{name:'System installation progress bar'}).getAttribute('value'),'100');
+ assert.deepEqual(osCalls,['challenge','execute']);
+ osJob={id:'os-fixture',state:'failed',phase:'recovery-required',percent:null};
+ await page.getByRole('button',{name:'Check now',exact:true}).click();
+ await osPanel.getByText('System recovery review required',{exact:true}).waitFor();
+ assert.equal(await osPanel.getByRole('progressbar',{name:'System installation progress bar'}).count(),0);
+ await page.unroute(/\/api\/appliance\/updates\/os\/status(?:\?|$)/);
+ await page.unroute(/\/api\/appliance\/updates\/os\/challenge$/);
+ await page.unroute(/\/api\/appliance\/updates\/os\/execute$/);
  await go('Information');
  await page.getByRole('heading',{name:'Information',exact:true}).waitFor();
  await page.getByText('Host information unavailable.',{exact:false}).waitFor();

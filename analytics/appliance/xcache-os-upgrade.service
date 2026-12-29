@@ -2,6 +2,7 @@
 Description=XCache exact root-enrolled offline package upgrade
 # Never enabled at boot; only explicitly started after recovery review.
 ConditionPathExists=/var/lib/xcache-os-upgrade/approved.json
+ConditionPathExists=/var/lib/xcache-ops/os-upgrade-activation.json
 
 [Service]
 Type=oneshot

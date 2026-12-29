@@ -104,7 +104,7 @@ for each plan.
 
 ## Integration contract
 
-The only execution entry point is the fixed systemd unit
+Before launching, the agent must write an actor-bound, one-use activation file in its existing root-only state directory at `/var/lib/xcache-ops/os-upgrade-activation.json` with the exact approved plan SHA256, 32-hex operation ID and expiry within 120 seconds. The worker consumes this before starting, rechecks the digest before commit, and uses the same ID in durable progress. No web request provides package parameters. The only execution entry point is the fixed systemd unit
 `xcache-os-upgrade.service`. An eventual authenticated admin route must require
 same-origin protection, an actor-bound short-lived single-use nonce, explicit
 typed confirmation and the already reviewed root plan; it must not start any

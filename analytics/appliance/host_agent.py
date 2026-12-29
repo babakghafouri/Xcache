@@ -651,6 +651,77 @@ UPDATE_UNIT_BYTES = "[Unit]\nDescription=XCache operator-confirmed package index
 UPDATE_CONF_BYTES = "// XCache dedicated index refresh: no update hooks or package actions.\n#clear APT::Update::Pre-Invoke;\n#clear APT::Update::Post-Invoke;\n#clear APT::Update::Post-Invoke-Success;\nAcquire::AllowInsecureRepositories \"false\";\nAcquire::AllowDowngradeToInsecureRepositories \"false\";\nAPT::Get::AllowUnauthenticated \"false\";\nAcquire::Retries \"1\";\nAcquire::http::Timeout \"25\";\nAcquire::https::Timeout \"25\";\n".encode()
 UPDATE_REFRESH = ("/usr/bin/systemctl", "start", UPDATE_UNIT)
 UPDATE_SIMULATE = ("/usr/bin/apt-get", "-s", "upgrade", "--no-remove")
+
+OS_UPGRADE_HELPER = "/usr/local/lib/xcache-ops/os-upgrade.py"
+OS_UPGRADE_UNIT = "xcache-os-upgrade.service"
+OS_UPGRADE_UNIT_FILE = "/etc/systemd/system/" + OS_UPGRADE_UNIT
+OS_UPGRADE_HELPER_SHA = "4deb7478ae49a1d5a7a18acc5b3f09bde037f43e599575436d25cf5d57b10fa1"
+OS_UPGRADE_UNIT_SHA = "65f651a6c1bc44b76cedb03f81da36e48ac0fa1232f23aa431878065196a5e96"
+OS_UPGRADE_START = ("/usr/bin/systemctl", "start", OS_UPGRADE_UNIT)
+OS_PHASES = {"verifying","simulating","applying","verifying-result","completed","refused","recovery-required"}
+OS_ACTIVE_PHASES = {"verifying","simulating","applying","verifying-result"}
+OS_PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]{1,127}\Z")
+OS_VERSION = re.compile(r"[0-9][A-Za-z0-9.+:~\-]{0,127}\Z")
+OS_ARCH = re.compile(r"[a-z0-9][a-z0-9-]{0,31}\Z")
+
+def os_worker_status(runner):
+    """Report only the pinned fixed worker, strict fields and observed state."""
+    marker=os.path.lexists("/var/lib/xcache-os-upgrade/active.json")
+    unavailable={"supported":False,"plan_sha":None,"packages":[],"expires":None,
+                 "job":None,"busy":marker,"recovery_required":marker}
+    try:
+        # Never invoke a worker or systemd if the independently installed fixed
+        # files are absent or modified. No broadening of the web-agent sandbox.
+        if (digest(safe_read(Path(OS_UPGRADE_HELPER))) != OS_UPGRADE_HELPER_SHA or
+                digest(safe_read(Path(OS_UPGRADE_UNIT_FILE))) != OS_UPGRADE_UNIT_SHA):
+            return unavailable
+        result=runner(("/usr/bin/systemctl","show",OS_UPGRADE_UNIT,"-p","LoadState",
+                       "-p","FragmentPath","-p","DropInPaths","-p","ActiveState"),timeout=2)
+        fields=dict(line.split("=",1) for line in result.stdout.splitlines())
+        if (result.returncode or set(fields)!={"LoadState","FragmentPath","DropInPaths","ActiveState"} or
+                fields["LoadState"]!="loaded" or fields["FragmentPath"]!=OS_UPGRADE_UNIT_FILE or
+                fields["DropInPaths"]!=""):
+            return unavailable
+        unit_active=fields["ActiveState"] in {"activating","active","deactivating","reloading"}
+        result=runner(("/usr/bin/python3","-I",OS_UPGRADE_HELPER,"--status"),timeout=3)
+        if result.returncode or len(result.stdout)>16384:
+            return {**unavailable,"busy":unit_active,"recovery_required":True}
+        data=json.loads(result.stdout)
+        if not isinstance(data,dict) or set(data)!={"supported","plan_sha","package_count","expires",
+                                                  "packages","job","requires_external_recovery"} or data["requires_external_recovery"] is not True:
+            return {**unavailable,"busy":unit_active,"recovery_required":True}
+        job=data["job"]
+        if job is not None:
+            if (not isinstance(job,dict) or not isinstance(job.get("id"),str) or not IDENT.fullmatch(job["id"])
+                    or job.get("phase") not in OS_PHASES or type(job.get("updated_at")) is not int):
+                return {**unavailable,"busy":unit_active,"recovery_required":True}
+            phase=job["phase"]
+            if phase=="completed" and not (job.get("verified") is True and job.get("percent")==100):
+                phase="recovery-required"
+            if phase in OS_ACTIVE_PHASES and not unit_active:
+                phase="recovery-required"
+            job={"id":job["id"],"phase":phase,"percent":100 if phase=="completed" else None,
+                 "updated_at":job["updated_at"]}
+        recovery=bool(job and job["phase"]=="recovery-required") or (marker and not unit_active)
+        packages=data["packages"]
+        if (not isinstance(packages,list) or len(packages)>25 or type(data["package_count"]) is not int
+                or data["package_count"]!=len(packages)):
+            return {**unavailable,"busy":unit_active,"recovery_required":recovery}
+        for item in packages:
+            if (not isinstance(item,dict) or set(item)!={"name","from","to","arch"} or
+                    not all(isinstance(item[k],str) for k in item) or not OS_PACKAGE.fullmatch(item["name"]) or
+                    not OS_VERSION.fullmatch(item["from"]) or not OS_VERSION.fullmatch(item["to"]) or
+                    not OS_ARCH.fullmatch(item["arch"])):
+                return {**unavailable,"busy":unit_active,"recovery_required":recovery}
+        supported=(data["supported"] is True and not unit_active and not recovery and
+                   fields["ActiveState"]=="inactive" and isinstance(data["plan_sha"],str) and
+                   HEX64.fullmatch(data["plan_sha"]) and type(data["expires"]) is int and bool(packages))
+        return {"supported":bool(supported),"plan_sha":data["plan_sha"] if supported else None,
+                "packages":packages if supported else [],"expires":data["expires"] if supported else None,
+                "job":job,"busy":unit_active,"recovery_required":recovery}
+    except Exception:
+        return unavailable
+
 PROTECTED_PACKAGE = re.compile(r"^(?:linux(?:-|$)|docker(?:-|\.)|containerd|runc(?:-|$)|systemd|libsystemd|libc6|libc-bin|dbus|iptables|nftables|netplan|openssh|nginx|clickhouse|unbound|xcache|lancache)", re.I)
 UPDATE_INST = re.compile(r"Inst ([a-z0-9][a-z0-9+.:\-]{0,159})(?: \[([^\s\]]+)\])? \(([^\s()]+)(?: [^\r\n]*)?\)\Z")
 
@@ -1038,6 +1109,20 @@ class Agent:
                 finally:
                     with self.update_lock:
                         self.update_snapshot = None
+            elif job["action"] == "updates-os":
+                approved=os_worker_status(self.runner)
+                if (not self.power_profile_ready() or not approved["supported"] or approved["plan_sha"]!=plan
+                        or self.now()>=approved["expires"]):
+                    raise RuntimeError("Reviewed system update no longer available")
+                self.os_upgrade_activate(job,plan)
+                result=self.runner(OS_UPGRADE_START,timeout=1100)
+                observed=os_worker_status(self.runner)
+                verified=observed.get("job")
+                if result.returncode or not verified or verified["id"]!=job["id"] or verified["phase"]!="completed":
+                    raise RuntimeError("System update not verified")
+                job["result"]={"verified":True}
+                with self.update_lock:
+                    self.update_snapshot=None
             elif job["action"] == "shutdown":
                 if not self.shutdown_ready():
                     raise RuntimeError("Poweroff approval or guard changed")
@@ -1438,6 +1523,85 @@ class Agent:
             threading.Thread(target=self.worker,args=(job,),daemon=True).start()
             return dict(job)
 
+
+    def os_upgrade_activate(self,job,plan):
+        # The separate unit consumes the exact digest + matching persisted job
+        # ID. This is inside the existing root-only agent StateDirectory, not
+        # a write to APT configuration, devices, or systemd unit files.
+        path=self.state/"os-upgrade-activation.json"
+        fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+        try:
+            with os.fdopen(fd,"w") as f:
+                json.dump({"id":job["id"],"plan_sha":plan,"expires":int(self.now())+90},f)
+                f.flush()
+                os.fsync(f.fileno())
+            fd=os.open(self.state,os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        except Exception:
+            # A partial activation is an explicit refusal. Do not retry or
+            # replace an uncertain file; root recovery reviews it.
+            raise
+
+    def os_upgrade_status(self,actor):
+        observed=os_worker_status(self.runner)
+        with self.lock:
+            latest=next((dict(j) for j in reversed(self.jobs) if j["action"]=="updates-os" and j["actor"]==actor),None)
+            actual=observed.get("job")
+            if latest and actual and latest["id"]==actual["id"]:
+                latest.update(phase=actual["phase"],percent=actual["percent"])
+                if actual["phase"]=="completed":
+                    latest.update(state="succeeded",result={"verified":True})
+                elif actual["phase"] in {"refused","recovery-required"}:
+                    latest["state"]="failed"
+                elif observed["busy"]:
+                    latest["state"]="running"
+            # After an interrupted browser/agent connection, durable worker
+            # state remains authoritative; never invent completion.
+            return {"supported":observed["supported"],"packages":observed["packages"],
+                    "expires":observed["expires"],"job":latest,
+                    "operation_busy":observed["busy"] or any(j["state"] not in TERMINAL for j in self.jobs),
+                    "recovery_required":observed["recovery_required"]}
+
+    def os_upgrade_challenge(self,actor):
+        with self.lock:
+            self.expire()
+            observed=os_worker_status(self.runner)
+            if (not observed["supported"] or not self.power_profile_ready() or
+                    self.now()>=observed["expires"] or any(j["state"] not in TERMINAL for j in self.jobs)):
+                raise Rejected(409,"Reviewed system update unavailable or other operation active")
+            if len(self.pending)>=128:
+                raise Rejected(429,"Too many pending confirmations")
+            nonce=secrets.token_hex(32)
+            expires=min(self.now()+60,observed["expires"])
+            self.pending[digest(nonce.encode())]=(expires,actor,"updates-os",observed["plan_sha"])
+            return {"nonce":nonce,"expires_in":max(0,int(expires-self.now())),"packages":observed["packages"]}
+
+    def os_upgrade_submit(self,actor,nonce,confirmation,out_of_band):
+        if not isinstance(nonce,str) or not HEX64.fullmatch(nonce) or confirmation!="UPDATE" or out_of_band is not True:
+            raise Rejected(400,"Invalid reviewed system update confirmation")
+        with self.lock:
+            self.expire()
+            key=digest(nonce.encode())
+            preview=self.pending.get(key)
+            observed=os_worker_status(self.runner)
+            if (not preview or preview[1:3]!=(actor,"updates-os") or not observed["supported"]
+                    or preview[3]!=observed["plan_sha"] or not self.power_profile_ready()
+                    or self.now()>=observed["expires"] or any(j["state"] not in TERMINAL for j in self.jobs)):
+                raise Rejected(409,"Expired or changed update approval")
+            del self.pending[key]
+            self.pending={k:v for k,v in self.pending.items() if v[2]!="updates-os"}
+            job={"id":secrets.token_hex(16),"actor":actor,"action":"updates-os","target":"os",
+                 "state":"queued","created_at":self.now(),"boot_id":self.boot()}
+            self.jobs.append(job)
+            self.jobs=self.jobs[-30:]
+            self.persist()
+            LOG.info("accepted reviewed system update id=%s actor=%s",job["id"],actor)
+            threading.Thread(target=self.worker,args=(job,observed["plan_sha"]),daemon=True).start()
+            return dict(job)
+
     def dispatch(self, data):
         if not isinstance(data, dict):
             raise Rejected(400, "Invalid request")
@@ -1457,10 +1621,25 @@ class Agent:
                  "network_status":{"op","actor"}, "network_preview":{"op","actor","fields"},
                  "updates_status":{"op","actor"}, "updates_preview":{"op","actor"},
                  "updates_challenge":{"op","actor"}, "updates_refresh":{"op","actor","nonce","confirmation"},
+                 "os_upgrade_status":{"op","actor"}, "os_upgrade_challenge":{"op","actor"},
+                 "os_upgrade_execute":{"op","actor","nonce","confirmation","out_of_band"},
                  "information":{"op","actor"}, "shutdown_status":{"op","actor"},
                  "shutdown_challenge":{"op","actor"}, "shutdown_execute":{"op","actor","nonce","confirmation","out_of_band"}}
         if not isinstance(op, str) or op not in valid or set(data) != valid[op]:
             raise Rejected(400, "Invalid operation")
+        # Durable separate worker may outlive this agent. Never permit another
+        # mutating host operation during its transaction or unresolved recovery.
+        if op not in {"status","download","storage_status","network_status","information","updates_status",
+                      "shutdown_status","os_upgrade_status","timezone_status","network_trial","disk_prepare_status"}:
+            os_state=os_worker_status(self.runner)
+            if os_state["busy"] or os_state["recovery_required"]:
+                raise Rejected(409,"System update active or local recovery required")
+        if op == "os_upgrade_status":
+            return self.os_upgrade_status(actor)
+        if op == "os_upgrade_challenge":
+            return self.os_upgrade_challenge(actor)
+        if op == "os_upgrade_execute":
+            return self.os_upgrade_submit(actor,data["nonce"],data["confirmation"],data["out_of_band"])
         if op == "status":
             return self.status(actor)
         if op == "download":

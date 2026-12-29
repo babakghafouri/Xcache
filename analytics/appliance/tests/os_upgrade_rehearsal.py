@@ -24,6 +24,8 @@ shutil.copyfile("/source/os-upgrade.py", helper)
 helper.chmod(0o644)
 plan = root / "approved.json"
 state = root / "status.json"
+activation = Path("/var/lib/xcache-ops/os-upgrade-activation.json")
+activation.parent.mkdir(mode=0o700)
 
 def run(args, ok=True, **kw):
     p = subprocess.run(args, text=True, capture_output=True, **kw)
@@ -40,7 +42,11 @@ def filehash(path):
 def pkg_version():
     return run(["dpkg-query", "-W", "-f=${Version}", "reviewed-fixture"]).strip()
 
-def invoke(ok=True):
+def invoke(ok=True, bad_activation=False):
+    if plan.exists():
+        activation.write_text(json.dumps({"id":os.urandom(16).hex(), "plan_sha":"0"*64 if bad_activation else filehash(plan),
+                                          "expires":int(time.time())+60}))
+        activation.chmod(0o600)
     return run(["/usr/bin/python3", "-I", str(helper), "--apply"], ok)
 
 def approval(x):
@@ -124,6 +130,11 @@ SHA256:
     bad = {**p, "packages":[{**p["packages"][0],"name":"openssh-server"}]}
     approval(bad); invoke(False); assert pkg_version() == "1.0" and plan.exists()
     approval(p)
+    # The worker must reject a plan swapped after the browser confirmation.
+    invoke(False, bad_activation=True); assert pkg_version() == "1.0" and plan.exists()
+    activation.unlink()
+    ready = json.loads(run(["/usr/bin/python3","-I",str(helper),"--status"]))
+    assert ready["supported"] and ready["plan_sha"] == filehash(plan) and ready["package_count"] == 1
     package = bundle/"debs"/(digest+".deb")
     package.write_bytes(b"X"+newer.read_bytes()[1:])
     invoke(False); assert pkg_version() == "1.0" and plan.exists()

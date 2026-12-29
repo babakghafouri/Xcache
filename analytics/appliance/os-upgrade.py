@@ -25,6 +25,7 @@ PLAN = ROOT / "approved.json"
 BUNDLE = ROOT / "bundle"
 STATE = ROOT / "status.json"
 ACTIVE = ROOT / "active.json"
+ACTIVATION = Path("/var/lib/xcache-ops/os-upgrade-activation.json")
 CONFIG = ROOT / "apt.conf"
 STATUS = Path("/var/lib/dpkg/status")
 MACHINE = Path("/etc/machine-id")
@@ -359,17 +360,38 @@ def precheck():
     require(set(active) == {"id", "status_sha256"} and HEX.fullmatch(active["status_sha256"])
             and active["status_sha256"] == sha(STATUS, 64*1024*1024), "package database changed before commit")
 
+def take_activation():
+    secure_dir(ACTIVATION.parent)
+    a = json_read(ACTIVATION)
+    require(isinstance(a, dict) and set(a) == {"id", "plan_sha", "expires"} and
+            isinstance(a["id"], str) and re.fullmatch(r"[a-f0-9]{32}", a["id"]) and
+            isinstance(a["plan_sha"], str) and HEX.fullmatch(a["plan_sha"]) and
+            type(a["expires"]) is int and time.time() < a["expires"] <= time.time()+120,
+            "missing or expired browser activation")
+    # The privileged agent writes this in its existing root-only StateDirectory.
+    # A different root plan cannot be swapped in after browser approval.
+    require(sha(PLAN, 1024*1024) == a["plan_sha"], "approved plan changed after confirmation")
+    ACTIVATION.unlink()
+    fd = os.open(ACTIVATION.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return a
+
 def apply():
     secure_dir(ROOT)
     with lock():
         require(PLAN.exists() and not ACTIVE.exists(), "no fresh approval or recovery required")
-        job = secrets.token_hex(16)
+        activation = take_activation()
+        job = activation["id"]
         attempted = False
         consumed = False
         try:
             require(not ACTIVE.exists(), "an interrupted prior transaction requires local recovery")
             stage(job, "verifying")
             p = approved()
+            require(sha(PLAN, 1024*1024) == activation["plan_sha"], "approved plan changed during review")
             require(sha(STATUS, 64*1024*1024) == p["status_sha256"], "reviewed package database changed")
             require(not run(("/usr/bin/dpkg", "--audit")).strip(), "package database requires repair")
             files = package_files(p)
@@ -383,7 +405,8 @@ def apply():
             prepare_config(job)
             stage(job, "simulating")
             verify_simulation(run(apt_argv(files, True), timeout=120, apt=True), p)
-            require(time.time() < p["expires"] and sha(STATUS, 64*1024*1024) == p["status_sha256"],
+            require(time.time() < p["expires"] and sha(PLAN, 1024*1024) == activation["plan_sha"]
+                    and sha(STATUS, 64*1024*1024) == p["status_sha256"],
                     "review expired or changed during simulation")
             # Consume before any dpkg write. Keep approval as a root-only audit
             # record. No retry can reuse it, even after unsuccessful invocation.
@@ -418,7 +441,20 @@ def status():
     # An interrupted transaction must not look complete or be restartable.
     if ACTIVE.exists() and record and record.get("phase") not in {"applying", "verifying-result", "recovery-required"}:
         record = {"phase": "recovery-required", "percent": None, "recovery_required": True}
-    return {"approval_present": PLAN.is_file(), "job": record,
+    ready, plan_sha, package_count, expires, packages = False, None, 0, None, []
+    if PLAN.is_file() and not ACTIVE.exists() and not ACTIVATION.exists():
+        try:
+            first = sha(PLAN, 1024*1024)
+            p = approved()
+            require(first == sha(PLAN, 1024*1024) and sha(STATUS, 64*1024*1024) == p["status_sha256"],
+                    "approval changed")
+            verify_inventory(p)
+            ready, plan_sha, package_count, expires = True, first, len(p["packages"]), p["expires"]
+            packages = [{k: entry[k] for k in ("name","from","to","arch")} for entry in p["packages"]]
+        except Exception:
+            pass
+    return {"supported": ready, "plan_sha": plan_sha, "package_count": package_count,
+            "expires": expires, "packages": packages, "job": record,
             "requires_external_recovery": True}
 
 def main():

@@ -528,3 +528,76 @@ def test_shutdown_api_secure_and_two_confirmations(ops_env,monkeypatch):
     body["out_of_band"]=True
     status,_=asyncio.run(call(app,"POST",base+"shutdown",ops_env,body))
     assert status==202 and calls[-1]=={"op":"shutdown_execute","actor":"admin",**body}
+
+
+def test_os_upgrade_pins_actor_plan_and_worker_result(agent,runner,monkeypatch):
+    from pathlib import Path
+    assert h.digest((Path(h.__file__).parent/"os-upgrade.py").read_bytes())==h.OS_UPGRADE_HELPER_SHA
+    assert h.digest((Path(h.__file__).parent/"xcache-os-upgrade.service").read_bytes())==h.OS_UPGRADE_UNIT_SHA
+    observed={"supported":False,"plan_sha":None,"packages":[],"expires":None,"job":None,
+              "busy":False,"recovery_required":False}
+    monkeypatch.setattr(h,"os_worker_status",lambda _:dict(observed))
+    with pytest.raises(h.Rejected):
+        agent.dispatch({"op":"os_upgrade_challenge","actor":"admin"})
+    observed.update(supported=True,plan_sha="a"*64,packages=[{"name":"curl","from":"1","to":"2","arch":"amd64"}],
+                    expires=int(time.time())+600)
+    monkeypatch.setattr(agent,"power_profile_ready",lambda:True)
+    req={"op":"os_upgrade_execute","actor":"admin","nonce":agent.dispatch({"op":"os_upgrade_challenge","actor":"admin"})["nonce"],
+         "confirmation":"UPDATE","out_of_band":True}
+    for bad in ({**req,"actor":"other"},{**req,"confirmation":"REFRESH"},{**req,"out_of_band":False},
+                {**req,"out_of_band":1},{**req,"package":"curl"},{**req,"command":"apt upgrade"}):
+        with pytest.raises(h.Rejected):
+            agent.dispatch(bad)
+    observed["plan_sha"]="b"*64
+    with pytest.raises(h.Rejected):agent.dispatch(req)
+    assert not runner.calls
+    req["nonce"]=agent.dispatch({"op":"os_upgrade_challenge","actor":"admin"})["nonce"]
+    agent_runner=agent.runner
+    def execute(argv,timeout=90):
+        assert argv==h.OS_UPGRADE_START
+        activation=json.loads((agent.state/"os-upgrade-activation.json").read_text())
+        assert activation["plan_sha"]=="b"*64 and h.IDENT.fullmatch(activation["id"])
+        (agent.state/"os-upgrade-activation.json").unlink()
+        observed.update(job={"id":activation["id"],"phase":"completed","percent":100},supported=False)
+        return agent_runner(argv,timeout)
+    agent.runner=execute
+    job=agent.dispatch(req)
+    assert wait_job(agent,"succeeded")["id"]==job["id"]
+    result=agent.os_upgrade_status("admin")["job"]
+    assert result["phase"]=="completed" and result["percent"]==100 and result["result"]["verified"]
+    assert agent.os_upgrade_status("other")["job"] is None
+    with pytest.raises(h.Rejected):agent.dispatch(req)
+    assert runner.calls==[h.OS_UPGRADE_START]
+    # An agent restart must not allow unrelated service mutations during an
+    # actual independent worker operation or its unresolved external recovery.
+    observed.update(busy=True,recovery_required=False)
+    with pytest.raises(h.Rejected):
+        agent.dispatch({"op":"challenge","actor":"admin","action":"restart","target":"frontend"})
+    observed.update(busy=False,recovery_required=True)
+    with pytest.raises(h.Rejected):
+        agent.dispatch({"op":"challenge","actor":"admin","action":"restart","target":"frontend"})
+
+
+def test_os_upgrade_secure_api_no_package_or_command_parameters(ops_env,monkeypatch):
+    app=FastAPI();app.include_router(appliance.router)
+    calls=[]
+    def relay(data):
+        calls.append(data);return {"nonce":"a"*64}
+    monkeypatch.setattr(appliance,"relay",relay)
+    path="/api/appliance/updates/os/"
+    status,_=asyncio.run(call(app,"GET",path+"status",{**ops_env,"X-XCache-Relay":"b"*64}))
+    assert status==403 and not calls
+    status,_=asyncio.run(call(app,"GET",path+"status",ops_env))
+    assert status==200 and calls[-1]=={"op":"os_upgrade_status","actor":"admin"}
+    status,_=asyncio.run(call(app,"POST",path+"challenge",{**ops_env,"Origin":"https://other.example"},{}))
+    assert status==403 and len(calls)==1
+    status,_=asyncio.run(call(app,"POST",path+"challenge",ops_env,{}))
+    assert status==200 and calls[-1]=={"op":"os_upgrade_challenge","actor":"admin"}
+    body={"nonce":"a"*64,"confirmation":"UPDATE","out_of_band":True}
+    for field in ("package","version","command","source"):
+        status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,{**body,field:"curl"}))
+        assert status==422 and len(calls)==2
+    status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,{**body,"out_of_band":False}))
+    assert status==400 and len(calls)==2
+    status,_=asyncio.run(call(app,"POST",path+"execute",ops_env,body))
+    assert status==202 and calls[-1]=={"op":"os_upgrade_execute","actor":"admin",**body}
