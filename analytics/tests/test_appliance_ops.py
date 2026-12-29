@@ -471,3 +471,60 @@ def test_information_route_secure_and_no_mutation(ops_env,monkeypatch):
     assert status==200 and calls==[{"op":"information","actor":"admin"}]
     status,_=asyncio.run(call(app,"POST",path,ops_env,{}))
     assert status==405 and len(calls)==1
+
+def test_shutdown_fixed_command_requires_both_actor_bound_confirmations(tmp_path,runner,monkeypatch):
+    a=h.Agent(tmp_path,runner=runner,boot=lambda:"boot-1",delay=lambda _:None)
+    monkeypatch.setattr(a,"shutdown_ready",lambda:True)
+    with pytest.raises(h.Rejected):
+        a.challenge("admin","shutdown","host")
+    nonce=a.dispatch({"op":"shutdown_challenge","actor":"admin"})["nonce"]
+    req={"op":"shutdown_execute","actor":"admin","nonce":nonce,"confirmation":"SHUTDOWN","out_of_band":True}
+    for bad in ({**req,"confirmation":"REBOOT"},{**req,"out_of_band":False},{**req,"out_of_band":1},{**req,"actor":"other"},{**req,"command":"poweroff -f"}):
+        with pytest.raises(h.Rejected):
+            a.dispatch(bad)
+    assert not runner.calls
+    job=a.dispatch(req)
+    assert wait_job(a,"shutdown_requested")["id"]==job["id"]
+    for _ in range(100):
+        if runner.calls:break
+        time.sleep(.005)
+    assert runner.calls==[("/usr/bin/systemctl","--no-block","poweroff")]
+    with pytest.raises(h.Rejected):
+        a.dispatch(req)
+    with pytest.raises(h.Rejected):
+        submit(a,"restart","collector")
+    # Changed boot does not prove a full power-off. Reconciliation never claims success.
+    after=h.Agent(tmp_path,runner=runner,boot=lambda:"boot-2")
+    assert after.jobs[-1]["state"]=="interrupted"
+    assert after.jobs[-1]["power_state"]=="boot_changed_after_request"
+
+
+def test_shutdown_unavailable_without_root_opt_in_or_guard(agent,runner,monkeypatch):
+    monkeypatch.setattr(h,"safe_read",lambda p: b"bad")
+    monkeypatch.setattr(agent,"power_profile_ready",lambda:True)
+    assert not agent.shutdown_ready()
+    monkeypatch.setattr(h,"safe_read",lambda p:h.POWEROFF_MARKER)
+    monkeypatch.setattr(agent,"power_profile_ready",lambda:False)
+    assert not agent.shutdown_ready()
+    with pytest.raises(h.Rejected):
+        agent.dispatch({"op":"shutdown_challenge","actor":"admin"})
+    assert not runner.calls
+
+
+def test_shutdown_api_secure_and_two_confirmations(ops_env,monkeypatch):
+    app=FastAPI();app.include_router(appliance.router)
+    calls=[]
+    def relay(data):
+        calls.append(data);return {"nonce":"a"*64}
+    monkeypatch.setattr(appliance,"relay",relay)
+    base="/api/appliance/power/"
+    status,_=asyncio.run(call(app,"POST",base+"challenge",{**ops_env,"Origin":"https://other.example"},{}))
+    assert status==403 and not calls
+    status,_=asyncio.run(call(app,"POST",base+"challenge",ops_env,{}))
+    assert status==200 and calls[-1]=={"op":"shutdown_challenge","actor":"admin"}
+    body={"nonce":"a"*64,"confirmation":"SHUTDOWN","out_of_band":False}
+    status,_=asyncio.run(call(app,"POST",base+"shutdown",ops_env,body))
+    assert status==400 and len(calls)==1
+    body["out_of_band"]=True
+    status,_=asyncio.run(call(app,"POST",base+"shutdown",ops_env,body))
+    assert status==202 and calls[-1]=={"op":"shutdown_execute","actor":"admin",**body}

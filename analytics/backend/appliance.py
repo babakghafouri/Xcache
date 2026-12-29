@@ -9,7 +9,7 @@ import socket
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 from backend.ops_origins import management_origins, policy_for_headers
@@ -244,6 +244,30 @@ def updates_challenge(request: Request, body: EmptyAdminRequest):
 @router.post("/updates/refresh",status_code=202)
 def updates_refresh(request: Request, body: UpdateRefresh):
     return relay({"op":"updates_refresh","actor":actor(request,mutate=True),**body.model_dump()})
+
+
+class ShutdownExecution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation: Literal["SHUTDOWN"]
+    out_of_band: StrictBool
+
+
+@router.get("/power/status")
+def power_status(request: Request):
+    return relay({"op":"shutdown_status","actor":actor(request,sensitive=True)})
+
+
+@router.post("/power/challenge")
+def power_challenge(request: Request, body: EmptyAdminRequest):
+    return relay({"op":"shutdown_challenge","actor":actor(request,mutate=True)})
+
+
+@router.post("/power/shutdown",status_code=202)
+def power_shutdown(request: Request, body: ShutdownExecution):
+    if not body.out_of_band:
+        raise HTTPException(400,"Confirm independent power-on access")
+    return relay({"op":"shutdown_execute","actor":actor(request,mutate=True),**body.model_dump()})
 
 
 @router.get("/information")

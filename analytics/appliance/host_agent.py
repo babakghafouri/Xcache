@@ -51,6 +51,9 @@ GROW_CONFIRMATION = re.compile(r"GROW [a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12
 PASSWORD_ROLLBACK = "/opt/xcache-analytics/analytics/.env.password-rollback"
 PASSWORD_FORMAT = re.compile(r"[A-Za-z0-9._~!@%+=,:/-]{16,72}\Z")
 TERMINAL = {"succeeded", "failed", "interrupted"}
+POWEROFF_APPROVAL = "/etc/xcache/remote-poweroff-approved"
+POWEROFF_MARKER = b"XCACHE REMOTE POWEROFF: OOB RECOVERY VERIFIED\n"
+POWEROFF = ("/usr/bin/systemctl", "--no-block", "poweroff")
 ACTOR = re.compile(r"[A-Za-z0-9_.-]{1,72}\Z")
 IDENT = re.compile(r"[a-f0-9]{32}\Z")
 UNITS = ("xcache-autotune.service", "xcache-lancache.service", "xcache-analytics.service")
@@ -841,6 +844,8 @@ class Agent:
             self.jobs = json.loads(p.read_text())
             for job in self.jobs:
                 if job["state"] not in TERMINAL:
+                    if job["action"] == "shutdown" and job["state"] == "shutdown_requested":
+                        job["power_state"] = ("boot_changed_after_request" if job["boot_id"] != self.boot() else "request_interrupted")
                     job["state"] = ("succeeded" if job["action"] == "reboot" and
                                     job["state"] == "reboot_requested" and
                                     job["boot_id"] != self.boot() else "interrupted")
@@ -870,7 +875,7 @@ class Agent:
         self.restore_plans = {k: v for k, v in self.restore_plans.items() if v["expires"] > now}
         self.grow_plans = {k: v for k, v in self.grow_plans.items() if v["expires"] > now}
         for job in self.jobs:
-            if job["state"] == "reboot_requested" and now - job["created_at"] > 180:
+            if job["state"] in ("reboot_requested","shutdown_requested") and now - job["created_at"] > 180:
                 job.update(state="failed", finished_at=now)
                 self.persist()
 
@@ -1012,7 +1017,7 @@ class Agent:
     def worker(self, job, plan=None, password=None):
         self.delay(2)  # Return to the browser before potentially restarting it.
         with self.lock:
-            job["state"] = "reboot_requested" if job["action"] == "reboot" else "running"
+            job["state"] = {"reboot":"reboot_requested","shutdown":"shutdown_requested"}.get(job["action"],"running")
             self.persist()
         try:
             if job["action"] == "backup":
@@ -1033,6 +1038,14 @@ class Agent:
                 finally:
                     with self.update_lock:
                         self.update_snapshot = None
+            elif job["action"] == "shutdown":
+                if not self.shutdown_ready():
+                    raise RuntimeError("Poweroff approval or guard changed")
+                result = self.runner(POWEROFF,timeout=15)
+                if result.returncode:
+                    raise RuntimeError("Poweroff request failed")
+                # Request accepted, not a proof of power loss. Reconcile only on next agent start.
+                return
             elif job["action"] == "reboot":
                 result = self.runner(("/usr/bin/systemctl", "--no-block", "reboot"), timeout=15)
                 if result.returncode:
@@ -1326,6 +1339,72 @@ class Agent:
             success = next((j.get("finished_at") for j in reversed(self.jobs) if j["action"] == "updates-refresh" and j["actor"] == actor and j["state"] == "succeeded"), None)
         return {**snapshot, "refresh_supported": update_refresh_ready(self.runner), "refresh_job":latest, "last_refresh":success, "operation_busy":active}
 
+    def power_profile_ready(self):
+        # Adaptive profile: verify active reviewed bridge guard, exact Compose,
+        # current XFS identity and enabled managed startup units.
+        try:
+            if not self.bridge_guard_ready():
+                return False
+            compose=self.current_file(COMPOSE)
+            if compose is None or digest(compose)!=COMPOSE_SHA:
+                return False
+            raw=self.current_file(STORAGE)
+            if raw is None or json.loads(raw)!={"mount":"/mnt/lancache","uuid":self.mounted_uuid()}:
+                return False
+            for unit in UNITS:
+                result=self.runner(("/usr/bin/systemctl","is-enabled",unit),timeout=2)
+                if result.returncode or result.stdout.strip()!="enabled":
+                    return False
+            return True
+        except Exception:
+            return False
+
+    def shutdown_ready(self):
+        try:
+            # Root opt-in after verifying ESXi/iLO/physical console can power on
+            # this exact host. No API writes this marker.
+            return safe_read(Path(POWEROFF_APPROVAL))==POWEROFF_MARKER and self.power_profile_ready()
+        except Exception:
+            return False
+
+    def shutdown_status(self,actor):
+        with self.lock:
+            self.expire()
+            busy=any(j["state"] not in TERMINAL for j in self.jobs)
+            latest=next((dict(j) for j in reversed(self.jobs) if j["action"]=="shutdown" and j["actor"]==actor),None)
+        return {"supported":self.shutdown_ready(),"busy":busy,"job":latest}
+
+    def shutdown_challenge(self,actor):
+        with self.lock:
+            self.expire()
+            if not self.shutdown_ready() or any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409,"Shutdown unavailable or another operation active")
+            if len(self.pending)>=128:
+                raise Rejected(429,"Too many pending confirmations")
+            nonce=secrets.token_hex(32)
+            self.pending[digest(nonce.encode())]=(self.now()+60,actor,"shutdown","host")
+            return {"nonce":nonce,"expires_in":60}
+
+    def shutdown_submit(self,actor,nonce,confirmation,out_of_band):
+        if not isinstance(nonce,str) or not HEX64.fullmatch(nonce) or confirmation!="SHUTDOWN" or out_of_band is not True:
+            raise Rejected(400,"Invalid shutdown confirmation")
+        with self.lock:
+            self.expire()
+            key=digest(nonce.encode())
+            if self.pending.get(key,(0,))[1:]!=(actor,"shutdown","host"):
+                raise Rejected(409,"Confirmation expired, used or mismatched")
+            if not self.shutdown_ready() or any(j["state"] not in TERMINAL for j in self.jobs):
+                raise Rejected(409,"Shutdown unavailable or another operation active")
+            del self.pending[key]
+            job={"id":secrets.token_hex(16),"actor":actor,"action":"shutdown","target":"host",
+                 "state":"queued","created_at":self.now(),"boot_id":self.boot()}
+            self.jobs.append(job)
+            self.jobs=self.jobs[-30:]
+            self.persist()
+            LOG.info("accepted shutdown id=%s actor=%s",job["id"],actor)
+            threading.Thread(target=self.worker,args=(job,),daemon=True).start()
+            return dict(job)
+
     def updates_challenge(self, actor):
         with self.lock:
             self.expire()
@@ -1378,7 +1457,8 @@ class Agent:
                  "network_status":{"op","actor"}, "network_preview":{"op","actor","fields"},
                  "updates_status":{"op","actor"}, "updates_preview":{"op","actor"},
                  "updates_challenge":{"op","actor"}, "updates_refresh":{"op","actor","nonce","confirmation"},
-                 "information":{"op","actor"}}
+                 "information":{"op","actor"}, "shutdown_status":{"op","actor"},
+                 "shutdown_challenge":{"op","actor"}, "shutdown_execute":{"op","actor","nonce","confirmation","out_of_band"}}
         if not isinstance(op, str) or op not in valid or set(data) != valid[op]:
             raise Rejected(400, "Invalid operation")
         if op == "status":
@@ -1394,6 +1474,12 @@ class Agent:
         if op == "password_execute":
             return self.password_submit(actor, data["nonce"], data["confirmation"],
                                         data["current_password"], data["new_password"])
+        if op == "shutdown_status":
+            return self.shutdown_status(actor)
+        if op == "shutdown_challenge":
+            return self.shutdown_challenge(actor)
+        if op == "shutdown_execute":
+            return self.shutdown_submit(actor,data["nonce"],data["confirmation"],data["out_of_band"])
         if op == "information":
             if not self.update_lock.acquire(blocking=False):
                 raise Rejected(409,"Host inventory busy")
@@ -1541,6 +1627,9 @@ class LegacyAgent(Agent):
             if not self.legacy_guard_ready(boot=True):
                 raise RuntimeError("Legacy boot guard/restart policies not verified")
         return self.legacy_runner(argv, timeout=timeout)
+
+    def power_profile_ready(self):
+        return self.legacy_guard_ready(boot=True)
 
     def legacy_scope(self, action, target):
         if action == "restart":

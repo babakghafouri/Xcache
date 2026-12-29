@@ -359,7 +359,25 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await page.getByRole('button',{name:'Refresh',exact:true}).click();
  await page.getByText('Asia/Tehran',{exact:true}).waitFor();
  await page.getByText('Synchronized',{exact:true}).waitFor();
- assert.equal(await page.getByRole('button',{name:'Shut down (not enabled)',exact:true}).isEnabled(),false);
+ assert.equal(await page.getByRole('button',{name:'Shut down',exact:true}).isEnabled(),false);
+ await page.route(/\/api\/appliance\/power\/status(?:\?|$)/,route=>route.fulfill({json:{supported:true,busy:false,job:null}}));
+ await page.route(/\/api\/appliance\/power\/challenge$/,route=>route.fulfill({json:{nonce:'b'.repeat(64),expires_in:60}}));
+ await page.route(/\/api\/appliance\/power\/shutdown$/,route=>{
+  assert.deepEqual(route.request().postDataJSON(),{nonce:'b'.repeat(64),confirmation:'SHUTDOWN',out_of_band:true});
+  return route.fulfill({json:{id:'mock',state:'queued'}});
+ });
+ await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await page.getByRole('button',{name:'Shut down',exact:true}).click();
+ await page.getByRole('group',{name:'Confirm shutdown'}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Request shutdown',exact:true}).isEnabled(),false);
+ await page.getByRole('textbox',{name:'Type SHUTDOWN'}).fill('SHUTDOWN');
+ assert.equal(await page.getByRole('button',{name:'Request shutdown',exact:true}).isEnabled(),false);
+ await page.getByRole('checkbox',{name:'I have independent ESXi/iLO/physical power-on access.'}).check();
+ await page.getByRole('button',{name:'Request shutdown',exact:true}).click();
+ await page.getByText('Shutdown request accepted.',{exact:false}).waitFor();
+ await page.unroute(/\/api\/appliance\/power\/status(?:\?|$)/);
+ await page.unroute(/\/api\/appliance\/power\/challenge$/);
+ await page.unroute(/\/api\/appliance\/power\/shutdown$/);
  await page.unroute(/\/api\/appliance\/information(?:\?|$)/);
  await go('XCache Maintenance');
  await page.getByRole('heading',{name:'XCache Maintenance',exact:true}).waitFor();
