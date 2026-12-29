@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Real paired Docker update and rollback on isolated CI, not production."""
 import importlib.util
+import grp
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,10 @@ p=w.protocol_source()
 root=Path(tempfile.mkdtemp(prefix="xcache-test-pair-",dir="/var/lib"))
 work=root/"analytics";state=root/"state";planfile=root/"plan.json";public=root/"pub.pem"
 work.mkdir(mode=0o700);state.mkdir(mode=0o700)
+sandbox_source=root/"product-update.py"
+shutil.copyfile(source,sandbox_source)
+sandbox_protocol=root/"release_protocol.py"
+shutil.copyfile(source.parents[1]/"common"/"release_protocol.py",sandbox_protocol)
 repos={k:"127.0.0.1:5000/xcache/"+k for k in w.KINDS}
 worker=w.Worker(work,planfile,state,public,protocol=p,repos=repos,health_timeout=15)
 registry="xcache-pair-fixture-registry"
@@ -66,7 +71,41 @@ def approve(old,new):
     w.atomic(planfile,w.canonical(plan))
     return w.sha(w.read(planfile,private=True))
 
+def sandbox_apply(token,job,expected):
+    unit=(source.parent/"xcache-ops.service").read_text()
+    required={"User","Group","UMask","StateDirectoryMode","NoNewPrivileges","ProtectSystem",
+              "ProtectHome","PrivateTmp","ProtectKernelTunables","ProtectKernelModules",
+              "ProtectControlGroups","RestrictAddressFamilies","CapabilityBoundingSet","LockPersonality"}
+    properties=[line for line in unit.splitlines() if "=" in line and line.split("=",1)[0] in required]
+    assert {line.split("=",1)[0] for line in properties}==required
+    properties+=["ReadWritePaths="+str(work)+" "+str(state)]
+    program="""import importlib.util,sys
+def load(name,path):
+    spec=importlib.util.spec_from_file_location(name,path)
+    mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod);return mod
+w=load('product_update',sys.argv[1]);p=load('release_protocol',sys.argv[2])
+repos={k:'127.0.0.1:5000/xcache/'+k for k in w.KINDS}
+worker=w.Worker(*sys.argv[3:7],protocol=p,repos=repos,health_timeout=15)
+raise SystemExit(worker.apply(sys.argv[7],sys.argv[8]))
+"""
+    # Real exact service protection (fixture paths only); network pulls are
+    # performed by Docker daemon via UNIX socket, not by the helper process.
+    unitname="xcache-pair-ci-"+str(os.getpid())+"-"+job[:8]+".service"
+    result=subprocess.run(["systemd-run","--wait","--pipe","--service-type=exec","--unit="+unitname]+
+        ["--property="+prop for prop in properties]+["/usr/bin/python3","-I","-B","-c",program,
+          str(sandbox_source),str(sandbox_protocol),str(work),str(planfile),str(state),str(public),token,job],check=False)
+    if result.returncode!=expected:
+        print("Unexpected paired transaction stage:",worker.status(),flush=True)
+        subprocess.run(["journalctl","-u",unitname,"--no-pager","-n","40"],check=False)
+        raise AssertionError("Unexpected sandbox return")
+    subprocess.run(["systemctl","reset-failed",unitname],check=False,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+
+created_group=False
 try:
+    try:grp.getgrgid(10001)
+    except KeyError:
+        cli("groupadd","--gid","10001","xcache-pair-ci")
+        created_group=True
     assert not cli("docker","ps","-aq","--filter","label=com.docker.compose.project="+w.PROJECT)
     cli("openssl","genpkey","-algorithm","ED25519","-out",str(root/"priv.pem"))
     cli("openssl","pkey","-in",str(root/"priv.pem"),"-pubout","-out",str(public))
@@ -116,12 +155,12 @@ try:
     sig=root/"candidate.sig";original=sig.read_bytes();w.atomic(sig,b"x"*64)
     assert not worker.status()["supported"]
     w.atomic(sig,original)
-    assert worker.apply(token,"1"*32)==0,worker.status()
+    sandbox_apply(token,"1"*32,0)
     assert worker.status()["job"]["phase"]=="completed"
     assert worker.siblings()==siblings and db.read_bytes()==before
     assert override.read_bytes()==w.override_bytes(good["images"])
     token2=approve(good,bad)
-    assert worker.apply(token2,"2"*32)==1
+    sandbox_apply(token2,"2"*32,1)
     assert worker.status()["job"]["phase"]=="rolled_back",worker.status()
     assert override.read_bytes()==w.override_bytes(good["images"])
     assert worker.siblings()==siblings and db.read_bytes()==before
@@ -131,3 +170,4 @@ finally:
     subprocess.run(stack+["down","--remove-orphans"],check=False)
     subprocess.run(["docker","rm","-f",registry],check=False)
     shutil.rmtree(root,ignore_errors=True)
+    if created_group:subprocess.run(["groupdel","xcache-pair-ci"],check=False)
