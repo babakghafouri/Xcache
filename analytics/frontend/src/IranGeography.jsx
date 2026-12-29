@@ -1,5 +1,6 @@
 import React,{useMemo,useState} from 'react';
 import {num,size} from './format';
+import {useData} from './ui';
 import {iranProvincePaths,iranProvinceLabels,iranViewBox} from './IranProvincePaths';
 import {summarizeIran,intensity} from './iranGeography';
 import './iran-geography.css';
@@ -14,6 +15,8 @@ function SplitMetric({label,data}){
 
 export function IranGeography({rows,selected,onSelect}){
  const [metric,setMetric]=useState('total_bytes');
+ const sourceState=useData('network-intelligence/sources',{});
+ const sourceNames=Object.values(sourceState.data?.sources||{}).map(s=>s.name).filter(Boolean);
  const {entries,totals,limited}=useMemo(()=>summarizeIran(rows),[rows]);
  const ranked=useMemo(()=>entries.filter(p=>p.unique_ips>0||p.total_bytes>0).sort((a,b)=>b[metric]-a[metric]||b.total_bytes-a.total_bytes||a.name.localeCompare(b.name)),[entries,metric]);
  const peak=Math.max(0,...ranked.map(p=>p[metric]));
@@ -61,5 +64,6 @@ export function IranGeography({rows,selected,onSelect}){
    </aside>
   </div>
   <p className="iran-geo-footnote" role="note">GeoIP locations are approximate and may reflect a network gateway rather than a subscriber's location. Cities are listed from the local data, not plotted as precise pins. ASN/ISP registration does not determine a province or city. Unknown region names are never guessed. {limited?'Coverage is limited to the top 15,000 observed IPs by volume.':'Counts refer to observed IP addresses, not people.'}</p>
+  <p className="iran-geo-footnote">Local source status: {sourceState.error?'unavailable':sourceState.loading?'reading…':sourceNames.join(' / ')||'No local database reported'} · <a href="https://db-ip.com/" target="_blank" rel="noreferrer">IP geolocation by DB-IP</a></p>
  </section>;
 }
