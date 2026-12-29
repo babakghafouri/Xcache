@@ -469,8 +469,8 @@ def json_status(*, runner=run, planner=plan, usage=filesystem_usage, candidates=
                      for row in eligible if row["status"] == "preview only"]
         except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
             candidate_error = display(exc)
-    disks = []
-    for item, _ in rows:
+    disks, preparation = [], []
+    for item, parent in rows:
         if item.get("type") != "disk":
             continue
         major = item.get("maj:min")
@@ -480,14 +480,34 @@ def json_status(*, runner=run, planner=plan, usage=filesystem_usage, candidates=
             role, label = "cache", "XCache objects volume"
         else:
             role, label = "additional", "Not assigned / verify identity"
+            # Detect any standalone new disk, even one too small for a complete
+            # cache migration. This is a read-only hint, not a blank guarantee.
+            path=item.get("path","")
+            if (approved and parent is None and not item.get("children")
+                    and item.get("ro") is False and item.get("rm") is False
+                    and not item.get("fstype") and not item.get("uuid")
+                    and not any(item.get("mountpoints") or [])
+                    and int(item["size"]) >= 512 * 1024**2
+                    and re.fullmatch(r"/dev/[A-Za-z0-9._-]+",path)):
+                try:
+                    ident=stable_id(path)
+                    if ident and block_number(ident)==major and block_number(path)==major:
+                        preparation.append({"device":path,"size_bytes":int(item["size"]),
+                                           "identity":Path(ident).name})
+                        label="Standalone disk detected - local inspection required"
+                except (ValueError,OSError):
+                    pass
+            elif item.get("children") or item.get("fstype") or item.get("uuid") or any(item.get("mountpoints") or []):
+                label="Existing partition, filesystem or mount - do not prepare"
         disks.append({"device": display(item.get("path")), "size_bytes": int(item["size"]),
                       "role": role, "label": label})
-    if len(disks) > 128 or len(ready) > 128:
+    if len(disks) > 128 or len(ready) > 128 or len(preparation) > 128:
         raise ValueError("Too many block devices; inventory review required.")
     return {
         "volume": volume,
         "disks": disks,
         "candidates": ready,
+        "preparation_candidates": preparation,
         "candidate_error": candidate_error,
         "operations": {
             "grow": {"supported": True, "available": volume["can_grow"],

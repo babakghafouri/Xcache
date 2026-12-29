@@ -1,0 +1,29 @@
+name: XCache independent disk preparation rehearsal
+on:
+  push:
+    paths:
+      - 'appliance/console/xcache-prepare-disk'
+      - 'appliance/console/tests/test_prepare_disk.py'
+      - 'appliance/console/tests/prepare_disk_rehearsal.py'
+      - '.github/workflows/xcache-disk-preparation.yml'
+  pull_request:
+    paths:
+      - 'appliance/console/xcache-prepare-disk'
+      - 'appliance/console/tests/test_prepare_disk.py'
+      - 'appliance/console/tests/prepare_disk_rehearsal.py'
+      - '.github/workflows/xcache-disk-preparation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  disposable-preparation-fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install disk fixture utilities
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fdisk xfsprogs e2fsprogs
+      - name: Test approval, identity and mount guard
+        run: python3 appliance/console/tests/test_prepare_disk.py
+      - name: Prepare disposable XFS and ext4 loop-backed spare disks
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_TEMP python3 appliance/console/tests/prepare_disk_rehearsal.py

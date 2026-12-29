@@ -293,6 +293,40 @@ def admin_rows(value, limit=128):
     return value
 
 
+def storage_preparation_candidate(row):
+    """Read-only detection, never a proof that a disk contains no valuable data."""
+    try:
+        if (row.get("type")!="disk" or row.get("children") or row.get("ro") is not False
+                or row.get("rm") is not False or row.get("fstype") or row.get("uuid")
+                or any(row.get("mountpoints") or []) or type(row.get("size")) is not int
+                or not 512*1024**2 <= row["size"] <= MAX_BYTES):
+            return None
+        device=admin_text(row["path"],128)
+        if not re.fullmatch(r"/dev/[A-Za-z0-9._-]+",device):
+            return None
+        info=os.stat(device)
+        if not stat.S_ISBLK(info.st_mode):
+            return None
+        if row.get("maj:min")!=f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}":
+            return None
+        aliases=[]
+        for path in Path("/dev/disk/by-id").glob("*"):
+            if (path.is_symlink() and re.fullmatch(r"(?:wwn-|scsi-|nvme-|ata-|virtio-)[A-Za-z0-9._:+-]{1,120}",path.name)
+                    and not re.search(r"-part\d+$",path.name)):
+                try:
+                    other=path.stat()
+                    if stat.S_ISBLK(other.st_mode) and info.st_rdev==other.st_rdev:
+                        aliases.append(path.name)
+                except OSError:
+                    continue
+        if not aliases:
+            return None
+        stable=sorted(aliases,key=lambda name:(not name.startswith("wwn-"),name))[0]
+        return {"device":device,"size_bytes":row["size"],"identity":stable}
+    except (OSError,ValueError,TypeError,KeyError):
+        return None
+
+
 def storage_status_data(reply):
     if reply.get("schema") != 1 or reply.get("ok") is not True:
         raise ValueError("Unsupported storage contract")
@@ -322,7 +356,11 @@ def storage_status_data(reply):
                          "reason":admin_text(item["reason"])}
     if not volume or not volume["can_grow"]:
         operations["grow"]["available"]=False
-    return {"volume":volume,"disks":disks,"candidates":candidates,"candidate_error":admin_text(s.get("candidate_error"),240,True),"operations":operations}
+    preparation=[{"device":admin_text(row["device"],128),
+                  "size_bytes":admin_bytes(row["size_bytes"]),
+                  "identity":admin_text(row["identity"],128)}
+                 for row in admin_rows(s.get("preparation_candidates",[]))]
+    return {"volume":volume,"disks":disks,"candidates":candidates,"preparation_candidates":preparation,"candidate_error":admin_text(s.get("candidate_error"),240,True),"operations":operations}
 
 
 def storage_preview_data(reply):
@@ -1769,29 +1807,53 @@ class LegacyAgent(Agent):
             if not 0 <= used <= total <= MAX_BYTES or not 0 <= free <= total:
                 raise ValueError("Invalid cache capacity")
             result = self.legacy_runner(("/usr/bin/lsblk", "-J", "-b", "-o",
-                                         "PATH,SIZE,TYPE,MOUNTPOINTS"), timeout=3)
+                                         "PATH,SIZE,TYPE,MOUNTPOINTS,FSTYPE,UUID,RO,RM,MAJ:MIN"), timeout=3)
             if result.returncode or len(result.stdout) > 65536:
                 raise ValueError("Block inventory unavailable")
             nodes = json.loads(result.stdout)["blockdevices"]
             def descendants(row):
                 return [row] + [n for c in row.get("children", []) for n in descendants(c)]
-            disks, matches = [], []
-            for root in nodes[:128]:
+            disks, matches, preparation = [], [], []
+            if not isinstance(nodes,list) or len(nodes)>128:
+                raise ValueError("Block inventory exceeds safety limit")
+            # Verify physical ancestry before offering even a local preparation
+            # candidate. A boot/EFI disk is protected even if root is elsewhere.
+            root_seen=cache_seen=False
+            for root in nodes:
                 if root.get("type") != "disk":
                     continue
                 rows = descendants(root)
                 paths = [r.get("path") for r in rows]
                 mountpoints = [mp for r in rows for mp in (r.get("mountpoints") or [])]
+                root_seen |= "/" in mountpoints
+                cache_seen |= device in paths or "/mnt/lancache" in mountpoints
                 matches.extend(r for r in rows if r.get("path") == device)
-                role = "system" if "/" in mountpoints else "cache" if device in paths or "/mnt/lancache" in mountpoints else "unknown"
+                system = any(p in ("/","/boot","/boot/efi") for p in mountpoints)
+                cache = device in paths or "/mnt/lancache" in mountpoints
+                role = "system" if system else "cache" if cache else "additional"
+                label = "System / boot disk - PROTECTED" if system else "Current cache disk - PROTECTED" if cache else "Additional disk - NOT enrolled"
+                if not system and not cache:
+                    candidate = storage_preparation_candidate(root)
+                    if candidate:
+                        preparation.append(candidate)
+                        label = "Standalone disk detected - local inspection required"
+                    elif len(rows)>1 or any(mountpoints) or root.get("fstype") or root.get("uuid"):
+                        label = "Existing partition, filesystem or mount - do not prepare"
                 disks.append({"device": admin_text(root["path"],128), "size_bytes":admin_bytes(root.get("size"),True),
-                              "role": role, "label": "System disk" if role=="system" else "Cache disk" if role=="cache" else "Unassigned / unknown"})
+                              "role": role, "label": label})
+            if not (root_seen and cache_seen):
+                preparation=[]
             dev_size = admin_bytes(matches[0].get("size"),True) if len(matches)==1 else None
-            reason = "Legacy cache volume is observed read-only. Storage growth requires separately validated adaptive enrollment."
+            reason = "Legacy XFS growth requires separately validated adaptive enrollment."
+            candidate_error = None if root_seen and cache_seen else "System/cache ancestry not verified; independent disk preparation unavailable."
             return {"volume":{"device":device,"filesystem_bytes":total,"device_bytes":dev_size,"used_bytes":used,
                               "available_bytes":free,"can_grow":False,"error":None},
-                    "disks":disks,"candidates":[],"candidate_error":reason,
-                    "operations":{k:{"supported":False,"available":False,"reason":reason} for k in ("grow","add","remove","shrink")}}
+                    "disks":disks,"candidates":[],"preparation_candidates":preparation,"candidate_error":candidate_error,
+                    "operations":{
+                        "grow":{"supported":False,"available":False,"reason":reason},
+                        "add":{"supported":False,"available":False,"reason":"Independent disks do not extend the mounted standalone XFS. Prepare a spare locally; migrate to an approved expandable layout before cache enrollment."},
+                        "remove":{"supported":False,"available":False,"reason":"Evacuate and verify data on replacement storage before detaching a disk. No direct removal."},
+                        "shrink":{"supported":False,"available":False,"reason":"XFS cannot shrink in place. A supervised migration to a smaller filesystem is required."}}}
         except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
             raise Rejected(409, "Legacy storage status unavailable") from None
 

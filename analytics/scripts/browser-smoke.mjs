@@ -452,7 +452,7 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  const growConfirm='GROW 12345678-1234-1234-1234-123456789abc',growthNonce='e'.repeat(64),adminPosts=[];
  const storageFixture={volume:{device:'/dev/sdb',filesystem_bytes:1000000000,device_bytes:2000000000,used_bytes:500000000,available_bytes:500000000,can_grow:true,error:null},
   disks:[{device:'/dev/sda',size_bytes:1000000000,role:'system',label:'System protected'},{device:'/dev/sdb',size_bytes:2000000000,role:'cache',label:'Cache'}],
-  candidates:[{device:'/dev/sdc',size_bytes:3000000000,used_bytes:500000000,reserve_bytes:200000000}],candidate_error:null,
+  candidates:[{device:'/dev/sdc',size_bytes:3000000000,used_bytes:500000000,reserve_bytes:200000000}],preparation_candidates:[{device:'/dev/sdc',size_bytes:3000000000,identity:'wwn-0x1234'}],candidate_error:null,
   operations:Object.fromEntries(['grow','add','remove','shrink'].map(key=>[key,{supported:key==='grow',available:key==='grow',reason:key==='grow'?'Verified new backing capacity':'Unsupported independent action'}]))};
  const netRecord={mode:'dhcp',address:'192.0.2.10/24',gateway:'192.0.2.1',dns:['192.0.2.53']};
  const networkFixture={interface:'ens192',current:netRecord,configured:{mode:'dhcp',address:null,gateway:null,dns:[]},desired:null,supported_apply:false,apply_reason:'Local trial gated',ipv6_preserved:true,web_apply:false};
@@ -513,6 +513,8 @@ await page.getByRole('heading',{name:'Cache control center',exact:true}).waitFor
  await inventory.getByText('/dev/sda',{exact:true}).waitFor();
  await inventory.getByText('System · protected',{exact:true}).waitFor();
  await maintenance.getByRole('list',{name:'Eligible independent disk candidates'}).getByText('/dev/sdc',{exact:true}).waitFor();
+ await maintenance.getByRole('list',{name:'Detected preparation candidates'}).getByText('wwn-0x1234',{exact:true}).waitFor();
+ await maintenance.getByText('Local only',{exact:true}).waitFor();
  const growPreview=maintenance.getByRole('button',{name:'Preview cache growth',exact:true});
  await growPreview.click();
  const growButton=maintenance.getByRole('button',{name:'Expand cache filesystem',exact:true});

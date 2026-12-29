@@ -91,7 +91,14 @@ export function StoragePanel({supported,secure,disabled,refreshKey,job,post,onBu
     <label className="field"><span>Type {plan.confirmation}</span><input aria-label="Confirm cache growth" value={typed} onChange={event=>setTyped(event.target.value)} autoComplete="off" disabled={disabled||expired}/></label>
     <button className="ops-danger-button" type="button" disabled={disabled||expired||typed!==plan.confirmation} onClick={grow}>Expand cache filesystem</button>
    </div>}
-   <h4>Independent disks · readiness only</h4>
+   <h4>Independent disks</h4>
+   <p>Add a new virtual disk in ESXi, then refresh storage. A newly detected standalone disk is not yet enrolled and must be confirmed disposable before preparation.</p>
+   <div className="ops-admin-disks" role="list" aria-label="Detected preparation candidates">
+    {(data.preparation_candidates||[]).map((disk,i)=><article role="listitem" key={disk.device+'-'+i}><div><strong>{disk.device}</strong><small>{disk.identity}</small></div><span>{capacity(disk.size_bytes)}</span><span className="ops-state ops-tone-neutral">Local inspection</span></article>)}
+   </div>
+   {!data.preparation_candidates?.length&&<p className="dash-note">No standalone disk with a verified stable device identity detected.</p>}
+   <div className="ops-admin-deferred"><div><strong>Prepare a new disk</strong><small>Use the reviewed local root console workflow to inspect, partition, format as XFS or ext4 and persist a separate mount. Remote formatting is not enabled. Preparation does not increase current cache capacity.</small><span className="ops-state ops-tone-neutral">Local only</span></div></div>
+   <h4>Cache migration readiness</h4>
    {data.candidate_error&&<p className="dash-note">{data.candidate_error}</p>}
    <div className="ops-admin-disks" role="list" aria-label="Eligible independent disk candidates">
     {(data.candidates||[]).map((disk,i)=><article role="listitem" key={disk.device+'-'+i}><div><strong>{disk.device}</strong><small>New-disk readiness candidate · not enrolled</small></div><span>{capacity(disk.size_bytes)}</span><small>Copy estimate {capacity(disk.used_bytes)} · reserve {capacity(disk.reserve_bytes)}</small></article>)}
