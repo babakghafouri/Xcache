@@ -7,6 +7,7 @@ use crate::storage_graph::BlockNode;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +41,13 @@ fn valid_dev_number(value: &str) -> bool {
         && !minor.is_empty()
         && major.bytes().all(|b| b.is_ascii_digit())
         && minor.bytes().all(|b| b.is_ascii_digit())
+}
+
+// Linux dev_t encoding (glibc major/minor layout).
+fn linux_device_number(raw: u64) -> String {
+    let major = ((raw >> 8) & 0xfff) | ((raw >> 32) & 0xfffff000);
+    let minor = (raw & 0xff) | ((raw >> 12) & 0xffffff00);
+    format!("{major}:{minor}")
 }
 
 fn collect_node(entry: &fs::DirEntry, dev_root: &Path) -> Result<ObservedNode, &'static str> {
@@ -195,6 +203,22 @@ pub fn collect_from(sys_dev_block: &Path, dev_root: &Path, by_id_dir: &Path) -> 
                 match fs::canonicalize(entry.path()) {
                     Ok(target) if target.starts_with(dev_root) => {
                         let target = target.to_string_lossy().into_owned();
+                        let Some(node) = observed.iter().find(|node| node.path == target) else {
+                            reasons.insert("stable_alias_target_unknown");
+                            continue;
+                        };
+                        let Ok(metadata) = fs::symlink_metadata(&target) else {
+                            reasons.insert("stable_alias_target_unreadable");
+                            continue;
+                        };
+                        if !metadata.file_type().is_block_device() {
+                            reasons.insert("stable_alias_target_not_block_device");
+                            continue;
+                        }
+                        if linux_device_number(metadata.rdev()) != node.dev_number {
+                            reasons.insert("stable_alias_device_number_mismatch");
+                            continue;
+                        }
                         stable_aliases
                             .entry(target)
                             .or_default()
@@ -280,7 +304,7 @@ mod tests {
     }
 
     #[test]
-    fn resolves_physical_disk_and_stable_alias() {
+    fn rejects_regular_file_stable_alias() {
         let f = Fixture::new();
         let disk = f.node("sdb", "8:16", true);
         let sys = f.path("sys/dev/block");
@@ -299,9 +323,18 @@ mod tests {
         assert!(snapshot
             .reasons
             .contains(&"physical_device_identity_unproven"));
+        assert!(snapshot.stable_aliases.is_empty());
+        assert!(snapshot
+            .reasons
+            .contains(&"stable_alias_target_not_block_device"));
+    }
+
+    #[test]
+    fn linux_device_number_decodes_extended_fields() {
+        assert_eq!(linux_device_number(0x810), "8:16");
         assert_eq!(
-            snapshot.stable_aliases[dev.join("sdb").to_str().unwrap()].len(),
-            1
+            linux_device_number(0x1000000000000 | 0x100000 | 0x810),
+            "65544:272"
         );
     }
 
