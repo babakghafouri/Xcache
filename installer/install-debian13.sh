@@ -20,6 +20,18 @@ apt-get install -y --no-install-recommends build-essential cargo rustc pkg-confi
   libssl-dev ca-certificates curl git lvm2 xfsprogs smartmontools \
   unbound unbound-anchor util-linux openssl
 
+# DSA-6707-1 fixed Debian 13 Unbound in 1.26.3-0+deb13u1.
+# apt-get update above must provide a package at least this new; never
+# silently bootstrap an appliance with the vulnerable Trixie package.
+UNBOUND_VERSION="$(dpkg-query -W -f='${Version}' unbound)"
+UNBOUND_MIN_VERSION="1.26.3-0+deb13u1"
+if ! dpkg --compare-versions "$UNBOUND_VERSION" ge "$UNBOUND_MIN_VERSION"; then
+  echo "Unbound $UNBOUND_VERSION is older than the security floor $UNBOUND_MIN_VERSION." >&2
+  echo "Refresh Debian 13 security repositories and retry the installer." >&2
+  exit 1
+fi
+echo "Unbound package security floor satisfied: $UNBOUND_VERSION"
+
 echo "[2/7] Creating service account and directories"
 getent group xcache >/dev/null || groupadd --system xcache
 id xcache >/dev/null 2>&1 || useradd --system --gid xcache --home-dir "$APP" --shell /usr/sbin/nologin xcache
